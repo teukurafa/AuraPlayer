@@ -49,6 +49,9 @@ fun AuraPlayerUI() {
     
     var currentTitle by remember { mutableStateOf("Belum ada media") }
     var isPlaying by remember { mutableStateOf(false) }
+    
+    // State untuk Bass Boost
+    var bassLevel by remember { mutableStateOf(0f) }
 
     DisposableEffect(Unit) {
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -79,9 +82,7 @@ fun AuraPlayerUI() {
             val mediaItem = MediaItem.Builder()
                 .setUri(it)
                 .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle("File Pilihan User")
-                        .build()
+                    MediaMetadata.Builder().setTitle("File Pilihan User").build()
                 )
                 .build()
             
@@ -91,10 +92,15 @@ fun AuraPlayerUI() {
         }
     }
 
+    // Fungsi untuk mengirim perintah ke Service
+    fun sendBassCommand(level: Float) {
+        val sessionCommand = androidx.media3.session.SessionCommand("SET_BASS_LEVEL", Bundle.EMPTY)
+        val args = Bundle().apply { putShort("level", (level * 1000).toInt().toShort()) }
+        controller?.sendCustomCommand(sessionCommand, args)
+    }
+
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -110,10 +116,7 @@ fun AuraPlayerUI() {
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp), 
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(text = "Sedang Diputar:", fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -128,23 +131,31 @@ fun AuraPlayerUI() {
 
         Spacer(modifier = Modifier.height(30.dp))
 
-        Button(
-            onClick = { filePicker.launch("audio/*") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Button(onClick = { filePicker.launch("audio/*") }, modifier = Modifier.fillMaxWidth()) {
             Text("Pilih File Audio")
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Button(
-            onClick = {
-                if (isPlaying) controller?.pause() else controller?.play()
-            },
+            onClick = { if (isPlaying) controller?.pause() else controller?.play() },
             enabled = controller != null,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(if (isPlaying) "PAUSE" else "PLAY")
         }
+
+        Spacer(modifier = Modifier.height(30.dp))
+
+        // --- FITUR BASS BOOST ---
+        Text(text = "Bass Boost (${(bassLevel * 100).toInt()}%)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Slider(
+            value = bassLevel,
+            onValueChange = { 
+                bassLevel = it
+                sendBassCommand(it) // Kirim perintah secara real-time
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
