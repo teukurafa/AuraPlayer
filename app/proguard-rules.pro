@@ -1,0 +1,4 @@
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keep class androidx.compose.runtime.** { *; }
