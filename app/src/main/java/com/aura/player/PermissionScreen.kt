@@ -21,18 +21,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PermissionScreen(onAllGranted: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     
     var notifGranted by remember { mutableStateOf(false) }
     var mediaGranted by remember { mutableStateOf(false) }
@@ -40,33 +43,41 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
     var batteryGranted by remember { mutableStateOf(false) }
     
     fun checkAll() {
-        // Cek Notifikasi (Android 13+)
         notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
         
-        // Cek Media
-        val mediaPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        val mediaPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 
+            Manifest.permission.READ_MEDIA_AUDIO 
+        else Manifest.permission.READ_EXTERNAL_STORAGE
         mediaGranted = ContextCompat.checkSelfPermission(context, mediaPerm) == PackageManager.PERMISSION_GRANTED
         
-        // Cek All Files (Android 11+)
         allFilesGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else true
         
-        // Cek Battery Optimization
         val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
         batteryGranted = pm.isIgnoringBatteryOptimizations(context.packageName)
     }
     
+    // Cek saat pertama kali dibuka
     LaunchedEffect(Unit) { checkAll() }
     
-    // Launcher Izin Notifikasi
+    // Cek ulang setiap kali aplikasi kembali ke foreground (setelah dari Pengaturan)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                checkAll()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         checkAll()
     }
     
-    // Launcher Izin Media
     val mediaLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         checkAll()
     }
@@ -91,7 +102,6 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
         Text("Menyiapkan pengalaman premium...", color = Color.Gray, fontSize = 14.sp)
         Spacer(modifier = Modifier.height(32.dp))
         
-        // Permintaan Izin
         PermissionItem(
             title = "Notifikasi",
             description = "Untuk kontrol pemutar di layar kunci.",
@@ -145,16 +155,19 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
             granted = batteryGranted,
             onRequest = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                    intent.data = Uri.parse("package:${context.packageName}")
-                    context.startActivity(intent)
+                    try {
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                        intent.data = Uri.parse("package:${context.packageName}")
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
                 }
             }
         )
         
         Spacer(modifier = Modifier.height(40.dp))
         
-        // Tombol Mulai
         Button(
             onClick = onAllGranted,
             modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -162,6 +175,12 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
         ) {
             Text("Mulai AuraPlayer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
         }
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            "Anda bisa melewati izin yang tidak wajib, tapi fitur tertentu mungkin terbatas.",
+            color = Color.Gray, fontSize = 11.sp
+        )
     }
 }
 
@@ -198,6 +217,8 @@ fun PermissionItem(
                 ) {
                     Text("Izinkan", color = Color.Black)
                 }
+            } else {
+                Text("Aktif", color = Color(0xFF1DB954), fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
         }
     }
