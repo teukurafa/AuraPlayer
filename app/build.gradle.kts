@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.aura.player"
-    compileSdk = 34
+    compileSdk = 35 // Dinaikkan ke 35 untuk Media3 1.6.1
 
     defaultConfig {
         applicationId = "com.aura.player"
@@ -49,11 +49,11 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // Semua Media3 sudah disamakan ke versi 1.11.1
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-session:1.11.1")
-    implementation("androidx.media3:media3-ui:1.11.1")
-    implementation("androidx.media3:media3-ui-compose:1.11.1")
+    // Media3 versi 1.6.1 kompatibel dengan compileSdk 35
+    implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.media3:media3-session:1.6.1")
+    implementation("androidx.media3:media3-ui:1.6.1")
+    implementation("androidx.media3:media3-ui-compose:1.6.1")
     
     implementation("com.google.guava:guava:32.1.3-android")
 }
