@@ -65,7 +65,7 @@ object TagEditor {
                 return@withContext Result.failure(Exception("Format .$extension tidak didukung."))
             }
             
-            // 1. Tulis tag TEKS menggunakan jaudiotagger (berfungsi sempurna)
+            // 1. Tulis tag TEKS menggunakan jaudiotagger
             val audioFile = try {
                 AudioFileIO.read(file)
             } catch (e: Exception) {
@@ -96,12 +96,12 @@ object TagEditor {
                 if (extension == "mp3") {
                     try {
                         val mp3File = Mp3File(filePath)
-                        val id3v2Tag: ID3v2 = if (mp3File.hasId3v2Tag()) {
-                            mp3File.id3v2Tag
-                        } else {
-                            val newTag = com.mpatric.mp3agic.ID3v24Tag()
-                            mp3File.id3v2Tag = newTag
-                            newTag
+                        // Gunakan var agar bisa di-reassign
+                        var id3v2Tag: ID3v2? = if (mp3File.hasId3v2Tag()) mp3File.id3v2Tag else null
+                        
+                        if (id3v2Tag == null) {
+                            id3v2Tag = com.mpatric.mp3agic.ID3v24Tag()
+                            mp3File.id3v2Tag = id3v2Tag
                         }
                         
                         // Set cover art
@@ -109,14 +109,14 @@ object TagEditor {
                         id3v2Tag.albumImage = imageData
                         id3v2Tag.albumImageMimeType = "image/jpeg"
                         
-                        // Sinkronkan juga tag teks ke ID3v2 mp3agic
+                        // Sinkronkan tag teks ke ID3v2 mp3agic
                         id3v2Tag.title = title
                         id3v2Tag.artist = artist
                         id3v2Tag.album = album
                         id3v2Tag.year = year
                         id3v2Tag.genreDescription = genre
                         
-                        // Simpan ke file baru, lalu ganti
+                        // Simpan ke file sementara, lalu ganti
                         val tempFile = File(filePath + ".tmp")
                         mp3File.save(tempFile.absolutePath)
                         
