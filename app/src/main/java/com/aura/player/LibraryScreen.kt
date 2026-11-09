@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,12 +48,10 @@ fun LibraryScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
-    // State Filter
-    var filterType by remember { mutableStateOf("Semua") } // Semua, Audio, Video
-    var filterStorage by remember { mutableStateOf("Semua") } // Semua, Internal, Eksternal
-    var hideShortMedia by remember { mutableStateOf(true) } // Sembunyikan < 1 menit
+    var filterType by remember { mutableStateOf("Semua") }
+    var filterStorage by remember { mutableStateOf("Semua") }
+    var hideShortMedia by remember { mutableStateOf(true) }
 
-    // Fungsi untuk memindai
     fun performScan() {
         isLoading = true
         errorMessage = null
@@ -74,7 +71,6 @@ fun LibraryScreen(
         }
     }
 
-    // Launcher Izin
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -86,7 +82,6 @@ fun LibraryScreen(
         }
     }
 
-    // Cek izin saat layar dibuka
     LaunchedEffect(Unit) {
         val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
@@ -105,7 +100,6 @@ fun LibraryScreen(
         }
     }
 
-    // Scan ulang saat filter berubah
     LaunchedEffect(filterType, filterStorage, hideShortMedia) {
         if (mediaList.isNotEmpty() || errorMessage == null) {
             performScan()
@@ -123,7 +117,6 @@ fun LibraryScreen(
                 },
                 actions = {
                     IconButton(onClick = { 
-                        // Buka pengaturan izin
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             try {
                                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
@@ -143,10 +136,7 @@ fun LibraryScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            
-            // --- FILTER BAR ---
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                // Filter Tipe (Audio/Video)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Semua", "Audio", "Video").forEach { mode ->
                         FilterChip(
@@ -161,8 +151,6 @@ fun LibraryScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                
-                // Filter Storage
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Semua", "Internal", "Eksternal").forEach { mode ->
                         FilterChip(
@@ -177,21 +165,18 @@ fun LibraryScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-
-                // Toggle Sembunyikan File Pendek
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = hideShortMedia,
                         onCheckedChange = { hideShortMedia = it },
                         colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                     )
-                    Text("Sembunyikan media < 1 menit (Nada Dering)", color = Color.White, fontSize = 12.sp)
+                    Text("Sembunyikan media < 1 menit", color = Color.White, fontSize = 12.sp)
                 }
             }
 
             Divider(color = Color(0xFF282828), thickness = 1.dp)
 
-            // --- DAFTAR MEDIA ---
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
