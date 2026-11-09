@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -45,6 +44,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("aura_library_prefs", Context.MODE_PRIVATE) }
+    val playlistRepo = remember { PlaylistRepository(context) }
     
     var mediaList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
@@ -60,7 +60,7 @@ fun LibraryScreen(
     
     var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var deletingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
-    // State untuk menu titik tiga per item
+    var addingToPlaylistMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var expandedMenuId by remember { mutableStateOf<Long?>(null) }
     
     val sortOptions = listOf(
@@ -313,7 +313,6 @@ fun LibraryScreen(
                                     color = Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             
-                            // MENU TITIK TIGA
                             Box {
                                 IconButton(onClick = { expandedMenuId = media.id }) {
                                     Icon(Icons.Default.MoreVert, "Menu", tint = Color.LightGray)
@@ -327,7 +326,6 @@ fun LibraryScreen(
                                         text = { Text("Putar Berikutnya", color = Color.White) },
                                         leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = Color.White) },
                                         onClick = {
-                                            // Logika putar berikutnya
                                             controller?.seekToNextMediaItem()
                                             expandedMenuId = null
                                         }
@@ -347,6 +345,14 @@ fun LibraryScreen(
                                                         .build()
                                                 ).build()
                                             controller?.addMediaItem(item)
+                                            expandedMenuId = null
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Tambah ke Playlist", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Default.QueueMusic, null, tint = Color.White) },
+                                        onClick = {
+                                            addingToPlaylistMedia = media
                                             expandedMenuId = null
                                         }
                                     )
@@ -379,20 +385,28 @@ fun LibraryScreen(
     }
     
     // Dialog Edit Tag
-editingMedia?.let { media ->
-    EditTagDialog(
-        media = media,
-        onDismiss = { editingMedia = null },
-        onSaved = {
-            editingMedia = null
-            // Beri jeda sedikit agar MediaStore selesai refresh
-            scope.launch {
-                kotlinx.coroutines.delay(500)
-                performScan()
+    editingMedia?.let { media ->
+        EditTagDialog(
+            media = media,
+            onDismiss = { editingMedia = null },
+            onSaved = {
+                editingMedia = null
+                scope.launch {
+                    kotlinx.coroutines.delay(500)
+                    performScan()
+                }
             }
-        }
-    )
-}
+        )
+    }
+    
+    // Dialog Tambah ke Playlist
+    addingToPlaylistMedia?.let { media ->
+        AddToPlaylistDialog(
+            media = media,
+            repo = playlistRepo,
+            onDismiss = { addingToPlaylistMedia = null }
+        )
+    }
     
     // Dialog Hapus
     deletingMedia?.let { media ->
@@ -435,6 +449,92 @@ editingMedia?.let { media ->
             }
         )
     }
+}
+
+@Composable
+fun AddToPlaylistDialog(
+    media: ScannedMedia,
+    repo: PlaylistRepository,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var showCreate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        repo.getAllPlaylists().collect { playlists = it }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF282828),
+        title = { Text("Tambah ke Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                if (playlists.isEmpty() && !showCreate) {
+                    Text("Belum ada playlist. Buat baru?", color = Color.Gray)
+                } else if (showCreate) {
+                    OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        label = { Text("Nama Playlist Baru") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        items(playlists) { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        scope.launch {
+                                            repo.addMediaToPlaylist(pl.id, media)
+                                            onDismiss()
+                                        }
+                                    }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(pl.name, color = Color.White)
+                            }
+                            Divider(color = Color(0xFF3E3E3E))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (showCreate) {
+                Button(
+                    onClick = {
+                        if (newPlaylistName.isNotBlank()) {
+                            scope.launch {
+                                val newId = repo.createPlaylist(newPlaylistName)
+                                repo.addMediaToPlaylist(newId, media)
+                                onDismiss()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) { Text("Buat & Tambah", color = Color.Black) }
+            } else {
+                Button(
+                    onClick = { showCreate = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) { Text("Playlist Baru", color = Color.Black) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
+        }
+    )
 }
 
 fun formatSize(bytes: Long): String {
