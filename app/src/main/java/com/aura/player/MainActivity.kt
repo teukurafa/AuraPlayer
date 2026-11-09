@@ -124,26 +124,39 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
+    // FUNGSI BANTU: Membaca metadata dari MediaItem saat ini
+    fun updateMetadataFromController(ctrl: MediaController?) {
+        val item = ctrl?.currentMediaItem ?: return
+        val meta = item.mediaMetadata
+        currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
+        currentArtist = meta.artist?.toString() ?: "Unknown Artist"
+        currentArtwork = meta.artworkUri
+        duration = ctrl.duration.coerceAtLeast(0L)
+        isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+    }
+
     DisposableEffect(controller) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                // Ambil metadata dari mediaItem yang sedang diputar
-                val meta = mediaItem?.mediaMetadata
-                currentTitle = meta?.title?.toString() ?: "Media Tanpa Judul"
-                currentArtist = meta?.artist?.toString() ?: "Unknown Artist"
-                currentArtwork = meta?.artworkUri
+                if (mediaItem != null) {
+                    val meta = mediaItem.mediaMetadata
+                    currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
+                    currentArtist = meta.artist?.toString() ?: "Unknown Artist"
+                    currentArtwork = meta.artworkUri
+                }
                 duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                // Update durasi saat player siap
                 if (playbackState == Player.STATE_READY) {
                     duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 }
             }
         }
         controller?.addListener(listener)
+        // BACA METADATA SEKARANG (fix bug race condition)
+        updateMetadataFromController(controller)
         onDispose { controller?.removeListener(listener) }
     }
 
@@ -330,17 +343,14 @@ fun PlayerScreen(
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
                 Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(modifier = Modifier.height(20.dp))
-
                 Text("Bass Boost (${(bassLevel * 100).toInt()}%)", color = Color.White)
                 Slider(value = bassLevel, onValueChange = {
                     bassLevel = it; sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
                 })
-
                 Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", color = Color.White)
                 Slider(value = virtualizerLevel, onValueChange = {
                     virtualizerLevel = it; sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
                 })
-
                 Spacer(modifier = Modifier.height(16.dp))
                 Text("Equalizer Preset", color = Color.White)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -350,7 +360,6 @@ fun PlayerScreen(
                             label = { Text(name, color = Color.White) })
                     }
                 }
-
                 Spacer(modifier = Modifier.height(16.dp))
                 Text("Efek Gema (Echo)", color = Color.White)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
