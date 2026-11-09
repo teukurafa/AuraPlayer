@@ -9,7 +9,6 @@ import android.media.audiofx.Virtualizer
 import android.os.Bundle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -39,12 +38,8 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         
-        // Gunakan FFmpegRenderersFactory untuk dukungan codec universal
+        // Kembali ke ExoPlayer standar (tanpa FFmpeg)
         exoPlayer = ExoPlayer.Builder(this)
-            .setRenderersFactory(
-                FFmpegRenderersFactory(this)
-                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            )
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -55,14 +50,11 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
-        // KUNCI UTAMA: Buat PendingIntent ke MainActivity agar notifikasi bisa membuka aplikasi kita
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            sessionActivityIntent,
+            this, 0, sessionActivityIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
