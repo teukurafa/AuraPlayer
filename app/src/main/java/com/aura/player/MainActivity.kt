@@ -23,12 +23,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -69,11 +72,9 @@ fun AuraApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("aura_prefs", android.content.Context.MODE_PRIVATE) }
     
-    // State: Splash → Permission (sekali) → Player
     var showSplash by remember { mutableStateOf(true) }
     var showPermission by remember { mutableStateOf(!prefs.getBoolean("permissions_shown", false)) }
     
-    // Splash selama 2 detik
     LaunchedEffect(Unit) {
         delay(2000)
         showSplash = false
@@ -146,8 +147,6 @@ fun AuraPlayerRoot() {
     }
 }
 
-// ... (PlayerScreen, formatTime, dll tetap sama seperti sebelumnya)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
@@ -171,14 +170,19 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // FUNGSI BANTU: Membaca metadata dari MediaItem saat ini
-    fun updateMetadataFromController(ctrl: MediaController?) {
-        val item = ctrl?.currentMediaItem ?: return
-        val meta = item.mediaMetadata
-        currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
-        currentArtist = meta.artist?.toString() ?: "Unknown Artist"
-        currentArtwork = meta.artworkUri
+    // Fungsi sinkronisasi state dari Controller
+    fun syncStateFromController(ctrl: MediaController?) {
+        if (ctrl == null) return
+        isPlaying = ctrl.isPlaying
+        currentPosition = ctrl.currentPosition
         duration = ctrl.duration.coerceAtLeast(0L)
+        val item = ctrl.currentMediaItem
+        if (item != null) {
+            val meta = item.mediaMetadata
+            currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
+            currentArtist = meta.artist?.toString() ?: "Unknown Artist"
+            currentArtwork = meta.artworkUri
+        }
         isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
     }
 
@@ -202,15 +206,25 @@ fun PlayerScreen(
             }
         }
         controller?.addListener(listener)
-        // BACA METADATA SEKARANG (fix bug race condition)
-        updateMetadataFromController(controller)
+        syncStateFromController(controller)
         onDispose { controller?.removeListener(listener) }
+    }
+
+    // Sinkronisasi saat aplikasi kembali ke foreground
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                syncStateFromController(controller)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             currentPosition = controller?.currentPosition ?: 0L
-            duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
             delay(500L)
         }
     }
@@ -346,7 +360,12 @@ fun PlayerScreen(
                 }
                 Box(modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center) {
-                    IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) {
+                    IconButton(onClick = { 
+                        // Baca state langsung dari controller untuk menghindari bug UI
+                        val actuallyPlaying = controller?.isPlaying ?: isPlaying
+                        if (actuallyPlaying) controller?.pause() else controller?.play()
+                        isPlaying = !actuallyPlaying
+                    }) {
                         Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             "Play/Pause", tint = Color.Black, modifier = Modifier.size(40.dp))
                     }
