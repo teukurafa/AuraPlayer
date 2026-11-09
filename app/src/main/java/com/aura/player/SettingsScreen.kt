@@ -128,21 +128,41 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             // === TENTANG ===
-            Text("Tentang AuraPlayer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(modifier = Modifier.height(12.dp))
-            
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF282828))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("AuraPlayer v0.3.0", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Pemutar audio & video premium all-in-one.", fontSize = 12.sp, color = Color.Gray)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Dibangun dengan Media3 + Jetpack Compose", fontSize = 11.sp, color = Color.Gray)
-                }
-            }
+Text("Tentang AuraPlayer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+Spacer(modifier = Modifier.height(12.dp))
+
+Card(
+    modifier = Modifier.fillMaxWidth(),
+    colors = CardDefaults.cardColors(containerColor = Color(0xFF282828))
+) {
+    Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("AuraPlayer v0.4.0", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text("Pemutar audio & video premium all-in-one.", fontSize = 12.sp, color = Color.Gray)
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        // === CREDIT TEUKU FAUZI ===
+        Text(
+            text = "Powered by",
+            fontSize = 11.sp,
+            color = Color.Gray
+        )
+        Text(
+            text = "Teuku Fauzi",
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "✦ Premium Edition ✦",
+            fontSize = 12.sp,
+            color = Color(0xFFFFD700), // Warna emas
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
 
             Spacer(modifier = Modifier.height(40.dp))
         }
