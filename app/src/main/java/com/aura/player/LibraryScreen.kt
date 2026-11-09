@@ -43,14 +43,18 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("aura_permissions", android.content.Context.MODE_PRIVATE) }
     
     var mediaList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
+    var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
     var filterType by remember { mutableStateOf("Semua") }
     var filterStorage by remember { mutableStateOf("Semua") }
     var hideShortMedia by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortAscending by remember { mutableStateOf(true) }
 
     fun performScan() {
         isLoading = true
@@ -63,6 +67,7 @@ fun LibraryScreen(
                     type = filterType,
                     minDurationMs = if (hideShortMedia) 60000L else 0L
                 )
+                applyFilterAndSort()
             } catch (e: Exception) {
                 errorMessage = "Gagal memindai: ${e.message}"
             } finally {
@@ -70,12 +75,25 @@ fun LibraryScreen(
             }
         }
     }
+    
+    fun applyFilterAndSort() {
+        var result = mediaList
+        if (searchQuery.isNotBlank()) {
+            result = result.filter { 
+                it.title.contains(searchQuery, ignoreCase = true) || 
+                it.artist.contains(searchQuery, ignoreCase = true) 
+            }
+        }
+        filteredList = if (sortAscending) result.sortedBy { it.title.lowercase() } 
+                       else result.sortedByDescending { it.title.lowercase() }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
         if (allGranted) {
+            prefs.edit().putBoolean("granted", true).apply()
             performScan()
         } else {
             errorMessage = "Izin akses file ditolak. Buka Pengaturan untuk mengizinkan."
@@ -101,10 +119,10 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(filterType, filterStorage, hideShortMedia) {
-        if (mediaList.isNotEmpty() || errorMessage == null) {
-            performScan()
-        }
+        if (mediaList.isNotEmpty()) performScan()
     }
+    
+    LaunchedEffect(searchQuery, sortAscending) { applyFilterAndSort() }
 
     Scaffold(
         topBar = {
@@ -116,6 +134,10 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { sortAscending = !sortAscending }) {
+                        Icon(if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, 
+                            "Sort", tint = Color.White)
+                    }
                     IconButton(onClick = { 
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             try {
@@ -136,13 +158,33 @@ fun LibraryScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            
+            // Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = { Text("Cari judul atau artis...", color = Color.Gray) },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Gray) },
+                trailingIcon = { if (searchQuery.isNotBlank()) IconButton(onClick = { searchQuery = "" }) {
+                    Icon(Icons.Default.Close, null, tint = Color.Gray)
+                }},
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = Color(0xFF282828)
+                ),
+                singleLine = true
+            )
+
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Semua", "Audio", "Video").forEach { mode ->
                         FilterChip(
                             selected = filterType == mode,
                             onClick = { filterType = mode },
-                            label = { Text(mode, color = if (filterType == mode) Color.Black else Color.White) },
+                            label = { Text(mode, color = if (filterType == mode) Color.Black else Color.White, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 containerColor = Color(0xFF282828)
@@ -150,13 +192,13 @@ fun LibraryScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Semua", "Internal", "Eksternal").forEach { mode ->
                         FilterChip(
                             selected = filterStorage == mode,
                             onClick = { filterStorage = mode },
-                            label = { Text(mode, color = if (filterStorage == mode) Color.Black else Color.White) },
+                            label = { Text(mode, color = if (filterStorage == mode) Color.Black else Color.White, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 containerColor = Color(0xFF282828)
@@ -164,18 +206,21 @@ fun LibraryScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = hideShortMedia,
                         onCheckedChange = { hideShortMedia = it },
                         colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                     )
-                    Text("Sembunyikan media < 1 menit", color = Color.White, fontSize = 12.sp)
+                    Text("Sembunyikan media < 1 menit", color = Color.White, fontSize = 11.sp)
                 }
             }
 
             Divider(color = Color(0xFF282828), thickness = 1.dp)
+            
+            // Info jumlah
+            Text("${filteredList.size} media ditemukan", color = Color.Gray, fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -183,7 +228,7 @@ fun LibraryScreen(
                 }
             } else if (errorMessage != null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                         Icon(Icons.Default.Warning, null, tint = Color.Red, modifier = Modifier.size(64.dp))
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(errorMessage!!, color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -194,29 +239,27 @@ fun LibraryScreen(
                             } else {
                                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                             })
-                        }) {
-                            Text("Minta Izin Ulang")
-                        }
+                        }) { Text("Minta Izin Ulang") }
                     }
                 }
-            } else if (mediaList.isEmpty()) {
+            } else if (filteredList.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.Folder, null, tint = Color.Gray, modifier = Modifier.size(64.dp))
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Tidak ada media ditemukan", color = Color.Gray)
-                        Text("Coba ubah filter atau izinkan akses.", fontSize = 12.sp, color = Color.DarkGray)
+                        Text(if (searchQuery.isNotBlank()) "Tidak ada hasil untuk \"$searchQuery\"" else "Tidak ada media ditemukan", 
+                            color = Color.Gray)
                     }
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(mediaList) { media ->
+                    items(filteredList) { media ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    val index = mediaList.indexOf(media)
-                                    val items = mediaList.map { m ->
+                                    val index = filteredList.indexOf(media)
+                                    val items = filteredList.map { m ->
                                         MediaItem.Builder()
                                             .setUri(m.uri)
                                             .setMediaMetadata(
@@ -247,7 +290,11 @@ fun LibraryScreen(
                                 Text(media.title, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${media.artist} • ${formatTime(media.durationMs)}", color = Color.Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Icon(Icons.Default.PlayArrow, "Play", tint = MaterialTheme.colorScheme.primary)
+                            IconButton(onClick = { 
+                                // TODO: Hapus dari daftar (bukan dari HP)
+                            }) {
+                                Icon(Icons.Default.MoreVert, "Opsi", tint = Color.Gray)
+                            }
                         }
                         Divider(color = Color(0xFF282828), thickness = 1.dp)
                     }
