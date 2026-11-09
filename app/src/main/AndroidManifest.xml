@@ -32,6 +32,12 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        
+        <activity
+    android:name=".FullscreenPlayerActivity"
+    android:exported="false"
+    android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+    android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
         <activity
     android:name=".MainActivity"
