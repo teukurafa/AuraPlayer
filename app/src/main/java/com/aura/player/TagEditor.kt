@@ -91,30 +91,29 @@ object TagEditor {
             }
             
             // 2. Tulis cover art menggunakan mp3agic (khusus MP3)
+            // TIDAK ADA REASSIGN sama sekali di sini
             var coverWarning: String? = null
             if (coverBitmap != null) {
                 if (extension == "mp3") {
                     try {
                         val mp3File = Mp3File(filePath)
-                        // Gunakan var agar bisa di-reassign
-                        var id3v2Tag: ID3v2? = if (mp3File.hasId3v2Tag()) mp3File.id3v2Tag else null
-                        
-                        if (id3v2Tag == null) {
-                            id3v2Tag = com.mpatric.mp3agic.ID3v24Tag()
-                            mp3File.id3v2Tag = id3v2Tag
-                        }
+                        // Selalu buat tag baru. Tidak ada reassign.
+                        val id3v2Tag: ID3v2 = com.mpatric.mp3agic.ID3v24Tag()
                         
                         // Set cover art
                         val imageData = bitmapToBytes(coverBitmap)
                         id3v2Tag.albumImage = imageData
                         id3v2Tag.albumImageMimeType = "image/jpeg"
                         
-                        // Sinkronkan tag teks ke ID3v2 mp3agic
+                        // Set tag teks
                         id3v2Tag.title = title
                         id3v2Tag.artist = artist
                         id3v2Tag.album = album
                         id3v2Tag.year = year
                         id3v2Tag.genreDescription = genre
+                        
+                        // Pasang tag baru ke file (setter ini tidak reassign, hanya set)
+                        mp3File.id3v2Tag = id3v2Tag
                         
                         // Simpan ke file sementara, lalu ganti
                         val tempFile = File(filePath + ".tmp")
