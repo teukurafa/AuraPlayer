@@ -379,16 +379,20 @@ fun LibraryScreen(
     }
     
     // Dialog Edit Tag
-    editingMedia?.let { media ->
-        EditTagDialog(
-            media = media,
-            onDismiss = { editingMedia = null },
-            onSaved = {
-                editingMedia = null
+editingMedia?.let { media ->
+    EditTagDialog(
+        media = media,
+        onDismiss = { editingMedia = null },
+        onSaved = {
+            editingMedia = null
+            // Beri jeda sedikit agar MediaStore selesai refresh
+            scope.launch {
+                kotlinx.coroutines.delay(500)
                 performScan()
             }
-        )
-    }
+        }
+    )
+}
     
     // Dialog Hapus
     deletingMedia?.let { media ->
