@@ -1,5 +1,7 @@
 package com.aura.player
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.PresetReverb
@@ -47,7 +49,19 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
+        // KUNCI UTAMA: Buat PendingIntent ke MainActivity agar notifikasi bisa membuka aplikasi kita
+        val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            sessionActivityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         mediaSession = MediaSession.Builder(this, exoPlayer!!)
+            .setSessionActivity(pendingIntent) // <-- INI YANG HILANG SEBELUMNYA
             .setCallback(MySessionCallback())
             .build()
     }
