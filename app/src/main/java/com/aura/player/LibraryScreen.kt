@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -63,6 +64,10 @@ fun LibraryScreen(
     var addingToPlaylistMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var expandedMenuId by remember { mutableStateOf<Long?>(null) }
     
+    // State untuk menandai lagu yang sedang diputar
+    var currentPlayingUri by remember { mutableStateOf<String?>(null) }
+    var isCurrentlyPlaying by remember { mutableStateOf(false) }
+    
     val sortOptions = listOf(
         "Judul A-Z", "Judul Z-A",
         "Artis A-Z", "Artis Z-A",
@@ -70,6 +75,22 @@ fun LibraryScreen(
         "Durasi Terpanjang", "Durasi Terpendek",
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
+
+    // Pantau perubahan lagu yang diputar
+    DisposableEffect(controller) {
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentPlayingUri = mediaItem?.localConfiguration?.uri?.toString()
+            }
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isCurrentlyPlaying = playing
+            }
+        }
+        controller?.addListener(listener)
+        currentPlayingUri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        isCurrentlyPlaying = controller?.isPlaying ?: false
+        onDispose { controller?.removeListener(listener) }
+    }
 
     fun savePrefs() {
         prefs.edit()
@@ -171,10 +192,7 @@ fun LibraryScreen(
                             sortOptions.forEach { option ->
                                 DropdownMenuItem(
                                     text = { 
-                                        Text(
-                                            option, 
-                                            color = if (sortOption == option) MaterialTheme.colorScheme.primary else Color.White
-                                        ) 
+                                        Text(option, color = if (sortOption == option) MaterialTheme.colorScheme.primary else Color.White) 
                                     },
                                     onClick = {
                                         sortOption = option
@@ -275,9 +293,16 @@ fun LibraryScreen(
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(filteredList) { media ->
+                        // Cek apakah item ini sedang diputar
+                        val isThisPlaying = currentPlayingUri == media.uri
+                        
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(
+                                    if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) 
+                                    else Color.Transparent
+                                )
                                 .clickable {
                                     val index = filteredList.indexOf(media)
                                     val items = filteredList.map { m ->
@@ -295,20 +320,52 @@ fun LibraryScreen(
                                     controller?.setMediaItems(items, index, 0)
                                     controller?.prepare()
                                     controller?.play()
-                                    onBack()
                                 }
                                 .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsyncImage(
-                                model = media.albumArtUri,
-                                contentDescription = null,
-                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
-                                contentScale = ContentScale.Crop
-                            )
+                            // Cover dengan border hijau jika sedang diputar
+                            Box {
+                                AsyncImage(
+                                    model = media.albumArtUri,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
+                                    contentScale = ContentScale.Crop
+                                )
+                                if (isThisPlaying) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black.copy(alpha = 0.4f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AnimatedEqualizer(
+                                            modifier = Modifier.size(24.dp),
+                                            isPlaying = isCurrentlyPlaying
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(media.title, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        media.title, 
+                                        color = if (isThisPlaying) MaterialTheme.colorScheme.primary else Color.White,
+                                        fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1, 
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isThisPlaying) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        AnimatedEqualizer(
+                                            modifier = Modifier.size(14.dp),
+                                            isPlaying = isCurrentlyPlaying
+                                        )
+                                    }
+                                }
                                 Text("${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}", 
                                     color = Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -384,7 +441,6 @@ fun LibraryScreen(
         }
     }
     
-    // Dialog Edit Tag
     editingMedia?.let { media ->
         EditTagDialog(
             media = media,
@@ -399,7 +455,6 @@ fun LibraryScreen(
         )
     }
     
-    // Dialog Tambah ke Playlist
     addingToPlaylistMedia?.let { media ->
         AddToPlaylistDialog(
             media = media,
@@ -408,7 +463,6 @@ fun LibraryScreen(
         )
     }
     
-    // Dialog Hapus
     deletingMedia?.let { media ->
         AlertDialog(
             onDismissRequest = { deletingMedia = null },
@@ -448,102 +502,5 @@ fun LibraryScreen(
                 TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
             }
         )
-    }
-}
-
-@Composable
-fun AddToPlaylistDialog(
-    media: ScannedMedia,
-    repo: PlaylistRepository,
-    onDismiss: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
-    var newPlaylistName by remember { mutableStateOf("") }
-    var showCreate by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        repo.getAllPlaylists().collect { playlists = it }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF282828),
-        title = { Text("Tambah ke Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                if (playlists.isEmpty() && !showCreate) {
-                    Text("Belum ada playlist. Buat baru?", color = Color.Gray)
-                } else if (showCreate) {
-                    OutlinedTextField(
-                        value = newPlaylistName,
-                        onValueChange = { newPlaylistName = it },
-                        label = { Text("Nama Playlist Baru") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
-                        items(playlists) { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        scope.launch {
-                                            repo.addMediaToPlaylist(pl.id, media)
-                                            onDismiss()
-                                        }
-                                    }
-                                    .padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(pl.name, color = Color.White)
-                            }
-                            Divider(color = Color(0xFF3E3E3E))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (showCreate) {
-                Button(
-                    onClick = {
-                        if (newPlaylistName.isNotBlank()) {
-                            scope.launch {
-                                val newId = repo.createPlaylist(newPlaylistName)
-                                repo.addMediaToPlaylist(newId, media)
-                                onDismiss()
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("Buat & Tambah", color = Color.Black) }
-            } else {
-                Button(
-                    onClick = { showCreate = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("Playlist Baru", color = Color.Black) }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
-        }
-    )
-}
-
-fun formatSize(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    return when {
-        mb >= 1 -> String.format("%.1f MB", mb)
-        kb >= 1 -> String.format("%.0f KB", kb)
-        else -> "$bytes B"
     }
 }
