@@ -4,12 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
+import com.mpatric.mp3agic.ID3v2
+import com.mpatric.mp3agic.Mp3File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
-import org.jaudiotagger.tag.images.StandardArtwork
 import java.io.File
 
 object TagEditor {
@@ -52,7 +53,7 @@ object TagEditor {
             val file = File(filePath)
             
             if (!file.exists()) {
-                return@withContext Result.failure(Exception("File tidak ditemukan di path: $filePath"))
+                return@withContext Result.failure(Exception("File tidak ditemukan."))
             }
             if (!file.canWrite()) {
                 return@withContext Result.failure(Exception("File tidak bisa ditulis. Cek izin akses file."))
@@ -64,6 +65,7 @@ object TagEditor {
                 return@withContext Result.failure(Exception("Format .$extension tidak didukung."))
             }
             
+            // 1. Tulis tag TEKS menggunakan jaudiotagger (berfungsi sempurna)
             val audioFile = try {
                 AudioFileIO.read(file)
             } catch (e: Exception) {
@@ -82,41 +84,71 @@ object TagEditor {
             try { if (year.isNotBlank()) tag.setField(FieldKey.YEAR, year) } catch (e: Exception) { return@withContext Result.failure(Exception("Gagal set tahun: ${e.message}")) }
             try { if (genre.isNotBlank()) tag.setField(FieldKey.GENRE, genre) } catch (e: Exception) { return@withContext Result.failure(Exception("Gagal set genre: ${e.message}")) }
             
-            // PERBAIKAN COVER: Gunakan StandardArtwork dengan byte data langsung
-            if (coverBitmap != null) {
-                try {
-                    tag.deleteArtworkField()
-                    val artworkData = bitmapToBytes(coverBitmap)
-                    val artwork = StandardArtwork()
-                    artwork.binaryData = artworkData
-                    artwork.mimeType = "image/jpeg"
-                    artwork.description = "Cover"
-                    tag.setField(FieldKey.COVER_ART, artwork)
-                } catch (e: Exception) {
-                    return@withContext Result.failure(Exception("Gagal set cover: ${e.message}"))
-                }
-            }
-            
             try {
                 AudioFileIO.write(audioFile)
             } catch (e: Exception) {
-                return@withContext Result.failure(Exception("Gagal menulis file: ${e.message}"))
+                return@withContext Result.failure(Exception("Gagal menulis tag teks: ${e.message}"))
             }
             
-            // PERBAIKAN RACE CONDITION: Tunggu sampai MediaStore selesai memindai
+            // 2. Tulis cover art menggunakan mp3agic (khusus MP3)
+            var coverWarning: String? = null
+            if (coverBitmap != null) {
+                if (extension == "mp3") {
+                    try {
+                        val mp3File = Mp3File(filePath)
+                        val id3v2Tag: ID3v2 = if (mp3File.hasId3v2Tag()) {
+                            mp3File.id3v2Tag
+                        } else {
+                            val newTag = com.mpatric.mp3agic.ID3v24Tag()
+                            mp3File.id3v2Tag = newTag
+                            newTag
+                        }
+                        
+                        // Set cover art
+                        val imageData = bitmapToBytes(coverBitmap)
+                        id3v2Tag.albumImage = imageData
+                        id3v2Tag.albumImageMimeType = "image/jpeg"
+                        
+                        // Sinkronkan juga tag teks ke ID3v2 mp3agic
+                        id3v2Tag.title = title
+                        id3v2Tag.artist = artist
+                        id3v2Tag.album = album
+                        id3v2Tag.year = year
+                        id3v2Tag.genreDescription = genre
+                        
+                        // Simpan ke file baru, lalu ganti
+                        val tempFile = File(filePath + ".tmp")
+                        mp3File.save(tempFile.absolutePath)
+                        
+                        if (tempFile.exists()) {
+                            file.delete()
+                            tempFile.renameTo(file)
+                        }
+                    } catch (e: Exception) {
+                        coverWarning = "Teks tersimpan, tapi cover gagal: ${e.message}"
+                    }
+                } else {
+                    coverWarning = "Teks tersimpan. Cover hanya didukung untuk file MP3 (file Anda: .$extension)"
+                }
+            }
+            
+            // 3. Refresh MediaStore
             var scanComplete = false
             MediaScannerConnection.scanFile(context, arrayOf(filePath), null) { _, _ ->
                 scanComplete = true
             }
             
-            // Tunggu maksimal 3 detik agar MediaStore selesai memperbarui
             var waited = 0L
             while (!scanComplete && waited < 3000L) {
                 delay(100)
                 waited += 100
             }
             
-            Result.success("Berhasil disimpan!")
+            if (coverWarning != null) {
+                Result.success(coverWarning)
+            } else {
+                Result.success("Berhasil disimpan!")
+            }
         } catch (e: Exception) {
             Result.failure(Exception("Error tidak terduga: ${e.message}"))
         }
