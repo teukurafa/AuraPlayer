@@ -60,6 +60,8 @@ fun LibraryScreen(
     
     var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var deletingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
+    // State untuk menu titik tiga per item
+    var expandedMenuId by remember { mutableStateOf<Long?>(null) }
     
     val sortOptions = listOf(
         "Judul A-Z", "Judul Z-A",
@@ -295,7 +297,7 @@ fun LibraryScreen(
                                     controller?.play()
                                     onBack()
                                 }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             AsyncImage(
@@ -310,13 +312,63 @@ fun LibraryScreen(
                                 Text("${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}", 
                                     color = Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            // Tombol Edit Tag
-                            IconButton(onClick = { editingMedia = media }) {
-                                Icon(Icons.Default.Edit, "Edit Tag", tint = Color.LightGray, modifier = Modifier.size(20.dp))
-                            }
-                            // Tombol Hapus
-                            IconButton(onClick = { deletingMedia = media }) {
-                                Icon(Icons.Default.Delete, "Hapus", tint = Color(0xFFFF6B6B), modifier = Modifier.size(20.dp))
+                            
+                            // MENU TITIK TIGA
+                            Box {
+                                IconButton(onClick = { expandedMenuId = media.id }) {
+                                    Icon(Icons.Default.MoreVert, "Menu", tint = Color.LightGray)
+                                }
+                                DropdownMenu(
+                                    expanded = expandedMenuId == media.id,
+                                    onDismissRequest = { expandedMenuId = null },
+                                    modifier = Modifier.background(Color(0xFF282828))
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Putar Berikutnya", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = Color.White) },
+                                        onClick = {
+                                            // Logika putar berikutnya
+                                            controller?.seekToNextMediaItem()
+                                            expandedMenuId = null
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Tambahkan ke Antrean", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Default.PlaylistAdd, null, tint = Color.White) },
+                                        onClick = {
+                                            val item = MediaItem.Builder()
+                                                .setUri(media.uri)
+                                                .setMediaMetadata(
+                                                    MediaMetadata.Builder()
+                                                        .setTitle(media.title)
+                                                        .setArtist(media.artist)
+                                                        .setAlbumTitle(media.album)
+                                                        .setArtworkUri(media.albumArtUri?.let { Uri.parse(it) })
+                                                        .build()
+                                                ).build()
+                                            controller?.addMediaItem(item)
+                                            expandedMenuId = null
+                                        }
+                                    )
+                                    Divider(color = Color(0xFF3E3E3E))
+                                    DropdownMenuItem(
+                                        text = { Text("Edit Tag & Cover", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Default.Edit, null, tint = Color.White) },
+                                        onClick = {
+                                            editingMedia = media
+                                            expandedMenuId = null
+                                        }
+                                    )
+                                    Divider(color = Color(0xFF3E3E3E))
+                                    DropdownMenuItem(
+                                        text = { Text("Hapus dari HP", color = Color(0xFFFF6B6B)) },
+                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B)) },
+                                        onClick = {
+                                            deletingMedia = media
+                                            expandedMenuId = null
+                                        }
+                                    )
+                                }
                             }
                         }
                         Divider(color = Color(0xFF282828), thickness = 1.dp)
@@ -333,7 +385,7 @@ fun LibraryScreen(
             onDismiss = { editingMedia = null },
             onSaved = {
                 editingMedia = null
-                performScan() // Refresh daftar
+                performScan()
             }
         )
     }
@@ -360,15 +412,8 @@ fun LibraryScreen(
                             try {
                                 val file = File(media.path)
                                 if (file.exists()) {
-                                    val deleted = file.delete()
-                                    if (deleted) {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                            val uri = Uri.parse(media.uri)
-                                            val deleteRequest = MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
-                                            context.startIntentSender(deleteRequest.intentSender, null, 0, 0, 0)
-                                        }
-                                        performScan()
-                                    }
+                                    file.delete()
+                                    performScan()
                                 }
                             } catch (e: Exception) {
                                 errorMessage = "Gagal menghapus: ${e.message}"
