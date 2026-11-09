@@ -184,6 +184,14 @@ fun EditTagDialog(
                 )
                 isSaving = false
                 if (result.isSuccess) {
+                    // result.getOrNull() berisi pesan sukses (mungkin warning)
+                    val message = result.getOrNull()
+                    if (message != null && message != "Berhasil disimpan!") {
+                        // Ada warning, tampilkan dulu, baru tutup
+                        errorMessage = "⚠️ $message"
+                        // Tutup setelah 3 detik
+                        kotlinx.coroutines.delay(3000)
+                    }
                     onSaved()
                 } else {
                     errorMessage = result.exceptionOrNull()?.message ?: "Gagal menyimpan"
