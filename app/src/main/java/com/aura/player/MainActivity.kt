@@ -7,7 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +24,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -50,8 +54,11 @@ fun AuraPlayerUI() {
     var currentTitle by remember { mutableStateOf("Belum ada media") }
     var isPlaying by remember { mutableStateOf(false) }
     
-    // State untuk Bass Boost
+    // State untuk Efek
     var bassLevel by remember { mutableStateOf(0f) }
+    var virtualizerLevel by remember { mutableStateOf(0f) }
+    var eqPreset by remember { mutableStateOf(0) }
+    var reverbPreset by remember { mutableStateOf(0) }
 
     DisposableEffect(Unit) {
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -92,17 +99,19 @@ fun AuraPlayerUI() {
         }
     }
 
-    // Fungsi untuk mengirim perintah ke Service
-    fun sendBassCommand(level: Float) {
-        val sessionCommand = androidx.media3.session.SessionCommand("SET_BASS_LEVEL", Bundle.EMPTY)
-        val args = Bundle().apply { putShort("level", (level * 1000).toInt().toShort()) }
+    // Fungsi pembantu untuk mengirim perintah
+    fun sendCommand(action: String, key: String, value: Short) {
+        val sessionCommand = SessionCommand(action, Bundle.EMPTY)
+        val args = Bundle().apply { putShort(key, value) }
         controller?.sendCustomCommand(sessionCommand, args)
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .verticalScroll(rememberScrollState()), // Bisa digeser
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = "AuraPlayer",
@@ -110,8 +119,9 @@ fun AuraPlayerUI() {
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
+        // Kotak Info
         Card(
             modifier = Modifier.fillMaxWidth(),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
@@ -129,33 +139,95 @@ fun AuraPlayerUI() {
             }
         }
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Button(onClick = { filePicker.launch("audio/*") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Pilih File Audio")
+        // Tombol Utama
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { filePicker.launch("audio/*") }, modifier = Modifier.weight(1f)) {
+                Text("Pilih File")
+            }
+            Button(
+                onClick = { if (isPlaying) controller?.pause() else controller?.play() },
+                enabled = controller != null,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (isPlaying) "PAUSE" else "PLAY")
+            }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Button(
-            onClick = { if (isPlaying) controller?.pause() else controller?.play() },
-            enabled = controller != null,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if (isPlaying) "PAUSE" else "PLAY")
-        }
-
         Spacer(modifier = Modifier.height(30.dp))
 
-        // --- FITUR BASS BOOST ---
-        Text(text = "Bass Boost (${(bassLevel * 100).toInt()}%)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        // --- EFEK AUDIO ---
+        Text("Bass Boost (${(bassLevel * 100).toInt()}%)", fontWeight = FontWeight.Medium)
         Slider(
             value = bassLevel,
             onValueChange = { 
                 bassLevel = it
-                sendBassCommand(it) // Kirim perintah secara real-time
-            },
-            modifier = Modifier.fillMaxWidth()
+                sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort()) 
+            }
         )
+
+        Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", fontWeight = FontWeight.Medium)
+        Slider(
+            value = virtualizerLevel,
+            onValueChange = { 
+                virtualizerLevel = it
+                sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort()) 
+            }
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // --- PRESET EQUALIZER ---
+        Text("Equalizer Preset", fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val eqPresets = listOf("Normal" to 0, "Rock" to 1, "Pop" to 2, "Jazz" to 3, "Classical" to 4)
+            eqPresets.forEach { (name, index) ->
+                FilterChip(
+                    selected = eqPreset == index,
+                    onClick = { 
+                        eqPreset = index
+                        sendCommand("SET_EQ_PRESET", "preset", index.toShort())
+                    },
+                    label = { Text(name) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // --- EFEK GEMA (REVERB) ---
+        Text("Efek Gema (Echo)", fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val reverbPresets = listOf(
+                "Mati" to 0, 
+                "Kecil" to 1, 
+                "Sedang" to 2, 
+                "Besar" to 3, 
+                "Aula" to 4
+            )
+            reverbPresets.forEach { (name, index) ->
+                FilterChip(
+                    selected = reverbPreset == index,
+                    onClick = { 
+                        reverbPreset = index
+                        sendCommand("SET_REVERB_PRESET", "preset", index.toShort())
+                    },
+                    label = { Text(name) }
+                )
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(40.dp))
     }
 }
