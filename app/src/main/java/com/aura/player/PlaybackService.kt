@@ -2,6 +2,8 @@ package com.aura.player
 
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
+import android.media.audiofx.Virtualizer
 import android.os.Bundle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -22,6 +24,8 @@ class PlaybackService : MediaSessionService() {
     // Objek Efek Audio
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
+    private var presetReverb: PresetReverb? = null
+    private var virtualizer: Virtualizer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -30,11 +34,9 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        // Dengarkan saat ExoPlayer siap memutar audio
         exoPlayer?.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 super.onAudioSessionIdChanged(audioSessionId)
-                // Ikatkan efek audio ke ID sesi ini
                 initAudioEffects(audioSessionId)
             }
         })
@@ -46,20 +48,15 @@ class PlaybackService : MediaSessionService() {
 
     private fun initAudioEffects(sessionId: Int) {
         try {
-            // 1. Inisialisasi Bass Boost
-            bassBoost = BassBoost(0, sessionId).apply {
-                enabled = true
-            }
-            // 2. Inisialisasi Equalizer
-            equalizer = Equalizer(0, sessionId).apply {
-                enabled = true
-            }
+            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
+            equalizer = Equalizer(0, sessionId).apply { enabled = true }
+            presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
+            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
         } catch (e: Exception) {
             e.printStackTrace()
         }
     }
 
-    // Menangani perintah dari UI (MainActivity)
     private inner class MySessionCallback : MediaSession.Callback {
         override fun onConnect(
             session: MediaSession,
@@ -68,6 +65,8 @@ class PlaybackService : MediaSessionService() {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand("SET_BASS_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_EQ_PRESET", Bundle.EMPTY))
+                .add(SessionCommand("SET_REVERB_PRESET", Bundle.EMPTY))
+                .add(SessionCommand("SET_VIRTUALIZER_LEVEL", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -89,6 +88,14 @@ class PlaybackService : MediaSessionService() {
                     val preset = args.getShort("preset", 0)
                     equalizer?.usePreset(preset)
                 }
+                "SET_REVERB_PRESET" -> {
+                    val preset = args.getShort("preset", 0)
+                    presetReverb?.preset = preset
+                }
+                "SET_VIRTUALIZER_LEVEL" -> {
+                    val level = args.getShort("level", 0)
+                    virtualizer?.setStrength(level)
+                }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
@@ -101,6 +108,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         bassBoost?.release()
         equalizer?.release()
+        presetReverb?.release()
+        virtualizer?.release()
         mediaSession?.run {
             player.release()
             release()
