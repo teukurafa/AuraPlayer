@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.collectLatest
@@ -43,6 +44,20 @@ fun PlaylistScreen(
     var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    
+    // State untuk menandai lagu yang sedang diputar
+    var currentPlayingUri by remember { mutableStateOf<String?>(null) }
+    
+    DisposableEffect(controller) {
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentPlayingUri = mediaItem?.localConfiguration?.uri?.toString()
+            }
+        }
+        controller?.addListener(listener)
+        currentPlayingUri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        onDispose { controller?.removeListener(listener) }
+    }
 
     LaunchedEffect(Unit) {
         repo.getAllPlaylists().collectLatest { playlists = it }
@@ -156,19 +171,58 @@ fun PlaylistScreen(
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
                     items(items) { item ->
+                        val isThisPlaying = currentPlayingUri == item.mediaUri
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) 
+                                    else Color.Transparent
+                                )
+                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsyncImage(
-                                model = item.albumArtUri,
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
-                                contentScale = ContentScale.Crop
-                            )
+                            Box {
+                                AsyncImage(
+                                    model = item.albumArtUri,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
+                                    contentScale = ContentScale.Crop
+                                )
+                                if (isThisPlaying) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black.copy(alpha = 0.4f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AnimatedEqualizer(
+                                            modifier = Modifier.size(20.dp),
+                                            isPlaying = controller?.isPlaying ?: false
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        item.title, 
+                                        color = if (isThisPlaying) MaterialTheme.colorScheme.primary else Color.White,
+                                        fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1, 
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isThisPlaying) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        AnimatedEqualizer(
+                                            modifier = Modifier.size(12.dp),
+                                            isPlaying = controller?.isPlaying ?: false
+                                        )
+                                    }
+                                }
                                 Text(item.artist, color = Color.Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton(onClick = {
