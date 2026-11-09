@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
-import android.net.Uri
 import android.provider.MediaStore
 import com.mpatric.mp3agic.ID3v2
 import com.mpatric.mp3agic.Mp3File
@@ -147,7 +146,6 @@ object TagEditor {
                 waited += 200
             }
             
-            // Tunggu sebentar untuk memastikan MediaStore benar-benar update
             delay(500)
             
             if (coverWarning != null) {
