@@ -12,8 +12,8 @@ android {
         applicationId = "com.aura.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.1"
     }
 
     buildTypes {
@@ -60,18 +60,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
-    
-    // BARU: mp3agic untuk cover art
     implementation("com.mpatric:mp3agic:0.9.1")
     
     implementation("com.google.guava:guava:32.1.3-android")
-}
-// Tag editor ID3
-implementation("net.jthink:jaudiotagger:3.0.1")
-// Untuk kompresi & crop gambar cover
-implementation("androidx.exifinterface:exifinterface:1.3.7")
-    
-    implementation("com.google.guava:guava:32.1.3-android")
-// Coil untuk memuat gambar Cover Art
-implementation("io.coil-kt:coil-compose:2.6.0")
 }
