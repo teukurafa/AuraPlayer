@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
-import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jaudiotagger.audio.AudioFileIO
@@ -25,7 +24,7 @@ object TagEditor {
     suspend fun readTags(filePath: String): TagInfo? = withContext(Dispatchers.IO) {
         try {
             val audioFile = AudioFileIO.read(File(filePath))
-            val tag = audioFile.tag
+            val tag = audioFile.tag ?: return@withContext null
             TagInfo(
                 title = tag.getFirst(FieldKey.TITLE) ?: "",
                 artist = tag.getFirst(FieldKey.ARTIST) ?: "",
@@ -34,11 +33,11 @@ object TagEditor {
                 genre = tag.getFirst(FieldKey.GENRE) ?: ""
             )
         } catch (e: Exception) {
-            e.printStackTrace()
             null
         }
     }
     
+    // Mengembalikan Result<String> berisi pesan sukses atau pesan error detail
     suspend fun writeTags(
         context: Context,
         filePath: String,
@@ -48,41 +47,75 @@ object TagEditor {
         year: String,
         genre: String,
         coverBitmap: Bitmap?
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val file = File(filePath)
-            if (!file.exists() || !file.canWrite()) {
-                return@withContext false
+            
+            // Cek 1: File ada atau tidak
+            if (!file.exists()) {
+                return@withContext Result.failure(Exception("File tidak ditemukan di path: $filePath"))
             }
             
-            val audioFile = AudioFileIO.read(file)
-            val tag = audioFile.tagOrCreateAndSetDefault
+            // Cek 2: File bisa ditulis atau tidak
+            if (!file.canWrite()) {
+                return@withContext Result.failure(Exception("File tidak bisa ditulis. Path: $filePath\nCek izin akses file."))
+            }
             
-            tag.setField(FieldKey.TITLE, title)
-            tag.setField(FieldKey.ARTIST, artist)
-            tag.setField(FieldKey.ALBUM, album)
-            tag.setField(FieldKey.YEAR, year)
-            tag.setField(FieldKey.GENRE, genre)
+            // Cek 3: Format file didukung oleh jaudiotagger
+            val extension = file.extension.lowercase()
+            val supportedFormats = listOf("mp3", "flac", "ogg", "m4a", "wav", "wma", "aiff", "dsf", "dff")
+            if (extension !in supportedFormats) {
+                return@withContext Result.failure(Exception("Format .$extension tidak didukung untuk edit tag."))
+            }
             
-            // Set cover art jika ada
+            // Coba baca file
+            val audioFile = try {
+                AudioFileIO.read(file)
+            } catch (e: Exception) {
+                return@withContext Result.failure(Exception("Gagal membaca file: ${e.message}\nPastikan file tidak rusak atau sedang diputar."))
+            }
+            
+            val tag = try {
+                audioFile.tagOrCreateAndSetDefault
+            } catch (e: Exception) {
+                return@withContext Result.failure(Exception("Gagal membuat tag: ${e.message}"))
+            }
+            
+            // Set field satu per satu dengan try-catch
+            try { if (title.isNotBlank()) tag.setField(FieldKey.TITLE, title) } catch (e: Exception) { return@withContext Result.failure(Exception("Gagal set judul: ${e.message}")) }
+            try { if (artist.isNotBlank()) tag.setField(FieldKey.ARTIST, artist) } catch (e: Exception) { return@withContext Result.failure(Exception("Gagal set artis: ${e.message}")) }
+            try { if (album.isNotBlank()) tag.setField(FieldKey.ALBUM, album) } catch (e: Exception) { return@withContext Result.failure(Exception("Gagal set album: ${e.message}")) }
+            try { if (year.isNotBlank()) tag.setField(FieldKey.YEAR, year) } catch (e: Exception) { return@withContext Result.failure(Exception("Gagal set tahun: ${e.message}")) }
+            try { if (genre.isNotBlank()) tag.setField(FieldKey.GENRE, genre) } catch (e: Exception) { return@withContext Result.failure(Exception("Gagal set genre: ${e.message}")) }
+            
+            // Set cover art
             if (coverBitmap != null) {
-                tag.deleteArtworkField()
-                val artwork = AndroidArtwork()
-                val artworkData = bitmapToBytes(coverBitmap)
-                artwork.binaryData = artworkData
-                artwork.mimeType = "image/jpeg"
-                artwork.description = "Cover"
-                tag.setField(FieldKey.COVER_ART, artwork.toString())
+                try {
+                    tag.deleteArtworkField()
+                    val artwork = AndroidArtwork()
+                    val artworkData = bitmapToBytes(coverBitmap)
+                    artwork.binaryData = artworkData
+                    artwork.mimeType = "image/jpeg"
+                    artwork.description = "Cover"
+                    tag.setField(FieldKey.COVER_ART, artwork.toString())
+                } catch (e: Exception) {
+                    return@withContext Result.failure(Exception("Gagal set cover: ${e.message}"))
+                }
             }
             
-            AudioFileIO.write(audioFile)
+            // Coba tulis
+            try {
+                AudioFileIO.write(audioFile)
+            } catch (e: Exception) {
+                return@withContext Result.failure(Exception("Gagal menulis file: ${e.message}\nPath: $filePath"))
+            }
             
-            // Beritahu MediaStore untuk refresh
+            // Refresh MediaStore
             MediaScannerConnection.scanFile(context, arrayOf(filePath), null, null)
-            true
+            
+            Result.success("Berhasil disimpan!")
         } catch (e: Exception) {
-            e.printStackTrace()
-            false
+            Result.failure(Exception("Error tidak terduga: ${e.message}"))
         }
     }
     
