@@ -43,7 +43,6 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("aura_permissions", android.content.Context.MODE_PRIVATE) }
     
     var mediaList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
@@ -55,6 +54,19 @@ fun LibraryScreen(
     var hideShortMedia by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
     var sortAscending by remember { mutableStateOf(true) }
+
+    // FUNGSI INI HARUS DI ATAS performScan
+    fun applyFilterAndSort() {
+        var result = mediaList
+        if (searchQuery.isNotBlank()) {
+            result = result.filter { 
+                it.title.contains(searchQuery, ignoreCase = true) || 
+                it.artist.contains(searchQuery, ignoreCase = true) 
+            }
+        }
+        filteredList = if (sortAscending) result.sortedBy { it.title.lowercase() } 
+                       else result.sortedByDescending { it.title.lowercase() }
+    }
 
     fun performScan() {
         isLoading = true
@@ -75,25 +87,12 @@ fun LibraryScreen(
             }
         }
     }
-    
-    fun applyFilterAndSort() {
-        var result = mediaList
-        if (searchQuery.isNotBlank()) {
-            result = result.filter { 
-                it.title.contains(searchQuery, ignoreCase = true) || 
-                it.artist.contains(searchQuery, ignoreCase = true) 
-            }
-        }
-        filteredList = if (sortAscending) result.sortedBy { it.title.lowercase() } 
-                       else result.sortedByDescending { it.title.lowercase() }
-    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
         if (allGranted) {
-            prefs.edit().putBoolean("granted", true).apply()
             performScan()
         } else {
             errorMessage = "Izin akses file ditolak. Buka Pengaturan untuk mengizinkan."
@@ -218,7 +217,6 @@ fun LibraryScreen(
 
             Divider(color = Color(0xFF282828), thickness = 1.dp)
             
-            // Info jumlah
             Text("${filteredList.size} media ditemukan", color = Color.Gray, fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
