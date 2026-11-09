@@ -53,9 +53,18 @@ fun LibraryScreen(
     var filterStorage by remember { mutableStateOf("Semua") }
     var hideShortMedia by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
-    var sortAscending by remember { mutableStateOf(true) }
+    
+    // State Sortir Lengkap
+    var sortOption by remember { mutableStateOf("Judul A-Z") }
+    var showSortMenu by remember { mutableStateOf(false) }
+    val sortOptions = listOf(
+        "Judul A-Z", "Judul Z-A",
+        "Artis A-Z", "Artis Z-A",
+        "Terbaru Dulu", "Terlama Dulu",
+        "Durasi Terpanjang", "Durasi Terpendek",
+        "Ukuran Terbesar", "Ukuran Terkecil"
+    )
 
-    // FUNGSI INI HARUS DI ATAS performScan
     fun applyFilterAndSort() {
         var result = mediaList
         if (searchQuery.isNotBlank()) {
@@ -64,8 +73,19 @@ fun LibraryScreen(
                 it.artist.contains(searchQuery, ignoreCase = true) 
             }
         }
-        filteredList = if (sortAscending) result.sortedBy { it.title.lowercase() } 
-                       else result.sortedByDescending { it.title.lowercase() }
+        filteredList = when (sortOption) {
+            "Judul A-Z" -> result.sortedBy { it.title.lowercase() }
+            "Judul Z-A" -> result.sortedByDescending { it.title.lowercase() }
+            "Artis A-Z" -> result.sortedBy { it.artist.lowercase() }
+            "Artis Z-A" -> result.sortedByDescending { it.artist.lowercase() }
+            "Terbaru Dulu" -> result.sortedByDescending { it.dateAdded }
+            "Terlama Dulu" -> result.sortedBy { it.dateAdded }
+            "Durasi Terpanjang" -> result.sortedByDescending { it.durationMs }
+            "Durasi Terpendek" -> result.sortedBy { it.durationMs }
+            "Ukuran Terbesar" -> result.sortedByDescending { it.sizeBytes }
+            "Ukuran Terkecil" -> result.sortedBy { it.sizeBytes }
+            else -> result
+        }
     }
 
     fun performScan() {
@@ -92,11 +112,7 @@ fun LibraryScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) {
-            performScan()
-        } else {
-            errorMessage = "Izin akses file ditolak. Buka Pengaturan untuk mengizinkan."
-        }
+        if (allGranted) performScan() else errorMessage = "Izin ditolak."
     }
 
     LaunchedEffect(Unit) {
@@ -105,23 +121,17 @@ fun LibraryScreen(
         } else {
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        
         val allGranted = permissions.all { 
             ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED 
         }
-        
-        if (allGranted) {
-            performScan()
-        } else {
-            permissionLauncher.launch(permissions)
-        }
+        if (allGranted) performScan() else permissionLauncher.launch(permissions)
     }
 
     LaunchedEffect(filterType, filterStorage, hideShortMedia) {
         if (mediaList.isNotEmpty()) performScan()
     }
     
-    LaunchedEffect(searchQuery, sortAscending) { applyFilterAndSort() }
+    LaunchedEffect(searchQuery, sortOption) { applyFilterAndSort() }
 
     Scaffold(
         topBar = {
@@ -133,22 +143,31 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { sortAscending = !sortAscending }) {
-                        Icon(if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, 
-                            "Sort", tint = Color.White)
-                    }
-                    IconButton(onClick = { 
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            try {
-                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                                intent.data = Uri.parse("package:${context.packageName}")
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                    // Tombol Sort dengan Dropdown
+                    Box {
+                        IconButton(onClick = { showSortMenu = true }) {
+                            Icon(Icons.Default.Sort, "Sort", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false },
+                            modifier = Modifier.background(Color(0xFF282828))
+                        ) {
+                            sortOptions.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { 
+                                        Text(
+                                            option, 
+                                            color = if (sortOption == option) MaterialTheme.colorScheme.primary else Color.White
+                                        ) 
+                                    },
+                                    onClick = {
+                                        sortOption = option
+                                        showSortMenu = false
+                                    }
+                                )
                             }
                         }
-                    }) {
-                        Icon(Icons.Default.Settings, "Pengaturan Izin", tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
@@ -158,7 +177,6 @@ fun LibraryScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             
-            // Search Bar
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -217,8 +235,11 @@ fun LibraryScreen(
 
             Divider(color = Color(0xFF282828), thickness = 1.dp)
             
-            Text("${filteredList.size} media ditemukan", color = Color.Gray, fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${filteredList.size} media", color = Color.Gray, fontSize = 12.sp)
+                Text("Sortir: $sortOption", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+            }
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -230,24 +251,11 @@ fun LibraryScreen(
                         Icon(Icons.Default.Warning, null, tint = Color.Red, modifier = Modifier.size(64.dp))
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(errorMessage!!, color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { 
-                            permissionLauncher.launch(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
-                            } else {
-                                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-                            })
-                        }) { Text("Minta Izin Ulang") }
                     }
                 }
             } else if (filteredList.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Folder, null, tint = Color.Gray, modifier = Modifier.size(64.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(if (searchQuery.isNotBlank()) "Tidak ada hasil untuk \"$searchQuery\"" else "Tidak ada media ditemukan", 
-                            color = Color.Gray)
-                    }
+                    Text(if (searchQuery.isNotBlank()) "Tidak ada hasil" else "Tidak ada media", color = Color.Gray)
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -286,12 +294,8 @@ fun LibraryScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(media.title, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${media.artist} • ${formatTime(media.durationMs)}", color = Color.Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton(onClick = { 
-                                // TODO: Hapus dari daftar (bukan dari HP)
-                            }) {
-                                Icon(Icons.Default.MoreVert, "Opsi", tint = Color.Gray)
+                                Text("${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}", 
+                                    color = Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Divider(color = Color(0xFF282828), thickness = 1.dp)
@@ -299,5 +303,16 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+}
+
+fun formatSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    return when {
+        mb >= 1 -> String.format("%.1f MB", mb)
+        kb >= 1 -> String.format("%.0f KB", kb)
+        else -> "$bytes B"
     }
 }
