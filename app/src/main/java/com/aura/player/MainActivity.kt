@@ -325,15 +325,17 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (isVideo && !isAudioOnly && controller != null) {
-                    AndroidView(
-                        factory = { ctx -> PlayerView(ctx).apply {
-                            player = controller
-                            useController = false
-                            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        }},
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Tombol Fullscreen overlay
+                    key(controller?.currentMediaItem?.mediaId) {
+                        AndroidView(
+                            factory = { ctx -> PlayerView(ctx).apply {
+                                player = controller
+                                useController = false
+                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }},
+                            modifier = Modifier.fillMaxSize(),
+                            update = { view -> view.player = controller }
+                        )
+                    }
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.BottomEnd
