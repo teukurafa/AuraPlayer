@@ -57,9 +57,54 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AuraPlayerRoot()
+                    AuraApp()
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun AuraApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("aura_prefs", android.content.Context.MODE_PRIVATE) }
+    
+    // State: Splash → Permission (sekali) → Player
+    var showSplash by remember { mutableStateOf(true) }
+    var showPermission by remember { mutableStateOf(!prefs.getBoolean("permissions_shown", false)) }
+    
+    // Splash selama 2 detik
+    LaunchedEffect(Unit) {
+        delay(2000)
+        showSplash = false
+    }
+    
+    when {
+        showSplash -> {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color(0xFF121212)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "AuraPlayer",
+                        fontSize = 42.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1DB954)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Premium Media Player", color = Color.Gray, fontSize = 14.sp)
+                }
+            }
+        }
+        showPermission -> {
+            PermissionScreen(onAllGranted = {
+                prefs.edit().putBoolean("permissions_shown", true).apply()
+                showPermission = false
+            })
+        }
+        else -> {
+            AuraPlayerRoot()
         }
     }
 }
@@ -100,6 +145,8 @@ fun AuraPlayerRoot() {
         )
     }
 }
+
+// ... (PlayerScreen, formatTime, dll tetap sama seperti sebelumnya)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
