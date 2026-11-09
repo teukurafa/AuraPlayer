@@ -22,43 +22,51 @@ fun AnimatedEqualizer(
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "equalizer")
     
-    val height1 by if (isPlaying) {
+    // 5 batang dengan fase berbeda
+    val h1 by if (isPlaying) {
         infiniteTransition.animateFloat(
-            initialValue = 0.3f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(400, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ), label = "h1"
+            initialValue = 0.2f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(300, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h1"
         )
-    } else remember { mutableFloatStateOf(0.3f) }
+    } else remember { mutableFloatStateOf(0.2f) }
     
-    val height2 by if (isPlaying) {
+    val h2 by if (isPlaying) {
         infiniteTransition.animateFloat(
             initialValue = 1f, targetValue = 0.3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(600, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ), label = "h2"
+            animationSpec = infiniteRepeatable(tween(450, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h2"
         )
     } else remember { mutableFloatStateOf(1f) }
     
-    val height3 by if (isPlaying) {
+    val h3 by if (isPlaying) {
         infiniteTransition.animateFloat(
-            initialValue = 0.5f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(500, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ), label = "h3"
+            initialValue = 0.4f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(350, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h3"
         )
-    } else remember { mutableFloatStateOf(0.5f) }
+    } else remember { mutableFloatStateOf(0.4f) }
+    
+    val h4 by if (isPlaying) {
+        infiniteTransition.animateFloat(
+            initialValue = 0.9f, targetValue = 0.2f,
+            animationSpec = infiniteRepeatable(tween(500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h4"
+        )
+    } else remember { mutableFloatStateOf(0.9f) }
+    
+    val h5 by if (isPlaying) {
+        infiniteTransition.animateFloat(
+            initialValue = 0.3f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h5"
+        )
+    } else remember { mutableFloatStateOf(0.3f) }
 
     Canvas(modifier = modifier.size(20.dp)) {
-        val barWidth = size.width / 5f
+        val barWidth = size.width / 9f
         val gap = barWidth / 2f
         
-        drawBar(height1, 0f, barWidth, gap, color)
-        drawBar(height2, barWidth + gap, barWidth, gap, color)
-        drawBar(height3, (barWidth + gap) * 2, barWidth, gap, color)
+        drawBar(h1, 0f, barWidth, color)
+        drawBar(h2, (barWidth + gap) * 1, barWidth, color)
+        drawBar(h3, (barWidth + gap) * 2, barWidth, color)
+        drawBar(h4, (barWidth + gap) * 3, barWidth, color)
+        drawBar(h5, (barWidth + gap) * 4, barWidth, color)
     }
 }
 
@@ -66,14 +74,14 @@ private fun DrawScope.drawBar(
     heightFactor: Float,
     offsetX: Float,
     barWidth: Float,
-    gap: Float,
     color: Color
 ) {
     val barHeight = size.height * heightFactor
     val top = size.height - barHeight
-    drawRect(
+    drawRoundRect(
         color = color,
         topLeft = Offset(offsetX, top),
-        size = Size(barWidth, barHeight)
+        size = Size(barWidth, barHeight),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f, barWidth / 2f)
     )
 }
