@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp") version "2.0.0-1.0.21"
 }
 
 android {
@@ -12,8 +13,8 @@ android {
         applicationId = "com.aura.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.1"
+        versionCode = 5
+        versionName = "0.5.0"
     }
 
     buildTypes {
@@ -61,6 +62,14 @@ dependencies {
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.mpatric:mp3agic:0.9.1")
+    
+    // BARU: Room Database untuk Playlist
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
+    
+    // BARU: Reorderable List untuk Drag & Drop
+    implementation("sh.calvin.reorderable:reorderable:2.0.0")
     
     implementation("com.google.guava:guava:32.1.3-android")
 }
