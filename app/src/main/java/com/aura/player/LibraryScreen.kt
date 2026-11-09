@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +57,9 @@ fun LibraryScreen(
     var searchQuery by remember { mutableStateOf("") }
     var sortOption by remember { mutableStateOf(prefs.getString("sort_option", "Judul A-Z") ?: "Judul A-Z") }
     var showSortMenu by remember { mutableStateOf(false) }
+    
+    var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
+    var deletingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     
     val sortOptions = listOf(
         "Judul A-Z", "Judul Z-A",
@@ -305,6 +310,14 @@ fun LibraryScreen(
                                 Text("${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}", 
                                     color = Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            // Tombol Edit Tag
+                            IconButton(onClick = { editingMedia = media }) {
+                                Icon(Icons.Default.Edit, "Edit Tag", tint = Color.LightGray, modifier = Modifier.size(20.dp))
+                            }
+                            // Tombol Hapus
+                            IconButton(onClick = { deletingMedia = media }) {
+                                Icon(Icons.Default.Delete, "Hapus", tint = Color(0xFFFF6B6B), modifier = Modifier.size(20.dp))
+                            }
                         }
                         Divider(color = Color(0xFF282828), thickness = 1.dp)
                     }
@@ -312,9 +325,69 @@ fun LibraryScreen(
             }
         }
     }
+    
+    // Dialog Edit Tag
+    editingMedia?.let { media ->
+        EditTagDialog(
+            media = media,
+            onDismiss = { editingMedia = null },
+            onSaved = {
+                editingMedia = null
+                performScan() // Refresh daftar
+            }
+        )
+    }
+    
+    // Dialog Hapus
+    deletingMedia?.let { media ->
+        AlertDialog(
+            onDismissRequest = { deletingMedia = null },
+            containerColor = Color(0xFF282828),
+            title = { Text("Hapus File?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { 
+                Column {
+                    Text("Anda akan menghapus:", color = Color.White)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(media.title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("File akan dihapus PERMANEN dari HP. Tindakan ini tidak bisa dibatalkan.", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val file = File(media.path)
+                                if (file.exists()) {
+                                    val deleted = file.delete()
+                                    if (deleted) {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            val uri = Uri.parse(media.uri)
+                                            val deleteRequest = MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
+                                            context.startIntentSender(deleteRequest.intentSender, null, 0, 0, 0)
+                                        }
+                                        performScan()
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                errorMessage = "Gagal menghapus: ${e.message}"
+                            }
+                            deletingMedia = null
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                ) {
+                    Text("Hapus Permanen", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
+            }
+        )
+    }
 }
 
-// FUNGSI INI YANG HILANG SEBELUMNYA
 fun formatSize(bytes: Long): String {
     if (bytes <= 0) return "0 B"
     val kb = bytes / 1024.0
