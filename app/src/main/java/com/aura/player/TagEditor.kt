@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
+import android.net.Uri
+import android.provider.MediaStore
 import com.mpatric.mp3agic.ID3v2
 import com.mpatric.mp3agic.Mp3File
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,7 @@ object TagEditor {
     
     suspend fun writeTags(
         context: Context,
+        mediaId: Long,
         filePath: String,
         title: String,
         artist: String,
@@ -98,21 +101,17 @@ object TagEditor {
                         val mp3File = Mp3File(filePath)
                         val id3v2Tag: ID3v2 = com.mpatric.mp3agic.ID3v24Tag()
                         
-                        // PERBAIKAN: Gunakan setter metode Java, bukan sintaks properti Kotlin
                         val imageData = bitmapToBytes(coverBitmap)
                         id3v2Tag.setAlbumImage(imageData, "image/jpeg")
                         
-                        // Set tag teks menggunakan metode Java
                         id3v2Tag.setTitle(title)
                         id3v2Tag.setArtist(artist)
                         id3v2Tag.setAlbum(album)
                         id3v2Tag.setYear(year)
                         id3v2Tag.setGenreDescription(genre)
                         
-                        // Pasang tag baru ke Mp3File
                         mp3File.setId3v2Tag(id3v2Tag)
                         
-                        // Simpan ke file sementara, lalu ganti
                         val tempFile = File(filePath + ".tmp")
                         mp3File.save(tempFile.absolutePath)
                         
@@ -128,17 +127,28 @@ object TagEditor {
                 }
             }
             
-            // 3. Refresh MediaStore
+            // 3. Hapus cache MediaStore & scan ulang
+            try {
+                val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                val contentUri = android.content.ContentUris.withAppendedId(uri, mediaId)
+                context.contentResolver.delete(contentUri, null, null)
+            } catch (e: Exception) {
+                // Abaikan jika gagal
+            }
+            
             var scanComplete = false
             MediaScannerConnection.scanFile(context, arrayOf(filePath), null) { _, _ ->
                 scanComplete = true
             }
             
             var waited = 0L
-            while (!scanComplete && waited < 3000L) {
-                delay(100)
-                waited += 100
+            while (!scanComplete && waited < 5000L) {
+                delay(200)
+                waited += 200
             }
+            
+            // Tunggu sebentar untuk memastikan MediaStore benar-benar update
+            delay(500)
             
             if (coverWarning != null) {
                 Result.success(coverWarning)
