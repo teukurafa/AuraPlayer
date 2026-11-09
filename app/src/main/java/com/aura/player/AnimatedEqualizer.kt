@@ -1,18 +1,21 @@
 package com.aura.player
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 @Composable
 fun AnimatedEqualizer(
@@ -20,43 +23,26 @@ fun AnimatedEqualizer(
     color: Color = Color(0xFF1DB954),
     isPlaying: Boolean = true
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "equalizer")
+    var h1 by remember { mutableFloatStateOf(0.5f) }
+    var h2 by remember { mutableFloatStateOf(0.8f) }
+    var h3 by remember { mutableFloatStateOf(0.3f) }
+    var h4 by remember { mutableFloatStateOf(0.9f) }
+    var h5 by remember { mutableFloatStateOf(0.6f) }
     
-    // 5 batang dengan fase berbeda
-    val h1 by if (isPlaying) {
-        infiniteTransition.animateFloat(
-            initialValue = 0.2f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(300, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h1"
-        )
-    } else remember { mutableFloatStateOf(0.2f) }
-    
-    val h2 by if (isPlaying) {
-        infiniteTransition.animateFloat(
-            initialValue = 1f, targetValue = 0.3f,
-            animationSpec = infiniteRepeatable(tween(450, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h2"
-        )
-    } else remember { mutableFloatStateOf(1f) }
-    
-    val h3 by if (isPlaying) {
-        infiniteTransition.animateFloat(
-            initialValue = 0.4f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(350, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h3"
-        )
-    } else remember { mutableFloatStateOf(0.4f) }
-    
-    val h4 by if (isPlaying) {
-        infiniteTransition.animateFloat(
-            initialValue = 0.9f, targetValue = 0.2f,
-            animationSpec = infiniteRepeatable(tween(500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h4"
-        )
-    } else remember { mutableFloatStateOf(0.9f) }
-    
-    val h5 by if (isPlaying) {
-        infiniteTransition.animateFloat(
-            initialValue = 0.3f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "h5"
-        )
-    } else remember { mutableFloatStateOf(0.3f) }
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) {
+            while (true) {
+                h1 = (0.2f + Math.random().toFloat() * 0.8f)
+                h2 = (0.2f + Math.random().toFloat() * 0.8f)
+                h3 = (0.2f + Math.random().toFloat() * 0.8f)
+                h4 = (0.2f + Math.random().toFloat() * 0.8f)
+                h5 = (0.2f + Math.random().toFloat() * 0.8f)
+                delay(120L + (Math.random() * 80).toLong())
+            }
+        } else {
+            h1 = 0.3f; h2 = 0.3f; h3 = 0.3f; h4 = 0.3f; h5 = 0.3f
+        }
+    }
 
     Canvas(modifier = modifier.size(20.dp)) {
         val barWidth = size.width / 9f
@@ -82,6 +68,6 @@ private fun DrawScope.drawBar(
         color = color,
         topLeft = Offset(offsetX, top),
         size = Size(barWidth, barHeight),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f, barWidth / 2f)
+        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
     )
 }
