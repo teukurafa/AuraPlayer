@@ -4,6 +4,9 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,7 +22,6 @@ fun AnimatedEqualizer(
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "equalizer")
     
-    // 3 animasi dengan durasi berbeda agar terlihat "acak"
     val height1 by if (isPlaying) {
         infiniteTransition.animateFloat(
             initialValue = 0.3f, targetValue = 1f,
