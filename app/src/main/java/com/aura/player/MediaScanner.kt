@@ -1,7 +1,9 @@
 package com.aura.player
 
 import android.content.Context
+import android.net.Uri
 import android.provider.MediaStore
+import android.util.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -15,8 +17,9 @@ data class ScannedMedia(
     val isVideo: Boolean,
     val durationMs: Long,
     val albumArtUri: String?,
-    val sizeBytes: Long = 0L,     // BARU
-    val dateAdded: Long = 0L      // BARU
+    val sizeBytes: Long = 0L,
+    val dateAdded: Long = 0L,
+    val thumbnailPath: String? = null // BARU: path ke file thumbnail sementara
 )
 
 object MediaScanner {
@@ -30,14 +33,10 @@ object MediaScanner {
 
         fun scanAudio() {
             val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.DATA,
-                MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ALBUM,
-                MediaStore.Audio.Media.ALBUM_ID,
-                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.SIZE,
                 MediaStore.Audio.Media.DATE_ADDED
             )
             val cursor = context.contentResolver.query(
@@ -63,7 +62,7 @@ object MediaScanner {
                     val album = c.getString(albumCol) ?: "Unknown Album"
                     val albumId = c.getLong(albumIdCol)
                     val size = c.getLong(sizeCol)
-                    val dateAdded = c.getLong(dateCol) * 1000L // ke milidetik
+                    val dateAdded = c.getLong(dateCol) * 1000L
                     
                     if (duration < minDurationMs) continue
                     if (storageType == "Internal" && !path.contains("/emulated/0/")) continue
@@ -78,12 +77,9 @@ object MediaScanner {
 
         fun scanVideo() {
             val projection = arrayOf(
-                MediaStore.Video.Media._ID,
-                MediaStore.Video.Media.TITLE,
-                MediaStore.Video.Media.DATA,
-                MediaStore.Video.Media.DURATION,
-                MediaStore.Video.Media.SIZE,
-                MediaStore.Video.Media.DATE_ADDED
+                MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE,
+                MediaStore.Video.Media.DATA, MediaStore.Video.Media.DURATION,
+                MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED
             )
             val cursor = context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI, projection, null, null, null
@@ -109,7 +105,22 @@ object MediaScanner {
                     if (storageType == "Eksternal" && path.contains("/emulated/0/")) continue
 
                     val contentUri = "content://media/external/video/media/$id"
-                    mediaList.add(ScannedMedia(id, title, "Video", "Video Library", contentUri, path, true, duration, null, size, dateAdded))
+                    
+                    // Muat thumbnail video
+                    var thumbnailPath: String? = null
+                    try {
+                        val thumbUri = Uri.parse(contentUri)
+                        val bitmap = context.contentResolver.loadThumbnail(thumbUri, Size(256, 256), null)
+                        val file = java.io.File(context.cacheDir, "thumb_vid_$id.jpg")
+                        file.outputStream().use { out ->
+                            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+                        }
+                        thumbnailPath = file.absolutePath
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                    
+                    mediaList.add(ScannedMedia(id, title, "Video", "Video Library", contentUri, path, true, duration, null, size, dateAdded, thumbnailPath))
                 }
             }
         }
