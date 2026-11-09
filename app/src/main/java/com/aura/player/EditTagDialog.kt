@@ -1,10 +1,13 @@
 package com.aura.player
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -16,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,8 +53,13 @@ fun EditTagDialog(
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
-    // Load tags & cover saat dialog dibuka
+    var hasAllFilesPermission by remember { mutableStateOf(false) }
+    
     LaunchedEffect(Unit) {
+        hasAllFilesPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else true
+        
         val tags = TagEditor.readTags(media.path)
         if (tags != null) {
             title = tags.title.ifBlank { media.title }
@@ -60,6 +69,18 @@ fun EditTagDialog(
             genre = tags.genre
         }
         coverBitmap = TagEditor.readCoverArt(media.path)
+    }
+    
+    fun openPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                intent.data = Uri.parse("package:${context.packageName}")
+                context.startActivity(intent)
+            } catch (e: Exception) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        }
     }
     
     val imagePicker = rememberLauncherForActivityResult(
@@ -87,7 +108,32 @@ fun EditTagDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Cover Art Preview
+                if (!hasAllFilesPermission) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF3D2817))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Warning, null, tint = Color(0xFFFFAA00))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Izin Diperlukan", color = Color(0xFFFFAA00), fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("Untuk menyimpan tag ke file, AuraPlayer butuh izin 'Akses Semua File'.", fontSize = 12.sp, color = Color.White)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = { openPermissionSettings() },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFAA00))
+                            ) {
+                                Text("Buka Pengaturan Izin", color = Color.Black)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+                
                 Box(
                     modifier = Modifier
                         .size(160.dp)
@@ -174,37 +220,34 @@ fun EditTagDialog(
             }
         },
         confirmButton = {
-    Button(
-        onClick = {
-            isSaving = true
-            errorMessage = null
-            scope.launch {
-                val result = TagEditor.writeTags(
-                    context, media.path, title, artist, album, year, genre, coverBitmap
-                )
-                isSaving = false
-                if (result.isSuccess) {
-                    // result.getOrNull() berisi pesan sukses (mungkin warning)
-                    val message = result.getOrNull()
-                    if (message != null && message != "Berhasil disimpan!") {
-                        // Ada warning, tampilkan dulu, baru tutup
-                        errorMessage = "⚠️ $message"
-                        // Tutup setelah 3 detik
-                        kotlinx.coroutines.delay(3000)
+            Button(
+                onClick = {
+                    isSaving = true
+                    errorMessage = null
+                    scope.launch {
+                        val result = TagEditor.writeTags(
+                            context, media.id, media.path, title, artist, album, year, genre, coverBitmap
+                        )
+                        isSaving = false
+                        if (result.isSuccess) {
+                            val message = result.getOrNull()
+                            if (message != null && message != "Berhasil disimpan!") {
+                                errorMessage = "⚠️ $message"
+                                kotlinx.coroutines.delay(3000)
+                            }
+                            onSaved()
+                        } else {
+                            errorMessage = result.exceptionOrNull()?.message ?: "Gagal menyimpan"
+                        }
                     }
-                    onSaved()
-                } else {
-                    errorMessage = result.exceptionOrNull()?.message ?: "Gagal menyimpan"
-                }
+                },
+                enabled = !isSaving,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black)
+                else Text("Simpan", color = Color.Black)
             }
         },
-        enabled = !isSaving,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-    ) {
-        if (isSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black)
-        else Text("Simpan", color = Color.Black)
-    }
-},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
         }
