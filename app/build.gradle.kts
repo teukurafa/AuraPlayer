@@ -54,10 +54,18 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.6.1")
     implementation("androidx.media3:media3-ui-compose:1.6.1")
 
-    // BARU: Persistent Preferences (DataStore)
     implementation("androidx.datastore:datastore-preferences:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-
+    
+    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation("net.jthink:jaudiotagger:3.0.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+    
+    // BARU: mp3agic untuk cover art
+    implementation("com.mpatric:mp3agic:0.9.1")
+    
+    implementation("com.google.guava:guava:32.1.3-android")
+}
 // Tag editor ID3
 implementation("net.jthink:jaudiotagger:3.0.1")
 // Untuk kompresi & crop gambar cover
