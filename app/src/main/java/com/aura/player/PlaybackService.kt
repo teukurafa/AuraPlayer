@@ -9,6 +9,7 @@ import android.media.audiofx.Virtualizer
 import android.os.Bundle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -38,7 +39,12 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         
+        // Gunakan FFmpegRenderersFactory untuk dukungan codec universal
         exoPlayer = ExoPlayer.Builder(this)
+            .setRenderersFactory(
+                FFmpegRenderersFactory(this)
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            )
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -61,7 +67,7 @@ class PlaybackService : MediaSessionService() {
         )
 
         mediaSession = MediaSession.Builder(this, exoPlayer!!)
-            .setSessionActivity(pendingIntent) // <-- INI YANG HILANG SEBELUMNYA
+            .setSessionActivity(pendingIntent)
             .setCallback(MySessionCallback())
             .build()
     }
