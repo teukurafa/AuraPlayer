@@ -1,10 +1,9 @@
 package com.aura.player
 
 import android.Manifest
-import android.content.Intent
+import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -43,20 +42,21 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("aura_library_prefs", Context.MODE_PRIVATE) }
     
     var mediaList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
-    var filterType by remember { mutableStateOf("Semua") }
-    var filterStorage by remember { mutableStateOf("Semua") }
-    var hideShortMedia by remember { mutableStateOf(true) }
+    // Load preferensi tersimpan saat pertama kali dibuka
+    var filterType by remember { mutableStateOf(prefs.getString("filter_type", "Semua") ?: "Semua") }
+    var filterStorage by remember { mutableStateOf(prefs.getString("filter_storage", "Semua") ?: "Semua") }
+    var hideShortMedia by remember { mutableStateOf(prefs.getBoolean("hide_short", true)) }
     var searchQuery by remember { mutableStateOf("") }
-    
-    // State Sortir Lengkap
-    var sortOption by remember { mutableStateOf("Judul A-Z") }
+    var sortOption by remember { mutableStateOf(prefs.getString("sort_option", "Judul A-Z") ?: "Judul A-Z") }
     var showSortMenu by remember { mutableStateOf(false) }
+    
     val sortOptions = listOf(
         "Judul A-Z", "Judul Z-A",
         "Artis A-Z", "Artis Z-A",
@@ -64,6 +64,16 @@ fun LibraryScreen(
         "Durasi Terpanjang", "Durasi Terpendek",
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
+
+    // Fungsi untuk menyimpan preferensi
+    fun savePrefs() {
+        prefs.edit()
+            .putString("filter_type", filterType)
+            .putString("filter_storage", filterStorage)
+            .putBoolean("hide_short", hideShortMedia)
+            .putString("sort_option", sortOption)
+            .apply()
+    }
 
     fun applyFilterAndSort() {
         var result = mediaList
@@ -127,7 +137,9 @@ fun LibraryScreen(
         if (allGranted) performScan() else permissionLauncher.launch(permissions)
     }
 
-    LaunchedEffect(filterType, filterStorage, hideShortMedia) {
+    // Simpan preferensi setiap kali berubah
+    LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
+        savePrefs()
         if (mediaList.isNotEmpty()) performScan()
     }
     
@@ -143,7 +155,6 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
-                    // Tombol Sort dengan Dropdown
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
                             Icon(Icons.Default.Sort, "Sort", tint = Color.White)
@@ -303,16 +314,5 @@ fun LibraryScreen(
                 }
             }
         }
-    }
-}
-
-fun formatSize(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    return when {
-        mb >= 1 -> String.format("%.1f MB", mb)
-        kb >= 1 -> String.format("%.0f KB", kb)
-        else -> "$bytes B"
     }
 }
