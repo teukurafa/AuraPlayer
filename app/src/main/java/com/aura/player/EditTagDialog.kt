@@ -174,28 +174,29 @@ fun EditTagDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    isSaving = true
-                    scope.launch {
-                        val success = TagEditor.writeTags(
-                            context, media.path, title, artist, album, year, genre, coverBitmap
-                        )
-                        isSaving = false
-                        if (success) {
-                            onSaved()
-                        } else {
-                            errorMessage = "Gagal menyimpan. Pastikan izin akses file aktif."
-                        }
-                    }
-                },
-                enabled = !isSaving,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black)
-                else Text("Simpan", color = Color.Black)
+    Button(
+        onClick = {
+            isSaving = true
+            errorMessage = null
+            scope.launch {
+                val result = TagEditor.writeTags(
+                    context, media.path, title, artist, album, year, genre, coverBitmap
+                )
+                isSaving = false
+                if (result.isSuccess) {
+                    onSaved()
+                } else {
+                    errorMessage = result.exceptionOrNull()?.message ?: "Gagal menyimpan"
+                }
             }
         },
+        enabled = !isSaving,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+    ) {
+        if (isSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black)
+        else Text("Simpan", color = Color.Black)
+    }
+},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
         }
