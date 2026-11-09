@@ -91,29 +91,26 @@ object TagEditor {
             }
             
             // 2. Tulis cover art menggunakan mp3agic (khusus MP3)
-            // TIDAK ADA REASSIGN sama sekali di sini
             var coverWarning: String? = null
             if (coverBitmap != null) {
                 if (extension == "mp3") {
                     try {
                         val mp3File = Mp3File(filePath)
-                        // Selalu buat tag baru. Tidak ada reassign.
                         val id3v2Tag: ID3v2 = com.mpatric.mp3agic.ID3v24Tag()
                         
-                        // Set cover art
+                        // PERBAIKAN: Gunakan setter metode Java, bukan sintaks properti Kotlin
                         val imageData = bitmapToBytes(coverBitmap)
-                        id3v2Tag.albumImage = imageData
-                        id3v2Tag.albumImageMimeType = "image/jpeg"
+                        id3v2Tag.setAlbumImage(imageData, "image/jpeg")
                         
-                        // Set tag teks
-                        id3v2Tag.title = title
-                        id3v2Tag.artist = artist
-                        id3v2Tag.album = album
-                        id3v2Tag.year = year
-                        id3v2Tag.genreDescription = genre
+                        // Set tag teks menggunakan metode Java
+                        id3v2Tag.setTitle(title)
+                        id3v2Tag.setArtist(artist)
+                        id3v2Tag.setAlbum(album)
+                        id3v2Tag.setYear(year)
+                        id3v2Tag.setGenreDescription(genre)
                         
-                        // Pasang tag baru ke file (setter ini tidak reassign, hanya set)
-                        mp3File.id3v2Tag = id3v2Tag
+                        // Pasang tag baru ke Mp3File
+                        mp3File.setId3v2Tag(id3v2Tag)
                         
                         // Simpan ke file sementara, lalu ganti
                         val tempFile = File(filePath + ".tmp")
