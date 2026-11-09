@@ -49,7 +49,6 @@ fun LibraryScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
-    // Load preferensi tersimpan saat pertama kali dibuka
     var filterType by remember { mutableStateOf(prefs.getString("filter_type", "Semua") ?: "Semua") }
     var filterStorage by remember { mutableStateOf(prefs.getString("filter_storage", "Semua") ?: "Semua") }
     var hideShortMedia by remember { mutableStateOf(prefs.getBoolean("hide_short", true)) }
@@ -65,7 +64,6 @@ fun LibraryScreen(
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
 
-    // Fungsi untuk menyimpan preferensi
     fun savePrefs() {
         prefs.edit()
             .putString("filter_type", filterType)
@@ -137,7 +135,6 @@ fun LibraryScreen(
         if (allGranted) performScan() else permissionLauncher.launch(permissions)
     }
 
-    // Simpan preferensi setiap kali berubah
     LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
         savePrefs()
         if (mediaList.isNotEmpty()) performScan()
@@ -314,5 +311,17 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+}
+
+// FUNGSI INI YANG HILANG SEBELUMNYA
+fun formatSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    return when {
+        mb >= 1 -> String.format("%.1f MB", mb)
+        kb >= 1 -> String.format("%.0f KB", kb)
+        else -> "$bytes B"
     }
 }
