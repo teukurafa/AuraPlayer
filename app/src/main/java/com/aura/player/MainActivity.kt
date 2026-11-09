@@ -127,7 +127,6 @@ fun AuraPlayerRoot() {
         onDispose { controllerFuture?.let { MediaController.releaseFuture(it) } }
     }
 
-    // KUNCI PERBAIKAN: Tangani tombol back & swipe back
     BackHandler(enabled = currentScreen != "player") {
         currentScreen = "player"
     }
@@ -145,10 +144,15 @@ fun AuraPlayerRoot() {
             controller = controller,
             onBack = { currentScreen = "player" }
         )
+        "playlist" -> PlaylistScreen(
+            controller = controller,
+            onBack = { currentScreen = "player" }
+        )
         else -> PlayerScreen(
             controller = controller,
             onOpenSettings = { currentScreen = "settings" },
-            onOpenLibrary = { currentScreen = "library" }
+            onOpenLibrary = { currentScreen = "library" },
+            onOpenPlaylist = { currentScreen = "playlist" }
         )
     }
 }
@@ -158,7 +162,8 @@ fun AuraPlayerRoot() {
 fun PlayerScreen(
     controller: MediaController?,
     onOpenSettings: () -> Unit,
-    onOpenLibrary: () -> Unit
+    onOpenLibrary: () -> Unit,
+    onOpenPlaylist: () -> Unit
 ) {
     var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
     var currentArtist by remember { mutableStateOf("AuraPlayer") }
@@ -391,11 +396,11 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Pustaka", color = Color.White, fontSize = 12.sp)
                 }
-                Button(onClick = { filePicker.launch("*/*") }, modifier = Modifier.weight(1f),
+                Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
-                    Icon(Icons.Default.PlaylistAdd, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.QueueMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("File", color = Color.White, fontSize = 12.sp)
+                    Text("Playlist", color = Color.White, fontSize = 12.sp)
                 }
                 Button(onClick = { showEffectSheet = true }, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
