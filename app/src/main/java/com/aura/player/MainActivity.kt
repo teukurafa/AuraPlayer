@@ -3,6 +3,7 @@ package com.aura.player
 import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,7 +13,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -168,6 +168,7 @@ fun PlayerScreen(
     onOpenLibrary: () -> Unit,
     onOpenPlaylist: () -> Unit
 ) {
+    val context = LocalContext.current
     var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
     var currentArtist by remember { mutableStateOf("AuraPlayer") }
     var currentArtwork by remember { mutableStateOf<Uri?>(null) }
@@ -185,7 +186,6 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // Fungsi untuk masuk mode Picture-in-Picture
     fun enterPipMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
             try {
@@ -285,7 +285,6 @@ fun PlayerScreen(
             TopAppBar(
                 title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
                 actions = {
-                    // Tombol PiP (hanya muncul untuk video)
                     if (isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         IconButton(onClick = { enterPipMode() }) {
                             Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White)
@@ -334,6 +333,21 @@ fun PlayerScreen(
                         }},
                         modifier = Modifier.fillMaxSize()
                     )
+                    // Tombol Fullscreen overlay
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.BottomEnd
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val intent = Intent(context, FullscreenPlayerActivity::class.java)
+                                context.startActivity(intent)
+                            },
+                            modifier = Modifier.padding(8.dp)
+                        ) {
+                            Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                    }
                 } else if (currentArtwork != null) {
                     AsyncImage(
                         model = currentArtwork,
@@ -361,29 +375,19 @@ fun PlayerScreen(
                     })
             }
 
-            // Tombol Audio-Only (hanya untuk video)
             if (isVideo) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     FilterChip(
                         selected = isAudioOnly,
                         onClick = { isAudioOnly = !isAudioOnly },
                         label = { 
-                            Text(
-                                if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
-                                color = if (isAudioOnly) Color.Black else Color.White,
-                                fontSize = 11.sp
-                            ) 
+                            Text(if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
+                                color = if (isAudioOnly) Color.Black else Color.White, fontSize = 11.sp) 
                         },
                         leadingIcon = { 
-                            Icon(
-                                Icons.Default.Headphones, 
-                                null, 
+                            Icon(Icons.Default.Headphones, null, 
                                 tint = if (isAudioOnly) Color.Black else Color.Gray,
-                                modifier = Modifier.size(16.dp)
-                            ) 
+                                modifier = Modifier.size(16.dp)) 
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
