@@ -7,16 +7,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,12 +34,19 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFF1DB954), // Warna hijau khas Spotify
+                    background = Color(0xFF121212),
+                    surface = Color(0xFF282828)
+                )
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -45,6 +58,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuraPlayerUI() {
     val context = LocalContext.current
@@ -53,7 +67,11 @@ fun AuraPlayerUI() {
     
     var currentTitle by remember { mutableStateOf("Belum ada media") }
     var isPlaying by remember { mutableStateOf(false) }
+    var currentPosition by remember { mutableStateOf(0L) }
+    var duration by remember { mutableStateOf(0L) }
     
+    var showEffectSheet by remember { mutableStateOf(false) }
+
     // State untuk Efek
     var bassLevel by remember { mutableStateOf(0f) }
     var virtualizerLevel by remember { mutableStateOf(0f) }
@@ -68,17 +86,23 @@ fun AuraPlayerUI() {
         future.addListener({
             controller = future.get()
             controller?.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                }
+                override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     currentTitle = mediaItem?.mediaMetadata?.title?.toString() ?: "Media Tanpa Judul"
+                    duration = controller?.duration ?: 0L
                 }
             })
         }, MoreExecutors.directExecutor())
 
-        onDispose {
-            controllerFuture?.let { MediaController.releaseFuture(it) }
+        onDispose { controllerFuture?.let { MediaController.releaseFuture(it) } }
+    }
+
+    // Update posisi lagu setiap detik
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            currentPosition = controller?.currentPosition ?: 0L
+            duration = controller?.duration ?: 0L
+            delay(1000L)
         }
     }
 
@@ -88,146 +112,235 @@ fun AuraPlayerUI() {
         uri?.let {
             val mediaItem = MediaItem.Builder()
                 .setUri(it)
-                .setMediaMetadata(
-                    MediaMetadata.Builder().setTitle("File Pilihan User").build()
-                )
+                .setMediaMetadata(MediaMetadata.Builder().setTitle("File Pilihan User").build())
                 .build()
-            
             controller?.setMediaItem(mediaItem)
             controller?.prepare()
             controller?.play()
         }
     }
 
-    // Fungsi pembantu untuk mengirim perintah
     fun sendCommand(action: String, key: String, value: Short) {
         val sessionCommand = SessionCommand(action, Bundle.EMPTY)
         val args = Bundle().apply { putShort(key, value) }
         controller?.sendCustomCommand(sessionCommand, args)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .verticalScroll(rememberScrollState()), // Bisa digeser
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "AuraPlayer",
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Kotak Info
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = { filePicker.launch("audio/*") }) {
+                        Icon(Icons.Default.Add, contentDescription = "Pilih File")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    titleContentColor = Color.White
+                )
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly
         ) {
-            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = "Sedang Diputar:", fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(4.dp))
+            // 1. Cover Album (Placeholder)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.85f)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF1DB954), Color(0xFF191414))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MusicNote,
+                    contentDescription = null,
+                    modifier = Modifier.size(100.dp),
+                    tint = Color.White.copy(alpha = 0.5f)
+                )
+            }
+
+            // 2. Info Lagu
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = currentTitle,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "AuraPlayer Premium",
+                    fontSize = 14.sp,
+                    color = Color.Gray
+                )
             }
-        }
 
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Tombol Utama
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { filePicker.launch("audio/*") }, modifier = Modifier.weight(1f)) {
-                Text("Pilih File")
+            // 3. Seekbar
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Slider(
+                    value = if (duration > 0) currentPosition.toFloat() / duration else 0f,
+                    onValueChange = { 
+                        val newPos = (it * duration).toLong()
+                        controller?.seekTo(newPos)
+                        currentPosition = newPos
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(text = formatTime(currentPosition), color = Color.Gray, fontSize = 12.sp)
+                    Text(text = formatTime(duration), color = Color.Gray, fontSize = 12.sp)
+                }
             }
-            Button(
-                onClick = { if (isPlaying) controller?.pause() else controller?.play() },
-                enabled = controller != null,
-                modifier = Modifier.weight(1f)
+
+            // 4. Tombol Kontrol
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (isPlaying) "PAUSE" else "PLAY")
+                IconButton(onClick = { /* Prev logic */ }) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = Color.White, modifier = Modifier.size(40.dp))
+                }
+                
+                // Tombol Play/Pause Besar
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(onClick = { 
+                        if (isPlaying) controller?.pause() else controller?.play() 
+                    }) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            tint = Color.Black,
+                            modifier = Modifier.size(45.dp)
+                        )
+                    }
+                }
+
+                IconButton(onClick = { /* Next logic */ }) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(40.dp))
+                }
+            }
+
+            // 5. Tombol Efek
+            Button(
+                onClick = { showEffectSheet = true },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))
+            ) {
+                Icon(Icons.Default.Equalizer, contentDescription = null, tint = Color.White)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Audio Effects (EQ, Bass, Echo)", color = Color.White)
             }
         }
-
-        Spacer(modifier = Modifier.height(30.dp))
-
-        // --- EFEK AUDIO ---
-        Text("Bass Boost (${(bassLevel * 100).toInt()}%)", fontWeight = FontWeight.Medium)
-        Slider(
-            value = bassLevel,
-            onValueChange = { 
-                bassLevel = it
-                sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort()) 
-            }
-        )
-
-        Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", fontWeight = FontWeight.Medium)
-        Slider(
-            value = virtualizerLevel,
-            onValueChange = { 
-                virtualizerLevel = it
-                sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort()) 
-            }
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // --- PRESET EQUALIZER ---
-        Text("Equalizer Preset", fontWeight = FontWeight.Medium)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val eqPresets = listOf("Normal" to 0, "Rock" to 1, "Pop" to 2, "Jazz" to 3, "Classical" to 4)
-            eqPresets.forEach { (name, index) ->
-                FilterChip(
-                    selected = eqPreset == index,
-                    onClick = { 
-                        eqPreset = index
-                        sendCommand("SET_EQ_PRESET", "preset", index.toShort())
-                    },
-                    label = { Text(name) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // --- EFEK GEMA (REVERB) ---
-        Text("Efek Gema (Echo)", fontWeight = FontWeight.Medium)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val reverbPresets = listOf(
-                "Mati" to 0, 
-                "Kecil" to 1, 
-                "Sedang" to 2, 
-                "Besar" to 3, 
-                "Aula" to 4
-            )
-            reverbPresets.forEach { (name, index) ->
-                FilterChip(
-                    selected = reverbPreset == index,
-                    onClick = { 
-                        reverbPreset = index
-                        sendCommand("SET_REVERB_PRESET", "preset", index.toShort())
-                    },
-                    label = { Text(name) }
-                )
-            }
-        }
-        
-        Spacer(modifier = Modifier.height(40.dp))
     }
+
+    // Bottom Sheet untuk Efek
+    if (showEffectSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showEffectSheet = false },
+            containerColor = Color(0xFF282828)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp)
+            ) {
+                Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text("Bass Boost (${(bassLevel * 100).toInt()}%)", color = Color.White)
+                Slider(
+                    value = bassLevel,
+                    onValueChange = { 
+                        bassLevel = it
+                        sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort()) 
+                    }
+                )
+
+                Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", color = Color.White)
+                Slider(
+                    value = virtualizerLevel,
+                    onValueChange = { 
+                        virtualizerLevel = it
+                        sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort()) 
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("Equalizer Preset", color = Color.White)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val eqPresets = listOf("Normal" to 0, "Rock" to 1, "Pop" to 2, "Jazz" to 3)
+                    eqPresets.forEach { (name, index) ->
+                        FilterChip(
+                            selected = eqPreset == index,
+                            onClick = { 
+                                eqPreset = index
+                                sendCommand("SET_EQ_PRESET", "preset", index.toShort())
+                            },
+                            label = { Text(name, color = Color.White) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("Efek Gema (Echo)", color = Color.White)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val reverbPresets = listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4)
+                    reverbPresets.forEach { (name, index) ->
+                        FilterChip(
+                            selected = reverbPreset == index,
+                            onClick = { 
+                                reverbPreset = index
+                                sendCommand("SET_REVERB_PRESET", "preset", index.toShort())
+                            },
+                            label = { Text(name, color = Color.White) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(40.dp))
+            }
+        }
+    }
+}
+
+// Fungsi pembantu format waktu (MM:SS)
+fun formatTime(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return String.format("%02d:%02d", minutes, seconds)
 }
