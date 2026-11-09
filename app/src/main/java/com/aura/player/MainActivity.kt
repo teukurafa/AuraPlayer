@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +37,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
@@ -68,8 +70,7 @@ fun AuraPlayerRoot() {
     var controllerFuture by remember { mutableStateOf<ListenableFuture<MediaController>?>(null) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     
-    // Navigasi antar layar
-    var showSettings by remember { mutableStateOf(false) }
+    var currentScreen by remember { mutableStateOf("player") } // player, library, settings
 
     DisposableEffect(Unit) {
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -79,19 +80,23 @@ fun AuraPlayerRoot() {
         onDispose { controllerFuture?.let { MediaController.releaseFuture(it) } }
     }
 
-    if (showSettings) {
-        SettingsScreen(
+    when (currentScreen) {
+        "settings" -> SettingsScreen(
             controller = controller,
-            onBack = { showSettings = false },
+            onBack = { currentScreen = "player" },
             onResetEffects = {
                 val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
                 controller?.sendCustomCommand(cmd, Bundle.EMPTY)
             }
         )
-    } else {
-        PlayerScreen(
+        "library" -> LibraryScreen(
             controller = controller,
-            onOpenSettings = { showSettings = true }
+            onBack = { currentScreen = "player" }
+        )
+        else -> PlayerScreen(
+            controller = controller,
+            onOpenSettings = { currentScreen = "settings" },
+            onOpenLibrary = { currentScreen = "library" }
         )
     }
 }
@@ -100,9 +105,12 @@ fun AuraPlayerRoot() {
 @Composable
 fun PlayerScreen(
     controller: MediaController?,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenLibrary: () -> Unit
 ) {
     var currentTitle by remember { mutableStateOf("Belum ada media") }
+    var currentArtist by remember { mutableStateOf("AuraPlayer") }
+    var currentArtwork by remember { mutableStateOf<Uri?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentPosition by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
@@ -121,6 +129,8 @@ fun PlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentTitle = mediaItem?.mediaMetadata?.title?.toString() ?: "Media Tanpa Judul"
+                currentArtist = mediaItem?.mediaMetadata?.artist?.toString() ?: "AuraPlayer"
+                currentArtwork = mediaItem?.mediaMetadata?.artworkUri
                 duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
             }
@@ -145,9 +155,7 @@ fun PlayerScreen(
                 MediaItem.Builder()
                     .setUri(uri)
                     .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "Media File")
-                            .build()
+                        MediaMetadata.Builder().setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "Media File").build()
                     ).build()
             }
             controller?.setMediaItems(items)
@@ -167,8 +175,7 @@ fun PlayerScreen(
                 title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { isShuffleOn = !isShuffleOn; controller?.shuffleModeEnabled = isShuffleOn }) {
-                        Icon(Icons.Default.Shuffle, "Shuffle",
-                            tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray)
+                        Icon(Icons.Default.Shuffle, "Shuffle", tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray)
                     }
                     IconButton(onClick = {
                         repeatMode = when (repeatMode) {
@@ -178,18 +185,14 @@ fun PlayerScreen(
                         }
                         controller?.repeatMode = repeatMode
                     }) {
-                        Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            "Repeat",
+                        Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat",
                             tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray)
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, "Settings", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = Color.White
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
             )
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -199,6 +202,7 @@ fun PlayerScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly
         ) {
+            // Cover Art / Video
             Box(
                 modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
                     .clip(RoundedCornerShape(16.dp))
@@ -214,19 +218,25 @@ fun PlayerScreen(
                         }},
                         modifier = Modifier.fillMaxSize()
                     )
+                } else if (currentArtwork != null) {
+                    AsyncImage(
+                        model = currentArtwork,
+                        contentDescription = "Cover Art",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
                 } else {
-                    Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(100.dp),
-                        tint = Color.White.copy(alpha = 0.5f))
+                    Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(100.dp), tint = Color.White.copy(alpha = 0.5f))
                 }
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(currentTitle, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    color = Color.White, textAlign = TextAlign.Center, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+                    color = Color.White, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Kecepatan: ${playbackSpeed}x", fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.primary,
+                Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Kecepatan: ${playbackSpeed}x", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable {
                         playbackSpeed = when (playbackSpeed) {
                             1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
@@ -253,45 +263,69 @@ fun PlayerScreen(
                 }
             }
 
+            // Tombol Kontrol Utama dengan Seek +/- 10 Detik
             Row(modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
-                    Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(40.dp))
+                
+                // Tombol -10 Detik
+                IconButton(onClick = { 
+                    val newPos = (controller?.currentPosition ?: 0L) - 10000L
+                    controller?.seekTo(if (newPos < 0) 0L else newPos) 
+                }) {
+                    Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
-                Box(modifier = Modifier.size(80.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                
+                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+                    Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+                
+                Box(modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center) {
                     IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) {
-                        Icon(
-                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            "Play/Pause", tint = Color.Black, modifier = Modifier.size(45.dp)
-                        )
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            "Play/Pause", tint = Color.Black, modifier = Modifier.size(40.dp))
                     }
                 }
+                
                 IconButton(onClick = { controller?.seekToNextMediaItem() }) {
-                    Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(40.dp))
+                    Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+                
+                // Tombol +10 Detik
+                IconButton(onClick = { 
+                    val newPos = (controller?.currentPosition ?: 0L) + 10000L
+                    controller?.seekTo(if (newPos > duration) duration else newPos) 
+                }) {
+                    Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
             }
 
+            // Tombol Bawah
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { filePicker.launch("*/*") },
-                    modifier = Modifier.weight(1f),
+                Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                    Icon(Icons.Default.LibraryMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Pustaka", color = Color.White, fontSize = 12.sp)
+                }
+                Button(onClick = { filePicker.launch("*/*") }, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
                     Icon(Icons.Default.PlaylistAdd, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Playlist", color = Color.White, fontSize = 12.sp)
+                    Text("File", color = Color.White, fontSize = 12.sp)
                 }
-                Button(onClick = { showEffectSheet = true },
-                    modifier = Modifier.weight(1f),
+                Button(onClick = { showEffectSheet = true }, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
                     Icon(Icons.Default.Equalizer, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Efek Audio", color = Color.White, fontSize = 12.sp)
+                    Text("Efek", color = Color.White, fontSize = 12.sp)
                 }
             }
         }
     }
 
+    // ... (Kode ModalBottomSheet Efek Audio tetap sama seperti sebelumnya) ...
     if (showEffectSheet) {
         ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
