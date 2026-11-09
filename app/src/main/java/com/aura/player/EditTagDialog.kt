@@ -226,7 +226,15 @@ fun EditTagDialog(
                     errorMessage = null
                     scope.launch {
                         val result = TagEditor.writeTags(
-                            context, media.id, media.path, title, artist, album, year, genre, coverBitmap
+                            context = context,
+                            mediaId = media.id,
+                            filePath = media.path,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            year = year,
+                            genre = genre,
+                            coverBitmap = coverBitmap
                         )
                         isSaving = false
                         if (result.isSuccess) {
