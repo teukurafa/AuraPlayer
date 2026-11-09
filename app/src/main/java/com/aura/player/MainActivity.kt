@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -126,6 +127,11 @@ fun AuraPlayerRoot() {
         onDispose { controllerFuture?.let { MediaController.releaseFuture(it) } }
     }
 
+    // KUNCI PERBAIKAN: Tangani tombol back & swipe back
+    BackHandler(enabled = currentScreen != "player") {
+        currentScreen = "player"
+    }
+
     when (currentScreen) {
         "settings" -> SettingsScreen(
             controller = controller,
@@ -170,7 +176,6 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // Fungsi sinkronisasi state dari Controller
     fun syncStateFromController(ctrl: MediaController?) {
         if (ctrl == null) return
         isPlaying = ctrl.isPlaying
@@ -210,7 +215,6 @@ fun PlayerScreen(
         onDispose { controller?.removeListener(listener) }
     }
 
-    // Sinkronisasi saat aplikasi kembali ke foreground
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
@@ -361,7 +365,6 @@ fun PlayerScreen(
                 Box(modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center) {
                     IconButton(onClick = { 
-                        // Baca state langsung dari controller untuk menghindari bug UI
                         val actuallyPlaying = controller?.isPlaying ?: isPlaying
                         if (actuallyPlaying) controller?.pause() else controller?.play()
                         isPlaying = !actuallyPlaying
