@@ -324,7 +324,9 @@ fun LibraryScreen(
                         ) {
                             Box {
                                 AsyncImage(
-                                    model = media.albumArtUri,
+                                    model = if (media.isVideo && media.thumbnailPath != null) 
+                                            File(media.thumbnailPath) 
+                                            else media.albumArtUri,
                                     contentDescription = null,
                                     modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
                                     contentScale = ContentScale.Crop
