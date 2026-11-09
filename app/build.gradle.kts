@@ -55,9 +55,6 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.6.1")
     implementation("androidx.media3:media3-ui-compose:1.6.1")
 
-    // BARU: FFmpeg Decoder Extension (Universal Codec)
-    implementation("androidx.media3:media3-decoder-ffmpeg:1.6.1")
-
     implementation("androidx.datastore:datastore-preferences:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     
