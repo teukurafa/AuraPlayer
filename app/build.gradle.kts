@@ -57,6 +57,11 @@ dependencies {
     // BARU: Persistent Preferences (DataStore)
     implementation("androidx.datastore:datastore-preferences:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+
+// Tag editor ID3
+implementation("net.jthink:jaudiotagger:3.0.1")
+// Untuk kompresi & crop gambar cover
+implementation("androidx.exifinterface:exifinterface:1.3.7")
     
     implementation("com.google.guava:guava:32.1.3-android")
 // Coil untuk memuat gambar Cover Art
