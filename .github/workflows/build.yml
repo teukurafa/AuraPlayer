@@ -8,7 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
 
     steps:
     - uses: actions/checkout@v4
@@ -25,39 +24,11 @@ jobs:
       uses: gradle/actions/setup-gradle@v3
       with:
         gradle-version: '8.7'
-        # Cache tidak terlalu krusial, tapi berguna
-        cache-read-only: false
 
-    - name: Build with Gradle (Attempt 1)
-      id: build1
-      run: gradle assembleDebug --no-daemon
-      continue-on-error: true
-
-    - name: Wait before retry
-      if: steps.build1.outcome == 'failure'
-      run: |
-        echo "Build gagal. Menunggu 30 detik sebelum mencoba lagi..."
-        sleep 30
-
-    - name: Build with Gradle (Attempt 2 - Retry)
-      id: build2
-      if: steps.build1.outcome == 'failure'
-      run: gradle assembleDebug --no-daemon
-      continue-on-error: true
-
-    - name: Wait before final retry
-      if: steps.build1.outcome == 'failure' && steps.build2.outcome == 'failure'
-      run: |
-        echo "Build masih gagal. Menunggu 60 detik sebelum percobaan terakhir..."
-        sleep 60
-
-    - name: Build with Gradle (Attempt 3 - Final)
-      id: build3
-      if: steps.build1.outcome == 'failure' && steps.build2.outcome == 'failure'
+    - name: Build with Gradle
       run: gradle assembleDebug --no-daemon
 
     - name: Upload APK
-      if: steps.build1.outcome == 'success' || steps.build2.outcome == 'success' || steps.build3.outcome == 'success'
       uses: actions/upload-artifact@v4
       with:
         name: AuraPlayer-Debug-APK
