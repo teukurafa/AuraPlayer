@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable // <-- IMPORT YANG HILANG
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,7 +100,6 @@ fun AuraPlayerUI() {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     currentTitle = mediaItem?.mediaMetadata?.title?.toString() ?: "Media Tanpa Judul"
                     duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
-                    // Deteksi apakah ini video atau audio
                     isVideo = controller?.currentTracks?.groups?.any { group -> 
                         group.type == C.TRACK_TYPE_VIDEO 
                     } == true
@@ -118,7 +118,6 @@ fun AuraPlayerUI() {
         }
     }
 
-    // --- PILIH BANYAK FILE SEKALIGUS (PLAYLIST) ---
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> ->
@@ -150,7 +149,6 @@ fun AuraPlayerUI() {
             TopAppBar(
                 title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
                 actions = {
-                    // Tombol Shuffle
                     IconButton(onClick = { 
                         isShuffleOn = !isShuffleOn
                         controller?.shuffleModeEnabled = isShuffleOn 
@@ -160,7 +158,6 @@ fun AuraPlayerUI() {
                             tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray
                         )
                     }
-                    // Tombol Repeat
                     IconButton(onClick = { 
                         repeatMode = when (repeatMode) {
                             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -192,11 +189,10 @@ fun AuraPlayerUI() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly
         ) {
-            // 1. Layar Video / Cover Album
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.9f)
-                    .aspectRatio(1f) // Bisa diubah 16f/9f untuk video
+                    .aspectRatio(1f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(
                         Brush.linearGradient(
@@ -206,19 +202,17 @@ fun AuraPlayerUI() {
                 contentAlignment = Alignment.Center
             ) {
                 if (isVideo && controller != null) {
-                    // Render Video (Media3 Compose UI)
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 player = controller
-                                useController = false // Sembunyikan kontrol bawaan
+                                useController = false
                                 resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                             }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    // Render Cover Album Placeholder
                     Icon(
                         imageVector = Icons.Default.MusicNote,
                         contentDescription = null,
@@ -228,7 +222,6 @@ fun AuraPlayerUI() {
                 }
             }
 
-            // 2. Info Lagu
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = currentTitle,
@@ -244,8 +237,7 @@ fun AuraPlayerUI() {
                     text = "Kecepatan: ${playbackSpeed}x",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable {
-                        // Siklus kecepatan putar: 1x -> 1.25x -> 1.5x -> 2x -> 0.5x -> 1x
+                    modifier = Modifier.clickable { // <-- ERROR TADI DI SINI
                         playbackSpeed = when(playbackSpeed) {
                             1f -> 1.25f
                             1.25f -> 1.5f
@@ -258,7 +250,6 @@ fun AuraPlayerUI() {
                 )
             }
 
-            // 3. Seekbar
             Column(modifier = Modifier.fillMaxWidth()) {
                 Slider(
                     value = if (duration > 0) currentPosition.toFloat() / duration else 0f,
@@ -281,18 +272,15 @@ fun AuraPlayerUI() {
                 }
             }
 
-            // 4. Tombol Kontrol
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Tombol Previous
                 IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
                     Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(40.dp))
                 }
                 
-                // Tombol Play/Pause Besar
                 Box(
                     modifier = Modifier
                         .size(80.dp)
@@ -312,19 +300,17 @@ fun AuraPlayerUI() {
                     }
                 }
 
-                // Tombol Next
                 IconButton(onClick = { controller?.seekToNextMediaItem() }) {
                     Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(40.dp))
                 }
             }
 
-            // 5. Tombol Buka Playlist & Efek
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { filePicker.launch("*/*") }, // Bisa pilih audio & video
+                    onClick = { filePicker.launch("*/*") },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))
                 ) {
@@ -345,7 +331,6 @@ fun AuraPlayerUI() {
         }
     }
 
-    // Bottom Sheet untuk Efek (Sama seperti sebelumnya)
     if (showEffectSheet) {
         ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
@@ -389,7 +374,6 @@ fun AuraPlayerUI() {
     }
 }
 
-// Fungsi pembantu format waktu (MM:SS)
 fun formatTime(ms: Long): String {
     val totalSeconds = ms / 1000
     val minutes = totalSeconds / 60
