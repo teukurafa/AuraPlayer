@@ -14,6 +14,11 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
@@ -21,11 +26,12 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     
-    // Objek Efek Audio
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
+
+    private var sleepTimerJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -57,6 +63,16 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun startSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        if (minutes > 0) {
+            sleepTimerJob = CoroutineScope(Dispatchers.Main).launch {
+                delay(minutes * 60 * 1000L)
+                exoPlayer?.pause()
+            }
+        }
+    }
+
     private inner class MySessionCallback : MediaSession.Callback {
         override fun onConnect(
             session: MediaSession,
@@ -67,6 +83,8 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_EQ_PRESET", Bundle.EMPTY))
                 .add(SessionCommand("SET_REVERB_PRESET", Bundle.EMPTY))
                 .add(SessionCommand("SET_VIRTUALIZER_LEVEL", Bundle.EMPTY))
+                .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
+                .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -80,21 +98,16 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                "SET_BASS_LEVEL" -> {
-                    val level = args.getShort("level", 0)
-                    bassBoost?.setStrength(level)
-                }
-                "SET_EQ_PRESET" -> {
-                    val preset = args.getShort("preset", 0)
-                    equalizer?.usePreset(preset)
-                }
-                "SET_REVERB_PRESET" -> {
-                    val preset = args.getShort("preset", 0)
-                    presetReverb?.preset = preset
-                }
-                "SET_VIRTUALIZER_LEVEL" -> {
-                    val level = args.getShort("level", 0)
-                    virtualizer?.setStrength(level)
+                "SET_BASS_LEVEL" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "SET_EQ_PRESET" -> equalizer?.usePreset(args.getShort("preset", 0))
+                "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
+                "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
+                "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
+                "RESET_EFFECTS" -> {
+                    bassBoost?.setStrength(0)
+                    virtualizer?.setStrength(0)
+                    equalizer?.usePreset(0)
+                    presetReverb?.preset = 0
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
