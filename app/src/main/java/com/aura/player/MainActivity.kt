@@ -70,7 +70,7 @@ fun AuraPlayerRoot() {
     var controllerFuture by remember { mutableStateOf<ListenableFuture<MediaController>?>(null) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     
-    var currentScreen by remember { mutableStateOf("player") } // player, library, settings
+    var currentScreen by remember { mutableStateOf("player") }
 
     DisposableEffect(Unit) {
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -108,7 +108,7 @@ fun PlayerScreen(
     onOpenSettings: () -> Unit,
     onOpenLibrary: () -> Unit
 ) {
-    var currentTitle by remember { mutableStateOf("Belum ada media") }
+    var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
     var currentArtist by remember { mutableStateOf("AuraPlayer") }
     var currentArtwork by remember { mutableStateOf<Uri?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -128,11 +128,19 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                currentTitle = mediaItem?.mediaMetadata?.title?.toString() ?: "Media Tanpa Judul"
-                currentArtist = mediaItem?.mediaMetadata?.artist?.toString() ?: "AuraPlayer"
-                currentArtwork = mediaItem?.mediaMetadata?.artworkUri
+                // Ambil metadata dari mediaItem yang sedang diputar
+                val meta = mediaItem?.mediaMetadata
+                currentTitle = meta?.title?.toString() ?: "Media Tanpa Judul"
+                currentArtist = meta?.artist?.toString() ?: "Unknown Artist"
+                currentArtwork = meta?.artworkUri
                 duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // Update durasi saat player siap
+                if (playbackState == Player.STATE_READY) {
+                    duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
+                }
             }
         }
         controller?.addListener(listener)
@@ -155,7 +163,9 @@ fun PlayerScreen(
                 MediaItem.Builder()
                     .setUri(uri)
                     .setMediaMetadata(
-                        MediaMetadata.Builder().setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "Media File").build()
+                        MediaMetadata.Builder()
+                            .setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "Media File")
+                            .build()
                     ).build()
             }
             controller?.setMediaItems(items)
@@ -202,7 +212,6 @@ fun PlayerScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly
         ) {
-            // Cover Art / Video
             Box(
                 modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
                     .clip(RoundedCornerShape(16.dp))
@@ -221,7 +230,7 @@ fun PlayerScreen(
                 } else if (currentArtwork != null) {
                     AsyncImage(
                         model = currentArtwork,
-                        contentDescription = "Cover Art",
+                        contentDescription = "Cover",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -263,23 +272,18 @@ fun PlayerScreen(
                 }
             }
 
-            // Tombol Kontrol Utama dengan Seek +/- 10 Detik
             Row(modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically) {
-                
-                // Tombol -10 Detik
-                IconButton(onClick = { 
+                IconButton(onClick = {
                     val newPos = (controller?.currentPosition ?: 0L) - 10000L
-                    controller?.seekTo(if (newPos < 0) 0L else newPos) 
+                    controller?.seekTo(if (newPos < 0) 0L else newPos)
                 }) {
                     Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
-                
                 IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
                     Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
-                
                 Box(modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center) {
                     IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) {
@@ -287,21 +291,17 @@ fun PlayerScreen(
                             "Play/Pause", tint = Color.Black, modifier = Modifier.size(40.dp))
                     }
                 }
-                
                 IconButton(onClick = { controller?.seekToNextMediaItem() }) {
                     Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
-                
-                // Tombol +10 Detik
-                IconButton(onClick = { 
+                IconButton(onClick = {
                     val newPos = (controller?.currentPosition ?: 0L) + 10000L
-                    controller?.seekTo(if (newPos > duration) duration else newPos) 
+                    controller?.seekTo(if (newPos > duration) duration else newPos)
                 }) {
                     Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
             }
 
-            // Tombol Bawah
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
@@ -325,7 +325,6 @@ fun PlayerScreen(
         }
     }
 
-    // ... (Kode ModalBottomSheet Efek Audio tetap sama seperti sebelumnya) ...
     if (showEffectSheet) {
         ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
