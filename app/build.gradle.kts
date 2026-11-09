@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.aura.player"
-    compileSdk = 35 // Dinaikkan ke 35 untuk Media3 1.6.1
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.aura.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 2
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -49,11 +49,14 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // Media3 versi 1.6.1 kompatibel dengan compileSdk 35
     implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("androidx.media3:media3-session:1.6.1")
     implementation("androidx.media3:media3-ui:1.6.1")
     implementation("androidx.media3:media3-ui-compose:1.6.1")
+
+    // BARU: Persistent Preferences (DataStore)
+    implementation("androidx.datastore:datastore-preferences:1.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     
     implementation("com.google.guava:guava:32.1.3-android")
 }
