@@ -1,13 +1,18 @@
 package com.aura.player
 
+import android.app.PictureInPictureParams
 import android.content.ComponentName
+import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -71,6 +76,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AuraApp() {
     val context = LocalContext.current
+    val activity = context as? ComponentActivity
     val prefs = remember { context.getSharedPreferences("aura_prefs", android.content.Context.MODE_PRIVATE) }
     
     var showSplash by remember { mutableStateOf(true) }
@@ -88,12 +94,7 @@ fun AuraApp() {
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "AuraPlayer",
-                        fontSize = 42.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1DB954)
-                    )
+                    Text("AuraPlayer", fontSize = 42.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1DB954))
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Premium Media Player", color = Color.Gray, fontSize = 14.sp)
                 }
@@ -106,13 +107,13 @@ fun AuraApp() {
             })
         }
         else -> {
-            AuraPlayerRoot()
+            AuraPlayerRoot(activity)
         }
     }
 }
 
 @Composable
-fun AuraPlayerRoot() {
+fun AuraPlayerRoot(activity: ComponentActivity?) {
     val context = LocalContext.current
     var controllerFuture by remember { mutableStateOf<ListenableFuture<MediaController>?>(null) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
@@ -150,6 +151,7 @@ fun AuraPlayerRoot() {
         )
         else -> PlayerScreen(
             controller = controller,
+            activity = activity,
             onOpenSettings = { currentScreen = "settings" },
             onOpenLibrary = { currentScreen = "library" },
             onOpenPlaylist = { currentScreen = "playlist" }
@@ -161,6 +163,7 @@ fun AuraPlayerRoot() {
 @Composable
 fun PlayerScreen(
     controller: MediaController?,
+    activity: ComponentActivity?,
     onOpenSettings: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenPlaylist: () -> Unit
@@ -172,6 +175,7 @@ fun PlayerScreen(
     var currentPosition by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var isVideo by remember { mutableStateOf(false) }
+    var isAudioOnly by remember { mutableStateOf(false) }
     var isShuffleOn by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
@@ -180,6 +184,20 @@ fun PlayerScreen(
     var virtualizerLevel by remember { mutableStateOf(0f) }
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
+
+    // Fungsi untuk masuk mode Picture-in-Picture
+    fun enterPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                activity.enterPictureInPictureMode(params)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
 
     fun syncStateFromController(ctrl: MediaController?) {
         if (ctrl == null) return
@@ -267,6 +285,12 @@ fun PlayerScreen(
             TopAppBar(
                 title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
                 actions = {
+                    // Tombol PiP (hanya muncul untuk video)
+                    if (isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        IconButton(onClick = { enterPipMode() }) {
+                            Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White)
+                        }
+                    }
                     IconButton(onClick = { isShuffleOn = !isShuffleOn; controller?.shuffleModeEnabled = isShuffleOn }) {
                         Icon(Icons.Default.Shuffle, "Shuffle", tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray)
                     }
@@ -301,7 +325,7 @@ fun PlayerScreen(
                     .background(Brush.linearGradient(listOf(Color(0xFF1DB954), Color(0xFF191414)))),
                 contentAlignment = Alignment.Center
             ) {
-                if (isVideo && controller != null) {
+                if (isVideo && !isAudioOnly && controller != null) {
                     AndroidView(
                         factory = { ctx -> PlayerView(ctx).apply {
                             player = controller
@@ -335,6 +359,38 @@ fun PlayerScreen(
                         }
                         controller?.setPlaybackSpeed(playbackSpeed)
                     })
+            }
+
+            // Tombol Audio-Only (hanya untuk video)
+            if (isVideo) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    FilterChip(
+                        selected = isAudioOnly,
+                        onClick = { isAudioOnly = !isAudioOnly },
+                        label = { 
+                            Text(
+                                if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
+                                color = if (isAudioOnly) Color.Black else Color.White,
+                                fontSize = 11.sp
+                            ) 
+                        },
+                        leadingIcon = { 
+                            Icon(
+                                Icons.Default.Headphones, 
+                                null, 
+                                tint = if (isAudioOnly) Color.Black else Color.Gray,
+                                modifier = Modifier.size(16.dp)
+                            ) 
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            containerColor = Color(0xFF282828)
+                        )
+                    )
+                }
             }
 
             Column(modifier = Modifier.fillMaxWidth()) {
