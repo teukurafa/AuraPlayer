@@ -186,6 +186,9 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
+    // KUNCI PERBAIKAN: state ini memaksa recomposition saat kembali dari fullscreen
+    var surfaceKey by remember { mutableStateOf(0) }
+
     fun enterPipMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
             try {
@@ -243,6 +246,8 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 syncStateFromController(controller)
+                // Paksa SurfaceView dibuat ulang saat kembali dari fullscreen
+                surfaceKey++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -325,13 +330,16 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (isVideo && !isAudioOnly && controller != null) {
-                    key(controller?.currentMediaItem?.mediaId) {
+                    // Kunci: key(surfaceKey) memaksa PlayerView dibuat ulang
+                    key(surfaceKey) {
                         AndroidView(
-                            factory = { ctx -> PlayerView(ctx).apply {
-                                player = controller
-                                useController = false
-                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            }},
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    player = controller
+                                    useController = false
+                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                            },
                             modifier = Modifier.fillMaxSize(),
                             update = { view -> view.player = controller }
                         )
@@ -381,7 +389,10 @@ fun PlayerScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     FilterChip(
                         selected = isAudioOnly,
-                        onClick = { isAudioOnly = !isAudioOnly },
+                        onClick = { 
+                            isAudioOnly = !isAudioOnly
+                            surfaceKey++ // Paksa render ulang saat toggle
+                        },
                         label = { 
                             Text(if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
                                 color = if (isAudioOnly) Color.Black else Color.White, fontSize = 11.sp) 
