@@ -186,17 +186,14 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    var surfaceKey by remember { mutableStateOf(0) }
-    var resumePosition by remember { mutableStateOf(0L) }
-    var wasPlayingBeforeFullscreen by remember { mutableStateOf(false) }
+    // Kunci: referensi ke PlayerView agar bisa dilepas/dipasang manual
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     val fullscreenLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        // Paksa render ulang TextureView
-        surfaceKey++
-        controller?.seekTo(resumePosition)
-        if (wasPlayingBeforeFullscreen) controller?.play()
+        // Saat kembali: pastikan player terpasang lagi
+        playerViewRef?.player = controller
     }
 
     fun enterPipMode() {
@@ -254,8 +251,17 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                syncStateFromController(controller)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    syncStateFromController(controller)
+                    // Pasang kembali player ke PlayerView saat resume
+                    playerViewRef?.player = controller
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    // LEPAS player dari PlayerView saat pause (sebelum pindah activity)
+                    playerViewRef?.player = null
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -338,32 +344,29 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (isVideo && !isAudioOnly && controller != null) {
-                    key(surfaceKey) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = controller
-                                    useController = false
-                                    // KUNCI: gunakan TextureView, bukan SurfaceView
-                                    surfaceType = PlayerView.SURFACE_TYPE_TEXTURE_VIEW
-                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            update = { view -> view.player = controller }
-                        )
-                    }
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                player = controller
+                                useController = false
+                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                playerViewRef = this
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        update = { view -> 
+                            view.player = controller
+                            playerViewRef = view
+                        }
+                    )
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.BottomEnd
                     ) {
                         IconButton(
                             onClick = {
-                                resumePosition = controller?.currentPosition ?: 0L
-                                wasPlayingBeforeFullscreen = controller?.isPlaying ?: false
-                                
-                                // KUNCI: Hancurkan TextureView sebelum fullscreen
-                                surfaceKey++
+                                // Lepas player sebelum pindah activity
+                                playerViewRef?.player = null
                                 
                                 val intent = Intent(context, FullscreenPlayerActivity::class.java)
                                 fullscreenLauncher.launch(intent)
@@ -406,7 +409,12 @@ fun PlayerScreen(
                         selected = isAudioOnly,
                         onClick = { 
                             isAudioOnly = !isAudioOnly
-                            surfaceKey++
+                            // Paksa refresh surface saat toggle
+                            if (isAudioOnly) {
+                                playerViewRef?.player = null
+                            } else {
+                                playerViewRef?.player = controller
+                            }
                         },
                         label = { 
                             Text(if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
