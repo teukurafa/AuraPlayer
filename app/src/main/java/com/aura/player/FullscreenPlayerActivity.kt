@@ -70,8 +70,6 @@ fun FullscreenPlayer(onBack: () -> Unit, onRotate: () -> Unit) {
                     PlayerView(ctx).apply {
                         player = controller
                         useController = true
-                        // KUNCI: gunakan TextureView
-                        surfaceType = PlayerView.SURFACE_TYPE_TEXTURE_VIEW
                         setFullscreenButtonClickListener { onBack() }
                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
