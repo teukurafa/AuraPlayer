@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -77,12 +78,12 @@ fun FullscreenPlayer(onBack: () -> Unit, onRotate: () -> Unit) {
                 update = { view -> view.player = controller }
             )
             
-            // Gunakan padding(16) yang menerima Int, bukan dp
+            // Perbaikan: tambahkan import androidx.compose.ui.unit.dp di atas
             IconButton(
                 onClick = onRotate,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(16)
+                    .padding(16.dp)
             ) {
                 Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White)
             }
