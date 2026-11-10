@@ -291,12 +291,14 @@ fun PlayerScreen(
     if (isFullscreen && isVideo && controller != null) {
         // === FULLSCREEN MODE dengan Gesture Controls ===
         var brightness by remember { mutableFloatStateOf(1f) }
+        var volume by remember { mutableFloatStateOf(0.5f) }
         var seekPreview by remember { mutableStateOf<Long?>(null) }
         var zoomLevel by remember { mutableFloatStateOf(1f) }
         var showControls by remember { mutableStateOf(true) }
         var lastInteractionTime by remember { mutableStateOf(System.currentTimeMillis()) }
-        var showBrightnessIndicator by remember { mutableStateOf(false) }
-        var showVolumeIndicator by remember { mutableStateOf(false) }
+        var activeGesture by remember { mutableStateOf(GestureMode.NONE) }
+        var seekStartPosition by remember { mutableStateOf(0L) }
+        var seekAccum by remember { mutableFloatStateOf(0f) }
         
         LaunchedEffect(brightness) {
             activity?.window?.let { window ->
@@ -307,8 +309,8 @@ fun PlayerScreen(
         }
         
         LaunchedEffect(lastInteractionTime) {
-            delay(3000)
-            if (System.currentTimeMillis() - lastInteractionTime >= 3000) {
+            delay(2000)
+            if (System.currentTimeMillis() - lastInteractionTime >= 2000) {
                 showControls = false
             }
         }
@@ -319,27 +321,29 @@ fun PlayerScreen(
                     PlayerView(ctx).apply {
                         player = controller
                         useController = false
+                        isClickable = false
+                        isFocusable = false
                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
                 update = { view -> 
                     view.player = controller
+                    view.isClickable = false
+                    view.isFocusable = false
                     view.resizeMode = when {
-                        zoomLevel <= 1f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        zoomLevel <= 1.5f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        zoomLevel < 1.1f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        zoomLevel < 1.8f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
                     }
                 }
             )
             
             GestureOverlay(
-                controller = controller,
                 onBrightnessChange = { delta ->
                     brightness = (brightness + delta).coerceIn(0.01f, 1f)
                     lastInteractionTime = System.currentTimeMillis()
                     showControls = true
-                    showBrightnessIndicator = true
                 },
                 onVolumeChange = { delta ->
                     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
@@ -347,16 +351,23 @@ fun PlayerScreen(
                     val currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
                     val newVol = (currentVol + (delta * maxVol)).toInt().coerceIn(0, maxVol)
                     audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, newVol, 0)
+                    volume = newVol.toFloat() / maxVol
                     lastInteractionTime = System.currentTimeMillis()
                     showControls = true
-                    showVolumeIndicator = true
                 },
-                onSeekChange = { newPos, isFinal ->
+                onSeekChange = { deltaFraction, isFinal ->
+                    val dur = controller.duration.coerceAtLeast(0L)
                     if (isFinal) {
-                        controller.seekTo(newPos)
                         seekPreview = null
+                        seekAccum = 0f
                     } else {
+                        if (seekPreview == null) {
+                            seekStartPosition = controller.currentPosition
+                        }
+                        seekAccum += deltaFraction
+                        val newPos = (seekStartPosition + (seekAccum * dur).toLong()).coerceIn(0L, dur)
                         seekPreview = newPos
+                        controller.seekTo(newPos)
                     }
                     lastInteractionTime = System.currentTimeMillis()
                     showControls = true
@@ -365,59 +376,82 @@ fun PlayerScreen(
                     showControls = !showControls
                     lastInteractionTime = System.currentTimeMillis()
                 },
-                onZoomChange = { newZoom ->
-                    zoomLevel = newZoom
+                onZoomChange = { zoom ->
+                    zoomLevel = (zoomLevel * zoom).coerceIn(1f, 3f)
                     lastInteractionTime = System.currentTimeMillis()
                     showControls = true
+                },
+                onGestureStart = { mode ->
+                    activeGesture = mode
+                    showControls = true
+                    lastInteractionTime = System.currentTimeMillis()
+                },
+                onGestureEnd = { mode ->
+                    activeGesture = GestureMode.NONE
+                    if (mode == GestureMode.SEEK) {
+                        seekPreview = null
+                        seekAccum = 0f
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
             
-            // Indikator Brightness
-            if (showBrightnessIndicator && showControls) {
+            // Indikator Brightness (kiri)
+            if (activeGesture == GestureMode.BRIGHTNESS) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(24.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                        .padding(12.dp)
+                        .padding(32.dp)
+                        .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                        .padding(20.dp)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Brightness6, null, tint = Color.White)
-                        Text("${(brightness * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
+                        Icon(Icons.Default.Brightness6, null, tint = Color.White, modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("${(brightness * 100).toInt()}%", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
             
-            // Indikator Volume
-            if (showVolumeIndicator && showControls) {
+            // Indikator Volume (kanan)
+            if (activeGesture == GestureMode.VOLUME) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(24.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                        .padding(12.dp)
+                        .padding(32.dp)
+                        .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                        .padding(20.dp)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.VolumeUp, null, tint = Color.White)
+                        Icon(Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("${(volume * 100).toInt()}%", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
             
-            // Indikator Seek
+            // Indikator Seek (tengah)
             seekPreview?.let { preview ->
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                        .padding(16.dp)
+                        .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
                 ) {
-                    Text(
-                        text = "${formatTime(preview)} / ${formatTime(controller.duration)}",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Replay10, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${formatTime(preview)} / ${formatTime(controller.duration)}",
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(Icons.Default.Forward10, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
                 }
             }
             
@@ -432,7 +466,7 @@ fun PlayerScreen(
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
                 ) {
-                    Icon(Icons.Default.FullscreenExit, "Exit Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Default.FullscreenExit, "Exit", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
                 
                 IconButton(
