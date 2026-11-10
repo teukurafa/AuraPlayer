@@ -8,13 +8,14 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -77,7 +78,6 @@ fun FullscreenPlayer(onBack: () -> Unit, onRotate: () -> Unit) {
                 update = { view -> view.player = controller }
             )
             
-            // Tombol rotasi overlay
             IconButton(
                 onClick = onRotate,
                 modifier = Modifier
