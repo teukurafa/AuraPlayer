@@ -6,10 +6,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -28,7 +30,16 @@ class FullscreenPlayerActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
-                    FullscreenPlayer(onBack = { finish() })
+                    FullscreenPlayer(
+                        onBack = { finish() },
+                        onRotate = {
+                            requestedOrientation = if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -36,7 +47,7 @@ class FullscreenPlayerActivity : ComponentActivity() {
 }
 
 @Composable
-fun FullscreenPlayer(onBack: () -> Unit) {
+fun FullscreenPlayer(onBack: () -> Unit, onRotate: () -> Unit) {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var controllerFuture by remember { mutableStateOf<ListenableFuture<MediaController>?>(null) }
@@ -52,17 +63,29 @@ fun FullscreenPlayer(onBack: () -> Unit) {
     }
 
     if (controller != null) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = controller
-                    useController = true
-                    setFullscreenButtonClickListener { onBack() }
-                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            update = { view -> view.player = controller }
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = controller
+                        useController = true
+                        setFullscreenButtonClickListener { onBack() }
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                update = { view -> view.player = controller }
+            )
+            
+            // Tombol rotasi overlay
+            IconButton(
+                onClick = onRotate,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+            ) {
+                Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White)
+            }
+        }
     }
 }
