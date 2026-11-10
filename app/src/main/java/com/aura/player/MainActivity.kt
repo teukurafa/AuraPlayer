@@ -187,10 +187,8 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // KUNCI: State fullscreen
     var isFullscreen by remember { mutableStateOf(false) }
 
-    // Back handler untuk keluar fullscreen
     BackHandler(enabled = isFullscreen) {
         isFullscreen = false
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -290,49 +288,167 @@ fun PlayerScreen(
         controller?.sendCustomCommand(cmd, Bundle().apply { putShort(key, value) })
     }
 
-    // Layout fullscreen vs thumbnail
     if (isFullscreen && isVideo && controller != null) {
-        // === FULLSCREEN MODE ===
+        // === FULLSCREEN MODE dengan Gesture Controls ===
+        var brightness by remember { mutableFloatStateOf(1f) }
+        var seekPreview by remember { mutableStateOf<Long?>(null) }
+        var zoomLevel by remember { mutableFloatStateOf(1f) }
+        var showControls by remember { mutableStateOf(true) }
+        var lastInteractionTime by remember { mutableStateOf(System.currentTimeMillis()) }
+        var showBrightnessIndicator by remember { mutableStateOf(false) }
+        var showVolumeIndicator by remember { mutableStateOf(false) }
+        
+        LaunchedEffect(brightness) {
+            activity?.window?.let { window ->
+                val params = window.attributes
+                params.screenBrightness = brightness.coerceIn(0.01f, 1f)
+                window.attributes = params
+            }
+        }
+        
+        LaunchedEffect(lastInteractionTime) {
+            delay(3000)
+            if (System.currentTimeMillis() - lastInteractionTime >= 3000) {
+                showControls = false
+            }
+        }
+        
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = controller
-                        useController = true
+                        useController = false
                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                update = { view -> view.player = controller }
+                update = { view -> 
+                    view.player = controller
+                    view.resizeMode = when {
+                        zoomLevel <= 1f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        zoomLevel <= 1.5f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    }
+                }
             )
             
-            // Tombol keluar fullscreen
-            IconButton(
-                onClick = { 
-                    isFullscreen = false
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            GestureOverlay(
+                controller = controller,
+                onBrightnessChange = { delta ->
+                    brightness = (brightness + delta).coerceIn(0.01f, 1f)
+                    lastInteractionTime = System.currentTimeMillis()
+                    showControls = true
+                    showBrightnessIndicator = true
                 },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp)
-            ) {
-                Icon(Icons.Default.FullscreenExit, "Exit Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                onVolumeChange = { delta ->
+                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                    val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                    val currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                    val newVol = (currentVol + (delta * maxVol)).toInt().coerceIn(0, maxVol)
+                    audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, newVol, 0)
+                    lastInteractionTime = System.currentTimeMillis()
+                    showControls = true
+                    showVolumeIndicator = true
+                },
+                onSeekChange = { newPos, isFinal ->
+                    if (isFinal) {
+                        controller.seekTo(newPos)
+                        seekPreview = null
+                    } else {
+                        seekPreview = newPos
+                    }
+                    lastInteractionTime = System.currentTimeMillis()
+                    showControls = true
+                },
+                onSingleTap = {
+                    showControls = !showControls
+                    lastInteractionTime = System.currentTimeMillis()
+                },
+                onZoomChange = { newZoom ->
+                    zoomLevel = newZoom
+                    lastInteractionTime = System.currentTimeMillis()
+                    showControls = true
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            
+            // Indikator Brightness
+            if (showBrightnessIndicator && showControls) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(24.dp)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                        .padding(12.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Brightness6, null, tint = Color.White)
+                        Text("${(brightness * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
+                    }
+                }
             }
             
-            // Tombol rotasi
-            IconButton(
-                onClick = { 
-                    activity?.requestedOrientation = if (activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                    } else {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            // Indikator Volume
+            if (showVolumeIndicator && showControls) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(24.dp)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                        .padding(12.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.VolumeUp, null, tint = Color.White)
                     }
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 16.dp, end = 64.dp)
-            ) {
-                Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+            }
+            
+            // Indikator Seek
+            seekPreview?.let { preview ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = "${formatTime(preview)} / ${formatTime(controller.duration)}",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            
+            // Kontrol overlay
+            if (showControls) {
+                IconButton(
+                    onClick = { 
+                        isFullscreen = false
+                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(16.dp)
+                ) {
+                    Icon(Icons.Default.FullscreenExit, "Exit Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+                
+                IconButton(
+                    onClick = { 
+                        activity?.requestedOrientation = if (activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 16.dp, end = 64.dp)
+                ) {
+                    Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
             }
         }
     } else {
