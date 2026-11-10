@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
@@ -45,7 +44,6 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
-import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -186,9 +184,6 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // KUNCI PERBAIKAN: state ini memaksa recomposition saat kembali dari fullscreen
-    var surfaceKey by remember { mutableStateOf(0) }
-
     fun enterPipMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
             try {
@@ -246,8 +241,6 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 syncStateFromController(controller)
-                // Paksa SurfaceView dibuat ulang saat kembali dari fullscreen
-                surfaceKey++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -323,42 +316,14 @@ fun PlayerScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly
         ) {
+            // Kotak ini TIDAK lagi memutar video. Hanya menampilkan cover/sampul.
             Box(
                 modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFF1DB954), Color(0xFF191414)))),
                 contentAlignment = Alignment.Center
             ) {
-                if (isVideo && !isAudioOnly && controller != null) {
-                    // Kunci: key(surfaceKey) memaksa PlayerView dibuat ulang
-                    key(surfaceKey) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = controller
-                                    useController = false
-                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            update = { view -> view.player = controller }
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.BottomEnd
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val intent = Intent(context, FullscreenPlayerActivity::class.java)
-                                context.startActivity(intent)
-                            },
-                            modifier = Modifier.padding(8.dp)
-                        ) {
-                            Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
-                        }
-                    }
-                } else if (currentArtwork != null) {
+                if (currentArtwork != null) {
                     AsyncImage(
                         model = currentArtwork,
                         contentDescription = "Cover",
@@ -367,6 +332,32 @@ fun PlayerScreen(
                     )
                 } else {
                     Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(100.dp), tint = Color.White.copy(alpha = 0.5f))
+                }
+                
+                // Jika ini video, tampilkan overlay tombol "Tonton Video"
+                if (isVideo && !isAudioOnly && controller != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.5f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.size(72.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Tonton Video", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Layar Penuh", color = Color.Gray, fontSize = 12.sp)
+                        }
+                    }
+                    // Area klik untuk masuk fullscreen
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable {
+                                val intent = Intent(context, FullscreenPlayerActivity::class.java)
+                                context.startActivity(intent)
+                            }
+                    )
                 }
             }
 
@@ -389,10 +380,7 @@ fun PlayerScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     FilterChip(
                         selected = isAudioOnly,
-                        onClick = { 
-                            isAudioOnly = !isAudioOnly
-                            surfaceKey++ // Paksa render ulang saat toggle
-                        },
+                        onClick = { isAudioOnly = !isAudioOnly },
                         label = { 
                             Text(if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
                                 color = if (isAudioOnly) Color.Black else Color.White, fontSize = 11.sp) 
