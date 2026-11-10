@@ -186,22 +186,17 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // Kunci: surfaceKey memaksa PlayerView dibuat ulang
     var surfaceKey by remember { mutableStateOf(0) }
-    
-    // Kunci: simpan posisi & state saat masuk fullscreen
     var resumePosition by remember { mutableStateOf(0L) }
     var wasPlayingBeforeFullscreen by remember { mutableStateOf(false) }
 
     val fullscreenLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        // Saat kembali dari fullscreen: paksa render ulang + resume
+        // Paksa render ulang TextureView
         surfaceKey++
         controller?.seekTo(resumePosition)
-        if (wasPlayingBeforeFullscreen) {
-            controller?.play()
-        }
+        if (wasPlayingBeforeFullscreen) controller?.play()
     }
 
     fun enterPipMode() {
@@ -349,6 +344,8 @@ fun PlayerScreen(
                                 PlayerView(ctx).apply {
                                     player = controller
                                     useController = false
+                                    // KUNCI: gunakan TextureView, bukan SurfaceView
+                                    surfaceType = PlayerView.SURFACE_TYPE_TEXTURE_VIEW
                                     resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
                             },
@@ -362,9 +359,11 @@ fun PlayerScreen(
                     ) {
                         IconButton(
                             onClick = {
-                                // Simpan state sebelum masuk fullscreen
                                 resumePosition = controller?.currentPosition ?: 0L
                                 wasPlayingBeforeFullscreen = controller?.isPlaying ?: false
+                                
+                                // KUNCI: Hancurkan TextureView sebelum fullscreen
+                                surfaceKey++
                                 
                                 val intent = Intent(context, FullscreenPlayerActivity::class.java)
                                 fullscreenLauncher.launch(intent)
