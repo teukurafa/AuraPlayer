@@ -186,15 +186,22 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // KUNCI: state ini memaksa PlayerView dibuat ulang setelah fullscreen
+    // Kunci: surfaceKey memaksa PlayerView dibuat ulang
     var surfaceKey by remember { mutableStateOf(0) }
+    
+    // Kunci: simpan posisi & state saat masuk fullscreen
+    var resumePosition by remember { mutableStateOf(0L) }
+    var wasPlayingBeforeFullscreen by remember { mutableStateOf(false) }
 
-    // Launcher untuk fullscreen — memicu surfaceKey++ saat kembali
     val fullscreenLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        // Fullscreen selesai. Paksa render ulang PlayerView
+        // Saat kembali dari fullscreen: paksa render ulang + resume
         surfaceKey++
+        controller?.seekTo(resumePosition)
+        if (wasPlayingBeforeFullscreen) {
+            controller?.play()
+        }
     }
 
     fun enterPipMode() {
@@ -343,7 +350,6 @@ fun PlayerScreen(
                                     player = controller
                                     useController = false
                                     resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                                 }
                             },
                             modifier = Modifier.fillMaxSize(),
@@ -356,6 +362,10 @@ fun PlayerScreen(
                     ) {
                         IconButton(
                             onClick = {
+                                // Simpan state sebelum masuk fullscreen
+                                resumePosition = controller?.currentPosition ?: 0L
+                                wasPlayingBeforeFullscreen = controller?.isPlaying ?: false
+                                
                                 val intent = Intent(context, FullscreenPlayerActivity::class.java)
                                 fullscreenLauncher.launch(intent)
                             },
