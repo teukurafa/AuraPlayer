@@ -4,6 +4,7 @@ import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -186,14 +187,13 @@ fun PlayerScreen(
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
 
-    // Kunci: referensi ke PlayerView agar bisa dilepas/dipasang manual
-    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    // KUNCI: State fullscreen
+    var isFullscreen by remember { mutableStateOf(false) }
 
-    val fullscreenLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        // Saat kembali: pastikan player terpasang lagi
-        playerViewRef?.player = controller
+    // Back handler untuk keluar fullscreen
+    BackHandler(enabled = isFullscreen) {
+        isFullscreen = false
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     fun enterPipMode() {
@@ -251,17 +251,8 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> {
-                    syncStateFromController(controller)
-                    // Pasang kembali player ke PlayerView saat resume
-                    playerViewRef?.player = controller
-                }
-                Lifecycle.Event.ON_PAUSE -> {
-                    // LEPAS player dari PlayerView saat pause (sebelum pindah activity)
-                    playerViewRef?.player = null
-                }
-                else -> {}
+            if (event == Lifecycle.Event.ON_RESUME) {
+                syncStateFromController(controller)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -299,247 +290,280 @@ fun PlayerScreen(
         controller?.sendCustomCommand(cmd, Bundle().apply { putShort(key, value) })
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
-                actions = {
-                    if (isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        IconButton(onClick = { enterPipMode() }) {
-                            Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White)
-                        }
-                    }
-                    IconButton(onClick = { isShuffleOn = !isShuffleOn; controller?.shuffleModeEnabled = isShuffleOn }) {
-                        Icon(Icons.Default.Shuffle, "Shuffle", tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray)
-                    }
-                    IconButton(onClick = {
-                        repeatMode = when (repeatMode) {
-                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                            else -> Player.REPEAT_MODE_OFF
-                        }
-                        controller?.repeatMode = repeatMode
-                    }) {
-                        Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat",
-                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray)
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, "Settings", tint = Color.White)
+    // Layout fullscreen vs thumbnail
+    if (isFullscreen && isVideo && controller != null) {
+        // === FULLSCREEN MODE ===
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = controller
+                        useController = true
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                modifier = Modifier.fillMaxSize(),
+                update = { view -> view.player = controller }
             )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly
-        ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF1DB954), Color(0xFF191414)))),
-                contentAlignment = Alignment.Center
+            
+            // Tombol keluar fullscreen
+            IconButton(
+                onClick = { 
+                    isFullscreen = false
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
             ) {
-                if (isVideo && !isAudioOnly && controller != null) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = controller
-                                useController = false
-                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                playerViewRef = this
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        update = { view -> 
-                            view.player = controller
-                            playerViewRef = view
-                        }
-                    )
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.BottomEnd
-                    ) {
-                        IconButton(
-                            onClick = {
-                                // Lepas player sebelum pindah activity
-                                playerViewRef?.player = null
-                                
-                                val intent = Intent(context, FullscreenPlayerActivity::class.java)
-                                fullscreenLauncher.launch(intent)
-                            },
-                            modifier = Modifier.padding(8.dp)
-                        ) {
-                            Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
-                        }
+                Icon(Icons.Default.FullscreenExit, "Exit Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+            }
+            
+            // Tombol rotasi
+            IconButton(
+                onClick = { 
+                    activity?.requestedOrientation = if (activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     }
-                } else if (currentArtwork != null) {
-                    AsyncImage(
-                        model = currentArtwork,
-                        contentDescription = "Cover",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(100.dp), tint = Color.White.copy(alpha = 0.5f))
-                }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 16.dp, end = 64.dp)
+            ) {
+                Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(32.dp))
             }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(currentTitle, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    color = Color.White, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Kecepatan: ${playbackSpeed}x", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable {
-                        playbackSpeed = when (playbackSpeed) {
-                            1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
-                        }
-                        controller?.setPlaybackSpeed(playbackSpeed)
-                    })
-            }
-
-            if (isVideo) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    FilterChip(
-                        selected = isAudioOnly,
-                        onClick = { 
-                            isAudioOnly = !isAudioOnly
-                            // Paksa refresh surface saat toggle
-                            if (isAudioOnly) {
-                                playerViewRef?.player = null
-                            } else {
-                                playerViewRef?.player = controller
+        }
+    } else {
+        // === THUMBNAIL MODE (Player biasa) ===
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
+                    actions = {
+                        if (isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            IconButton(onClick = { enterPipMode() }) {
+                                Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White)
                             }
+                        }
+                        IconButton(onClick = { isShuffleOn = !isShuffleOn; controller?.shuffleModeEnabled = isShuffleOn }) {
+                            Icon(Icons.Default.Shuffle, "Shuffle", tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray)
+                        }
+                        IconButton(onClick = {
+                            repeatMode = when (repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                            controller?.repeatMode = repeatMode
+                        }) {
+                            Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat",
+                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray)
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Default.Settings, "Settings", tint = Color.White)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background
+        ) { padding ->
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF1DB954), Color(0xFF191414)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isVideo && !isAudioOnly && controller != null) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    player = controller
+                                    useController = false
+                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            update = { view -> view.player = controller }
+                        )
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.BottomEnd
+                        ) {
+                            IconButton(
+                                onClick = { 
+                                    isFullscreen = true
+                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                },
+                                modifier = Modifier.padding(8.dp)
+                            ) {
+                                Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                        }
+                    } else if (currentArtwork != null) {
+                        AsyncImage(
+                            model = currentArtwork,
+                            contentDescription = "Cover",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(100.dp), tint = Color.White.copy(alpha = 0.5f))
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(currentTitle, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        color = Color.White, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Kecepatan: ${playbackSpeed}x", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            playbackSpeed = when (playbackSpeed) {
+                                1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
+                            }
+                            controller?.setPlaybackSpeed(playbackSpeed)
+                        })
+                }
+
+                if (isVideo) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        FilterChip(
+                            selected = isAudioOnly,
+                            onClick = { isAudioOnly = !isAudioOnly },
+                            label = { 
+                                Text(if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
+                                    color = if (isAudioOnly) Color.Black else Color.White, fontSize = 11.sp) 
+                            },
+                            leadingIcon = { 
+                                Icon(Icons.Default.Headphones, null, 
+                                    tint = if (isAudioOnly) Color.Black else Color.Gray,
+                                    modifier = Modifier.size(16.dp)) 
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                containerColor = Color(0xFF282828)
+                            )
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Slider(
+                        value = if (duration > 0) currentPosition.toFloat() / duration else 0f,
+                        onValueChange = {
+                            val newPos = (it * duration).toLong()
+                            controller?.seekTo(newPos); currentPosition = newPos
                         },
-                        label = { 
-                            Text(if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
-                                color = if (isAudioOnly) Color.Black else Color.White, fontSize = 11.sp) 
-                        },
-                        leadingIcon = { 
-                            Icon(Icons.Default.Headphones, null, 
-                                tint = if (isAudioOnly) Color.Black else Color.Gray,
-                                modifier = Modifier.size(16.dp)) 
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            containerColor = Color(0xFF282828)
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
                         )
                     )
-                }
-            }
-
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Slider(
-                    value = if (duration > 0) currentPosition.toFloat() / duration else 0f,
-                    onValueChange = {
-                        val newPos = (it * duration).toLong()
-                        controller?.seekTo(newPos); currentPosition = newPos
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(currentPosition), color = Color.Gray, fontSize = 12.sp)
-                    Text(formatTime(duration), color = Color.Gray, fontSize = 12.sp)
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = {
-                    val newPos = (controller?.currentPosition ?: 0L) - 10000L
-                    controller?.seekTo(if (newPos < 0) 0L else newPos)
-                }) {
-                    Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(36.dp))
-                }
-                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
-                    Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
-                }
-                Box(modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center) {
-                    IconButton(onClick = { 
-                        val actuallyPlaying = controller?.isPlaying ?: isPlaying
-                        if (actuallyPlaying) controller?.pause() else controller?.play()
-                        isPlaying = !actuallyPlaying
-                    }) {
-                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            "Play/Pause", tint = Color.Black, modifier = Modifier.size(40.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatTime(currentPosition), color = Color.Gray, fontSize = 12.sp)
+                        Text(formatTime(duration), color = Color.Gray, fontSize = 12.sp)
                     }
                 }
-                IconButton(onClick = { controller?.seekToNextMediaItem() }) {
-                    Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
-                }
-                IconButton(onClick = {
-                    val newPos = (controller?.currentPosition ?: 0L) + 10000L
-                    controller?.seekTo(if (newPos > duration) duration else newPos)
-                }) {
-                    Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(36.dp))
-                }
-            }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
-                    Icon(Icons.Default.LibraryMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Pustaka", color = Color.White, fontSize = 12.sp)
+                Row(modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = {
+                        val newPos = (controller?.currentPosition ?: 0L) - 10000L
+                        controller?.seekTo(if (newPos < 0) 0L else newPos)
+                    }) {
+                        Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
+                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+                        Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    Box(modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center) {
+                        IconButton(onClick = { 
+                            val actuallyPlaying = controller?.isPlaying ?: isPlaying
+                            if (actuallyPlaying) controller?.pause() else controller?.play()
+                            isPlaying = !actuallyPlaying
+                        }) {
+                            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                "Play/Pause", tint = Color.Black, modifier = Modifier.size(40.dp))
+                        }
+                    }
+                    IconButton(onClick = { controller?.seekToNextMediaItem() }) {
+                        Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    IconButton(onClick = {
+                        val newPos = (controller?.currentPosition ?: 0L) + 10000L
+                        controller?.seekTo(if (newPos > duration) duration else newPos)
+                    }) {
+                        Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
                 }
-                Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
-                    Icon(Icons.Default.QueueMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Playlist", color = Color.White, fontSize = 12.sp)
-                }
-                Button(onClick = { showEffectSheet = true }, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
-                    Icon(Icons.Default.Equalizer, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Efek", color = Color.White, fontSize = 12.sp)
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                        Icon(Icons.Default.LibraryMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Pustaka", color = Color.White, fontSize = 12.sp)
+                    }
+                    Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                        Icon(Icons.Default.QueueMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Playlist", color = Color.White, fontSize = 12.sp)
+                    }
+                    Button(onClick = { showEffectSheet = true }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                        Icon(Icons.Default.Equalizer, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Efek", color = Color.White, fontSize = 12.sp)
+                    }
                 }
             }
         }
-    }
 
-    if (showEffectSheet) {
-        ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
-            Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
-                Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(modifier = Modifier.height(20.dp))
-                Text("Bass Boost (${(bassLevel * 100).toInt()}%)", color = Color.White)
-                Slider(value = bassLevel, onValueChange = {
-                    bassLevel = it; sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
-                })
-                Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", color = Color.White)
-                Slider(value = virtualizerLevel, onValueChange = {
-                    virtualizerLevel = it; sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
-                })
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("Equalizer Preset", color = Color.White)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    listOf("Normal" to 0, "Rock" to 1, "Pop" to 2, "Jazz" to 3).forEach { (name, index) ->
-                        FilterChip(selected = eqPreset == index,
-                            onClick = { eqPreset = index; sendCommand("SET_EQ_PRESET", "preset", index.toShort()) },
-                            label = { Text(name, color = Color.White) })
+        if (showEffectSheet) {
+            ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+                    Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text("Bass Boost (${(bassLevel * 100).toInt()}%)", color = Color.White)
+                    Slider(value = bassLevel, onValueChange = {
+                        bassLevel = it; sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
+                    })
+                    Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", color = Color.White)
+                    Slider(value = virtualizerLevel, onValueChange = {
+                        virtualizerLevel = it; sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
+                    })
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Equalizer Preset", color = Color.White)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf("Normal" to 0, "Rock" to 1, "Pop" to 2, "Jazz" to 3).forEach { (name, index) ->
+                            FilterChip(selected = eqPreset == index,
+                                onClick = { eqPreset = index; sendCommand("SET_EQ_PRESET", "preset", index.toShort()) },
+                                label = { Text(name, color = Color.White) })
+                        }
                     }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("Efek Gema (Echo)", color = Color.White)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
-                        FilterChip(selected = reverbPreset == index,
-                            onClick = { reverbPreset = index; sendCommand("SET_REVERB_PRESET", "preset", index.toShort()) },
-                            label = { Text(name, color = Color.White) })
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Efek Gema (Echo)", color = Color.White)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
+                            FilterChip(selected = reverbPreset == index,
+                                onClick = { reverbPreset = index; sendCommand("SET_REVERB_PRESET", "preset", index.toShort()) },
+                                label = { Text(name, color = Color.White) })
+                        }
                     }
+                    Spacer(modifier = Modifier.height(40.dp))
                 }
-                Spacer(modifier = Modifier.height(40.dp))
             }
         }
     }
