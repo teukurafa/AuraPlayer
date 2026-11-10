@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
-import android.provider.MediaStore
 import com.mpatric.mp3agic.ID3v2
 import com.mpatric.mp3agic.Mp3File
 import kotlinx.coroutines.Dispatchers
@@ -126,27 +125,20 @@ object TagEditor {
                 }
             }
             
-            // 3. Hapus cache MediaStore & scan ulang
-            try {
-                val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                val contentUri = android.content.ContentUris.withAppendedId(uri, mediaId)
-                context.contentResolver.delete(contentUri, null, null)
-            } catch (e: Exception) {
-                // Abaikan jika gagal
-            }
-            
+            // 3. Scan ulang TANPA menghapus MediaStore
             var scanComplete = false
             MediaScannerConnection.scanFile(context, arrayOf(filePath), null) { _, _ ->
                 scanComplete = true
             }
             
             var waited = 0L
-            while (!scanComplete && waited < 5000L) {
+            while (!scanComplete && waited < 8000L) {
                 delay(200)
                 waited += 200
             }
             
-            delay(500)
+            // Tunggu 1 detik lagi agar MediaStore benar-benar refresh
+            delay(1000)
             
             if (coverWarning != null) {
                 Result.success(coverWarning)
