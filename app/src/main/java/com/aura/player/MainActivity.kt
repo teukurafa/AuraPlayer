@@ -53,6 +53,7 @@ import coil.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -187,6 +188,7 @@ fun PlayerScreen(
     onOpenHistory: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
     var currentArtist by remember { mutableStateOf("AuraPlayer") }
     var currentArtwork by remember { mutableStateOf<Uri?>(null) }
@@ -207,6 +209,13 @@ fun PlayerScreen(
     var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
 
     var isFullscreen by remember { mutableStateOf(false) }
+    
+    // A-B Repeat state
+    var pointA by remember { mutableStateOf<Long?>(null) }
+    var pointB by remember { mutableStateOf<Long?>(null) }
+    var abRepeatEnabled by remember { mutableStateOf(false) }
+    
+    val repository = remember { PlaylistRepository(context) }
 
     BackHandler(enabled = isFullscreen) {
         isFullscreen = false
@@ -259,6 +268,20 @@ fun PlayerScreen(
                     duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 }
             }
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                val a = pointA
+                val b = pointB
+                if (abRepeatEnabled && a != null && b != null && b > a) {
+                    val pos = controller?.currentPosition ?: 0L
+                    if (pos >= b) {
+                        controller?.seekTo(a)
+                    }
+                }
+            }
         }
         controller?.addListener(listener)
         syncStateFromController(controller)
@@ -280,6 +303,15 @@ fun PlayerScreen(
         while (isPlaying) {
             currentPosition = controller?.currentPosition ?: 0L
             delay(500L)
+        }
+        // Simpan resume saat pause
+        if (!isPlaying) {
+            controller?.currentMediaItem?.localConfiguration?.uri?.toString()?.let { uri ->
+                val pos = controller?.currentPosition ?: 0L
+                if (pos > 0) {
+                    scope.launch { repository.saveResumePosition(uri, pos) }
+                }
+            }
         }
     }
 
@@ -650,6 +682,68 @@ fun PlayerScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(formatTime(currentPosition), color = Color.Gray, fontSize = 12.sp)
                         Text(formatTime(duration), color = Color.Gray, fontSize = 12.sp)
+                    }
+                }
+
+                // A-B Repeat & Bookmark Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = pointA != null,
+                        onClick = { 
+                            pointA = controller?.currentPosition
+                            if (pointB != null && pointB!! <= pointA!!) pointB = null
+                        },
+                        label = { Text("A: ${pointA?.let { formatTime(it) } ?: "--:--"}", color = if (pointA != null) Color.Black else Color.White, fontSize = 10.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF1DB954),
+                            containerColor = Color(0xFF282828)
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    FilterChip(
+                        selected = pointB != null,
+                        onClick = { 
+                            val pos = controller?.currentPosition ?: 0L
+                            if (pointA != null && pos > pointA!!) {
+                                pointB = pos
+                            }
+                        },
+                        label = { Text("B: ${pointB?.let { formatTime(it) } ?: "--:--"}", color = if (pointB != null) Color.Black else Color.White, fontSize = 10.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF1DB954),
+                            containerColor = Color(0xFF282828)
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    FilterChip(
+                        selected = abRepeatEnabled,
+                        onClick = { abRepeatEnabled = !abRepeatEnabled },
+                        label = { Text(if (abRepeatEnabled) "AB ON" else "AB OFF", color = if (abRepeatEnabled) Color.Black else Color.White, fontSize = 10.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFFFFAA00),
+                            containerColor = Color(0xFF282828)
+                        )
+                    )
+                    IconButton(onClick = {
+                        val uri = controller?.currentMediaItem?.localConfiguration?.uri?.toString() ?: return@IconButton
+                        val pos = controller?.currentPosition ?: 0L
+                        val title = controller?.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Bookmark"
+                        scope.launch {
+                            repository.addBookmark(uri, title, pos, "Bookmark di ${formatTime(pos)}")
+                        }
+                    }) {
+                        Icon(Icons.Default.BookmarkAdd, "Bookmark", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = {
+                        pointA = null
+                        pointB = null
+                        abRepeatEnabled = false
+                    }) {
+                        Icon(Icons.Default.Refresh, "Reset AB", tint = Color.Gray, modifier = Modifier.size(20.dp))
                     }
                 }
 
