@@ -84,4 +84,31 @@ class PlaylistRepository(context: Context) {
     suspend fun clearHistory() = dao.clearHistory()
 
     suspend fun deleteHistoryItem(id: Long) = dao.deleteHistoryItem(id)
+
+    // === BOOKMARK ===
+    fun getAllBookmarks(): Flow<List<BookmarkEntity>> = dao.getAllBookmarks()
+
+    fun getBookmarksForMedia(uri: String): Flow<List<BookmarkEntity>> = dao.getBookmarksForMedia(uri)
+
+    suspend fun addBookmark(mediaUri: String, title: String, positionMs: Long, note: String = ""): Long {
+        return dao.addBookmark(
+            BookmarkEntity(
+                mediaUri = mediaUri,
+                title = title,
+                positionMs = positionMs,
+                note = note
+            )
+        )
+    }
+
+    suspend fun deleteBookmark(id: Long) = dao.deleteBookmark(id)
+
+    // === RESUME ===
+    suspend fun getResumePosition(uri: String): Long {
+        return dao.getResumePosition(uri)?.positionMs ?: 0L
+    }
+
+    suspend fun saveResumePosition(uri: String, positionMs: Long) {
+        dao.saveResumePosition(ResumeEntity(mediaUri = uri, positionMs = positionMs))
+    }
 }
