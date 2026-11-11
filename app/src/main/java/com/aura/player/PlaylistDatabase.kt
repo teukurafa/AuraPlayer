@@ -6,8 +6,13 @@ import androidx.room.RoomDatabase
 import android.content.Context
 
 @Database(
-    entities = [PlaylistEntity::class, PlaylistItemEntity::class],
-    version = 1,
+    entities = [
+        PlaylistEntity::class, 
+        PlaylistItemEntity::class,
+        FavoriteEntity::class,
+        HistoryEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class PlaylistDatabase : RoomDatabase() {
@@ -23,7 +28,7 @@ abstract class PlaylistDatabase : RoomDatabase() {
                     context.applicationContext,
                     PlaylistDatabase::class.java,
                     "aura_playlists.db"
-                ).build()
+                ).fallbackToDestructiveMigration().build()
                 INSTANCE = instance
                 instance
             }
