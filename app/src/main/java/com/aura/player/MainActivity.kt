@@ -300,6 +300,10 @@ fun PlayerScreen(
         var seekStartPosition by remember { mutableStateOf(0L) }
         var seekAccum by remember { mutableFloatStateOf(0f) }
         
+        // KUNCI PERBAIKAN VOLUME: akumulasi + step kecil
+        var volumeAccum by remember { mutableFloatStateOf(0f) }
+        val volumeStep = 0.02f
+        
         LaunchedEffect(brightness) {
             activity?.window?.let { window ->
                 val params = window.attributes
@@ -346,12 +350,22 @@ fun PlayerScreen(
                     showControls = true
                 },
                 onVolumeChange = { delta ->
-                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-                    val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-                    val currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-                    val newVol = (currentVol + (delta * maxVol)).toInt().coerceIn(0, maxVol)
-                    audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, newVol, 0)
-                    volume = newVol.toFloat() / maxVol
+                    // KUNCI: akumulasi, terapkan per poin
+                    volumeAccum += delta
+                    if (kotlin.math.abs(volumeAccum) >= volumeStep) {
+                        val steps = (volumeAccum / volumeStep).toInt()
+                        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                        val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                        val currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                        val newVol = (currentVol + steps).coerceIn(0, maxVol)
+                        audioManager.setStreamVolume(
+                            android.media.AudioManager.STREAM_MUSIC, 
+                            newVol, 
+                            android.media.AudioManager.FLAG_SHOW_UI
+                        )
+                        volume = newVol.toFloat() / maxVol
+                        volumeAccum -= steps * volumeStep
+                    }
                     lastInteractionTime = System.currentTimeMillis()
                     showControls = true
                 },
@@ -385,6 +399,7 @@ fun PlayerScreen(
                     activeGesture = mode
                     showControls = true
                     lastInteractionTime = System.currentTimeMillis()
+                    volumeAccum = 0f
                 },
                 onGestureEnd = { mode ->
                     activeGesture = GestureMode.NONE
@@ -392,11 +407,11 @@ fun PlayerScreen(
                         seekPreview = null
                         seekAccum = 0f
                     }
+                    volumeAccum = 0f
                 },
                 modifier = Modifier.fillMaxSize()
             )
             
-            // Indikator Brightness (kiri)
             if (activeGesture == GestureMode.BRIGHTNESS) {
                 Box(
                     modifier = Modifier
@@ -413,7 +428,6 @@ fun PlayerScreen(
                 }
             }
             
-            // Indikator Volume (kanan)
             if (activeGesture == GestureMode.VOLUME) {
                 Box(
                     modifier = Modifier
@@ -430,7 +444,6 @@ fun PlayerScreen(
                 }
             }
             
-            // Indikator Seek (tengah)
             seekPreview?.let { preview ->
                 Box(
                     modifier = Modifier
@@ -438,24 +451,21 @@ fun PlayerScreen(
                         .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 24.dp, vertical = 16.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Replay10, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${formatTime(preview)} / ${formatTime(controller.duration)}",
-                                color = Color.White,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(Icons.Default.Forward10, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Replay10, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${formatTime(preview)} / ${formatTime(controller.duration)}",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(Icons.Default.Forward10, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }
             
-            // Kontrol overlay
             if (showControls) {
                 IconButton(
                     onClick = { 
@@ -486,7 +496,7 @@ fun PlayerScreen(
             }
         }
     } else {
-        // === THUMBNAIL MODE (Player biasa) ===
+        // === THUMBNAIL MODE ===
         Scaffold(
             topBar = {
                 TopAppBar(
