@@ -17,8 +17,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -80,12 +82,15 @@ fun AuraApp() {
     val activity = context as? ComponentActivity
     val prefs = remember { context.getSharedPreferences("aura_prefs", android.content.Context.MODE_PRIVATE) }
     
-    var showSplash by remember { mutableStateOf(true) }
+    var showSplash by remember { mutableStateOf(!prefs.getBoolean("splash_shown", false)) }
     var showPermission by remember { mutableStateOf(!prefs.getBoolean("permissions_shown", false)) }
     
     LaunchedEffect(Unit) {
-        delay(2000)
-        showSplash = false
+        if (showSplash) {
+            delay(2000)
+            prefs.edit().putBoolean("splash_shown", true).apply()
+            showSplash = false
+        }
     }
     
     when {
@@ -186,6 +191,8 @@ fun PlayerScreen(
     var virtualizerLevel by remember { mutableStateOf(0f) }
     var eqPreset by remember { mutableStateOf(0) }
     var reverbPreset by remember { mutableStateOf(0) }
+    var preampLevel by remember { mutableFloatStateOf(0f) }
+    var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
 
     var isFullscreen by remember { mutableStateOf(false) }
 
@@ -289,7 +296,7 @@ fun PlayerScreen(
     }
 
     if (isFullscreen && isVideo && controller != null) {
-        // === FULLSCREEN MODE dengan Gesture Controls ===
+        // === FULLSCREEN MODE ===
         var brightness by remember { mutableFloatStateOf(1f) }
         var volume by remember { mutableFloatStateOf(0.5f) }
         var seekPreview by remember { mutableStateOf<Long?>(null) }
@@ -299,8 +306,6 @@ fun PlayerScreen(
         var activeGesture by remember { mutableStateOf(GestureMode.NONE) }
         var seekStartPosition by remember { mutableStateOf(0L) }
         var seekAccum by remember { mutableFloatStateOf(0f) }
-        
-        // KUNCI PERBAIKAN VOLUME: akumulasi + step kecil
         var volumeAccum by remember { mutableFloatStateOf(0f) }
         val volumeStep = 0.02f
         
@@ -350,7 +355,6 @@ fun PlayerScreen(
                     showControls = true
                 },
                 onVolumeChange = { delta ->
-                    // KUNCI: akumulasi, terapkan per poin
                     volumeAccum += delta
                     if (kotlin.math.abs(volumeAccum) >= volumeStep) {
                         val steps = (volumeAccum / volumeStep).toInt()
@@ -692,29 +696,111 @@ fun PlayerScreen(
         }
 
         if (showEffectSheet) {
-            ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
-                Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+            ModalBottomSheet(
+                onDismissRequest = { showEffectSheet = false }, 
+                containerColor = Color(0xFF282828)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(modifier = Modifier.height(20.dp))
-                    Text("Bass Boost (${(bassLevel * 100).toInt()}%)", color = Color.White)
-                    Slider(value = bassLevel, onValueChange = {
-                        bassLevel = it; sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
-                    })
-                    Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", color = Color.White)
-                    Slider(value = virtualizerLevel, onValueChange = {
-                        virtualizerLevel = it; sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
-                    })
+
+                    // Pre-amp
+                    Text("Pre-amp (Gain)", color = Color.White, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Slider(
+                            value = preampLevel,
+                            onValueChange = { 
+                                preampLevel = it
+                                sendCommand("SET_PREAMP", "level", (it * 100).toInt().toShort())
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                        Text("${(preampLevel * 100).toInt()}%", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.width(50.dp))
+                    }
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Equalizer Preset", color = Color.White)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        listOf("Normal" to 0, "Rock" to 1, "Pop" to 2, "Jazz" to 3).forEach { (name, index) ->
-                            FilterChip(selected = eqPreset == index,
-                                onClick = { eqPreset = index; sendCommand("SET_EQ_PRESET", "preset", index.toShort()) },
-                                label = { Text(name, color = Color.White) })
+
+                    // 5-Band Parametrik EQ
+                    Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    val bandFreqs = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
+                    for (i in 0 until 5) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Text(bandFreqs[i], color = Color.Gray, fontSize = 11.sp, modifier = Modifier.width(60.dp))
+                            Slider(
+                                value = eqBands[i],
+                                onValueChange = { newValue ->
+                                    eqBands = eqBands.toMutableList().also { it[i] = newValue }
+                                    val gainDb = ((newValue - 0.5f) * 24).toInt().toShort()
+                                    val args = Bundle().apply { 
+                                        putShort("band", i.toShort())
+                                        putShort("level", (gainDb * 100).toShort())
+                                    }
+                                    val cmd = SessionCommand("SET_EQ_BAND", Bundle.EMPTY)
+                                    controller?.sendCustomCommand(cmd, args)
+                                },
+                                valueRange = 0f..1f,
+                                modifier = Modifier.weight(1f),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                            val gain = ((eqBands[i] - 0.5f) * 24).toInt()
+                            Text(
+                                "${if (gain >= 0) "+" else ""}$gain dB", 
+                                color = if (gain >= 0) Color(0xFF1DB954) else Color(0xFFFF6B6B),
+                                fontSize = 11.sp, 
+                                modifier = Modifier.width(60.dp)
+                            )
                         }
                     }
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Efek Gema (Echo)", color = Color.White)
+
+                    // Bass Boost
+                    Text("Bass Boost", color = Color.White, fontWeight = FontWeight.Medium)
+                    Slider(
+                        value = bassLevel,
+                        onValueChange = { 
+                            bassLevel = it
+                            sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+
+                    // Virtualizer 3D
+                    Text("Virtualizer 3D", color = Color.White, fontWeight = FontWeight.Medium)
+                    Slider(
+                        value = virtualizerLevel,
+                        onValueChange = { 
+                            virtualizerLevel = it
+                            sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+
+                    // Efek Gema (Echo)
+                    Text("Efek Gema (Echo)", color = Color.White, fontWeight = FontWeight.Medium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
                             FilterChip(selected = reverbPreset == index,
@@ -722,6 +808,27 @@ fun PlayerScreen(
                                 label = { Text(name, color = Color.White) })
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Reset Button
+                    Button(
+                        onClick = { 
+                            val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
+                            controller?.sendCustomCommand(cmd, Bundle.EMPTY)
+                            eqBands = listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
+                            bassLevel = 0f
+                            virtualizerLevel = 0f
+                            preampLevel = 0f
+                            eqPreset = 0
+                            reverbPreset = 0
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                    ) {
+                        Text("Reset Semua Efek", color = Color.White)
+                    }
+
                     Spacer(modifier = Modifier.height(40.dp))
                 }
             }
