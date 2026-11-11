@@ -23,3 +23,30 @@ data class PlaylistItemEntity(
     val position: Int,
     val isVideo: Boolean
 )
+
+// BARU: Tabel Favorit
+@Entity(tableName = "favorites")
+data class FavoriteEntity(
+    @PrimaryKey val mediaUri: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val albumArtUri: String?,
+    val isVideo: Boolean,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+// BARU: Tabel Riwayat
+@Entity(tableName = "history")
+data class HistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val mediaUri: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val albumArtUri: String?,
+    val isVideo: Boolean,
+    val playedAt: Long = System.currentTimeMillis()
+)
