@@ -38,7 +38,6 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         
-        // Kembali ke ExoPlayer standar (tanpa FFmpeg)
         exoPlayer = ExoPlayer.Builder(this)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -67,7 +66,14 @@ class PlaybackService : MediaSessionService() {
     private fun initAudioEffects(sessionId: Int) {
         try {
             bassBoost = BassBoost(0, sessionId).apply { enabled = true }
-            equalizer = Equalizer(0, sessionId).apply { enabled = true }
+            equalizer = Equalizer(0, sessionId).apply { 
+                enabled = true
+                // Set semua band ke 0 (flat) sebagai default
+                val numBands = numberOfBands.toShort()
+                for (band in 0 until numBands) {
+                    setBandLevel(band, 0)
+                }
+            }
             presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
             virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
         } catch (e: Exception) {
@@ -85,6 +91,18 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // Helper: pre-amp via bassBoost sebagai gain tambahan
+    private fun setPreamp(levelPercent: Int) {
+        // Pre-amp diimplementasikan via bassBoost (0-1000)
+        // 0% = flat, 100% = boost penuh
+        try {
+            val strength = (levelPercent * 10).toShort() // 0-1000
+            bassBoost?.setStrength(strength)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private inner class MySessionCallback : MediaSession.Callback {
         override fun onConnect(
             session: MediaSession,
@@ -93,9 +111,11 @@ class PlaybackService : MediaSessionService() {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand("SET_BASS_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_EQ_PRESET", Bundle.EMPTY))
+                .add(SessionCommand("SET_EQ_BAND", Bundle.EMPTY))
                 .add(SessionCommand("SET_REVERB_PRESET", Bundle.EMPTY))
                 .add(SessionCommand("SET_VIRTUALIZER_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
+                .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -112,17 +132,34 @@ class PlaybackService : MediaSessionService() {
             when (customCommand.customAction) {
                 "SET_BASS_LEVEL" -> bassBoost?.setStrength(args.getShort("level", 0))
                 "SET_EQ_PRESET" -> equalizer?.usePreset(args.getShort("preset", 0))
+                "SET_EQ_BAND" -> {
+                    val band = args.getShort("band", 0)
+                    val level = args.getShort("level", 0)
+                    equalizer?.setBandLevel(band, level)
+                }
                 "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
                 "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
+                "SET_PREAMP" -> setPreamp(args.getShort("level", 0).toInt())
                 "RESET_EFFECTS" -> {
                     bassBoost?.setStrength(0)
                     virtualizer?.setStrength(0)
-                    equalizer?.usePreset(0)
+                    eqPresetReset()
                     presetReverb?.preset = 0
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    private fun eqPresetReset() {
+        try {
+            val numBands = equalizer?.numberOfBands?.toInt() ?: 0
+            for (band in 0 until numBands) {
+                equalizer?.setBandLevel(band.toShort(), 0)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 
