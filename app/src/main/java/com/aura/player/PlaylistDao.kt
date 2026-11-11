@@ -55,4 +55,24 @@ interface PlaylistDao {
 
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteHistoryItem(id: Long)
+
+    // === BOOKMARK ===
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
+    fun getAllBookmarks(): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks WHERE mediaUri = :uri ORDER BY positionMs ASC")
+    fun getBookmarksForMedia(uri: String): Flow<List<BookmarkEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addBookmark(bookmark: BookmarkEntity): Long
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun deleteBookmark(id: Long)
+
+    // === RESUME ===
+    @Query("SELECT * FROM resume_positions WHERE mediaUri = :uri")
+    suspend fun getResumePosition(uri: String): ResumeEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveResumePosition(resume: ResumeEntity)
 }
