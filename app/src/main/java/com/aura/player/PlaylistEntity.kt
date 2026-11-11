@@ -24,7 +24,6 @@ data class PlaylistItemEntity(
     val isVideo: Boolean
 )
 
-// BARU: Tabel Favorit
 @Entity(tableName = "favorites")
 data class FavoriteEntity(
     @PrimaryKey val mediaUri: String,
@@ -37,7 +36,6 @@ data class FavoriteEntity(
     val addedAt: Long = System.currentTimeMillis()
 )
 
-// BARU: Tabel Riwayat
 @Entity(tableName = "history")
 data class HistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -49,4 +47,23 @@ data class HistoryEntity(
     val albumArtUri: String?,
     val isVideo: Boolean,
     val playedAt: Long = System.currentTimeMillis()
+)
+
+// BARU: Tabel Bookmark
+@Entity(tableName = "bookmarks")
+data class BookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val mediaUri: String,
+    val title: String,
+    val positionMs: Long,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+// BARU: Tabel Resume (posisi terakhir)
+@Entity(tableName = "resume_positions")
+data class ResumeEntity(
+    @PrimaryKey val mediaUri: String,
+    val positionMs: Long,
+    val updatedAt: Long = System.currentTimeMillis()
 )
