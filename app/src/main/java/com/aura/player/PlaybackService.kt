@@ -69,9 +69,9 @@ class PlaybackService : MediaSessionService() {
             equalizer = Equalizer(0, sessionId).apply { 
                 enabled = true
                 // Set semua band ke 0 (flat) sebagai default
-                val numBands = numberOfBands.toShort()
+                val numBands = numberOfBands.toInt()
                 for (band in 0 until numBands) {
-                    setBandLevel(band, 0)
+                    setBandLevel(band.toShort(), 0)
                 }
             }
             presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
@@ -93,8 +93,6 @@ class PlaybackService : MediaSessionService() {
 
     // Helper: pre-amp via bassBoost sebagai gain tambahan
     private fun setPreamp(levelPercent: Int) {
-        // Pre-amp diimplementasikan via bassBoost (0-1000)
-        // 0% = flat, 100% = boost penuh
         try {
             val strength = (levelPercent * 10).toShort() // 0-1000
             bassBoost?.setStrength(strength)
