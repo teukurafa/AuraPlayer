@@ -268,20 +268,6 @@ fun PlayerScreen(
                     duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 }
             }
-            override fun onPositionDiscontinuity(
-                oldPosition: Player.PositionInfo,
-                newPosition: Player.PositionInfo,
-                reason: Int
-            ) {
-                val a = pointA
-                val b = pointB
-                if (abRepeatEnabled && a != null && b != null && b > a) {
-                    val pos = controller?.currentPosition ?: 0L
-                    if (pos >= b) {
-                        controller?.seekTo(a)
-                    }
-                }
-            }
         }
         controller?.addListener(listener)
         syncStateFromController(controller)
@@ -312,6 +298,19 @@ fun PlayerScreen(
                     scope.launch { repository.saveResumePosition(uri, pos) }
                 }
             }
+        }
+    }
+
+    // KUNCI PERBAIKAN: A-B Repeat loop memantau posisi setiap 100ms
+    LaunchedEffect(abRepeatEnabled, pointA, pointB, isPlaying) {
+        while (isPlaying && abRepeatEnabled && pointA != null && pointB != null) {
+            val pos = controller?.currentPosition ?: 0L
+            val a = pointA!!
+            val b = pointB!!
+            if (b > a && pos >= b) {
+                controller?.seekTo(a)
+            }
+            delay(100L)
         }
     }
 
