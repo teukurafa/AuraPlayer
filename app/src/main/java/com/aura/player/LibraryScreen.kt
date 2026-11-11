@@ -64,7 +64,6 @@ fun LibraryScreen(
     var addingToPlaylistMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var expandedMenuId by remember { mutableStateOf<Long?>(null) }
     
-    // State untuk menandai lagu yang sedang diputar
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
     var isCurrentlyPlaying by remember { mutableStateOf(false) }
     
@@ -318,6 +317,8 @@ fun LibraryScreen(
                                     controller?.setMediaItems(items, index, 0)
                                     controller?.prepare()
                                     controller?.play()
+                                    // Catat ke riwayat
+                                    scope.launch { playlistRepo.addToHistory(media) }
                                 }
                                 .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -410,6 +411,16 @@ fun LibraryScreen(
                                         onClick = {
                                             addingToPlaylistMedia = media
                                             expandedMenuId = null
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Tambah ke Favorit", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF6B6B)) },
+                                        onClick = {
+                                            scope.launch {
+                                                playlistRepo.toggleFavorite(media)
+                                                expandedMenuId = null
+                                            }
                                         }
                                     )
                                     Divider(color = Color(0xFF3E3E3E))
