@@ -155,12 +155,22 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
             controller = controller,
             onBack = { currentScreen = "player" }
         )
+        "favorites" -> FavoritesScreen(
+            controller = controller,
+            onBack = { currentScreen = "player" }
+        )
+        "history" -> HistoryScreen(
+            controller = controller,
+            onBack = { currentScreen = "player" }
+        )
         else -> PlayerScreen(
             controller = controller,
             activity = activity,
             onOpenSettings = { currentScreen = "settings" },
             onOpenLibrary = { currentScreen = "library" },
-            onOpenPlaylist = { currentScreen = "playlist" }
+            onOpenPlaylist = { currentScreen = "playlist" },
+            onOpenFavorites = { currentScreen = "favorites" },
+            onOpenHistory = { currentScreen = "history" }
         )
     }
 }
@@ -172,7 +182,9 @@ fun PlayerScreen(
     activity: ComponentActivity?,
     onOpenSettings: () -> Unit,
     onOpenLibrary: () -> Unit,
-    onOpenPlaylist: () -> Unit
+    onOpenPlaylist: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenHistory: () -> Unit
 ) {
     val context = LocalContext.current
     var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
@@ -525,6 +537,9 @@ fun PlayerScreen(
                             Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat",
                                 tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray)
                         }
+                        IconButton(onClick = { showEffectSheet = true }) {
+                            Icon(Icons.Default.Equalizer, "Efek", tint = Color.White)
+                        }
                         IconButton(onClick = onOpenSettings) {
                             Icon(Icons.Default.Settings, "Settings", tint = Color.White)
                         }
@@ -677,19 +692,25 @@ fun PlayerScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
                         Icon(Icons.Default.LibraryMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pustaka", color = Color.White, fontSize = 12.sp)
+                        Text("Pustaka", color = Color.White, fontSize = 11.sp)
                     }
                     Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
                         Icon(Icons.Default.QueueMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Playlist", color = Color.White, fontSize = 12.sp)
+                        Text("Playlist", color = Color.White, fontSize = 11.sp)
                     }
-                    Button(onClick = { showEffectSheet = true }, modifier = Modifier.weight(1f),
+                    Button(onClick = onOpenFavorites, modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
-                        Icon(Icons.Default.Equalizer, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Efek", color = Color.White, fontSize = 12.sp)
+                        Text("Favorit", color = Color.White, fontSize = 11.sp)
+                    }
+                    Button(onClick = onOpenHistory, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                        Icon(Icons.Default.History, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Riwayat", color = Color.White, fontSize = 11.sp)
                     }
                 }
             }
@@ -709,7 +730,6 @@ fun PlayerScreen(
                     Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Pre-amp
                     Text("Pre-amp (Gain)", color = Color.White, fontWeight = FontWeight.Medium)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Slider(
@@ -729,7 +749,6 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // 5-Band Parametrik EQ
                     Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     
@@ -771,7 +790,6 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Bass Boost
                     Text("Bass Boost", color = Color.White, fontWeight = FontWeight.Medium)
                     Slider(
                         value = bassLevel,
@@ -785,7 +803,6 @@ fun PlayerScreen(
                         )
                     )
 
-                    // Virtualizer 3D
                     Text("Virtualizer 3D", color = Color.White, fontWeight = FontWeight.Medium)
                     Slider(
                         value = virtualizerLevel,
@@ -799,7 +816,6 @@ fun PlayerScreen(
                         )
                     )
 
-                    // Efek Gema (Echo)
                     Text("Efek Gema (Echo)", color = Color.White, fontWeight = FontWeight.Medium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
@@ -811,7 +827,6 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Reset Button
                     Button(
                         onClick = { 
                             val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
