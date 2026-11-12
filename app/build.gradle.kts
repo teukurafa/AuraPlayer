@@ -8,13 +8,27 @@ plugins {
 android {
     namespace = "com.aura.player"
     compileSdk = 35
+    ndkVersion = "27.0.12077973" // NDK untuk ViPER4 Native
 
     defaultConfig {
         applicationId = "com.aura.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
+        
+        // Konfigurasi NDK & CMake
+        externalNativeBuild {
+            cmake {
+                cppFlags("-std=c++17", "-O3", "-ffast-math")
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
+        
+        // Filter ABI (64-bit untuk performa audio terbaik)
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -36,6 +50,14 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    
+    // Konfigurasi CMake
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 }
 
