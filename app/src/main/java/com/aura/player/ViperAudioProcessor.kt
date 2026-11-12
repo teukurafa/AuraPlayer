@@ -1,5 +1,6 @@
 package com.aura.player
 
+import android.content.Context
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -9,7 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 @UnstableApi
-class ViperAudioProcessor : BaseAudioProcessor() {
+class ViperAudioProcessor(private val context: Context) : BaseAudioProcessor() {
 
     private val TAG = "ViperAudioProcessor"
     
@@ -19,7 +20,6 @@ class ViperAudioProcessor : BaseAudioProcessor() {
     private var nativeFailed = false
     private var inputEncoding = C.ENCODING_PCM_16BIT
 
-    // DEBUG: Set true untuk mengaktifkan native, false untuk passthrough
     var nativeEnabled: Boolean = true
 
     var bassGain: Float = 0f
@@ -35,21 +35,39 @@ class ViperAudioProcessor : BaseAudioProcessor() {
     var enabled: Boolean = true
         set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEnabled(value) }
 
+    private fun updateStatus(status: String) {
+        context.getSharedPreferences("aura_prefs", Context.MODE_PRIVATE)
+            .edit().putString("viper_status", status).apply()
+    }
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
         inputEncoding = inputAudioFormat.encoding
         
-        // Coba init native
         try {
             isNativeAvailable = ViperEngine.init(sampleRate, channelCount)
-            Log.i(TAG, "Native init: $isNativeAvailable, encoding: $inputEncoding")
+            Log.i(TAG, "Native init: $isNativeAvailable")
+            if (isNativeAvailable) {
+                updateStatus("Active (${inputEncodingName(inputEncoding)})")
+            } else {
+                updateStatus("Failed to init")
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Native init failed: ${e.message}")
             isNativeAvailable = false
+            updateStatus("Exception: ${e.message}")
         }
         
         return inputAudioFormat
+    }
+
+    private fun inputEncodingName(encoding: Int): String {
+        return when (encoding) {
+            C.ENCODING_PCM_16BIT -> "PCM16"
+            C.ENCODING_PCM_FLOAT -> "Float"
+            else -> "Unknown"
+        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -58,7 +76,6 @@ class ViperAudioProcessor : BaseAudioProcessor() {
 
         val outputBuffer = replaceOutputBuffer(remaining)
         
-        // Jika native gagal sebelumnya, langsung passthrough
         if (nativeFailed || !nativeEnabled || !isNativeAvailable) {
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
@@ -69,7 +86,6 @@ class ViperAudioProcessor : BaseAudioProcessor() {
             val originalPosition = inputBuffer.position()
             
             if (inputEncoding == C.ENCODING_PCM_FLOAT) {
-                // Float PCM
                 val floatBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
                 val samples = FloatArray(floatBuffer.remaining())
                 floatBuffer.get(samples)
@@ -79,7 +95,6 @@ class ViperAudioProcessor : BaseAudioProcessor() {
                 
                 outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(samples)
             } else {
-                // PCM 16-bit
                 val shortBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
                 val shortSamples = ShortArray(shortBuffer.remaining())
                 shortBuffer.get(shortSamples)
@@ -99,7 +114,7 @@ class ViperAudioProcessor : BaseAudioProcessor() {
         } catch (e: Exception) {
             Log.e(TAG, "Native process failed: ${e.message}")
             nativeFailed = true
-            // Fallback: passthrough
+            updateStatus("Process failed: ${e.message}")
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
         }
