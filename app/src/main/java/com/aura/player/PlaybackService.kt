@@ -221,15 +221,15 @@ class PlaybackService : MediaSessionService() {
                     bassBoost?.setStrength(args.getShort("level", 0))
                 }
                 "SET_EQ_BAND" -> {
-                    val band = args.getShort("band", 0).toInt()
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    when (band) {
-                        0 -> viperProcessor?.eqLowGain = level * 12f
-                        1 -> viperProcessor?.eqMidGain = level * 12f
-                        2 -> viperProcessor?.eqHighGain = level * 12f
-                    }
-                    equalizer?.setBandLevel(args.getShort("band", 0), args.getShort("level", 0))
-                }
+    val band = args.getShort("band", 0).toInt()
+    val level = args.getShort("level", 0).toInt() / 100f
+    when (band) {
+        0 -> viperProcessor?.eqLowGain = level
+        1 -> viperProcessor?.eqMidGain = level
+        2 -> viperProcessor?.eqHighGain = level
+    }
+    equalizer?.setBandLevel(args.getShort("band", 0), args.getShort("level", 0))
+}
                 "SET_CLARITY" -> {
                     val level = args.getShort("level", 0).toInt() / 100f
                     viperProcessor?.clarityGain = level * 12f
