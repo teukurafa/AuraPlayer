@@ -9,6 +9,7 @@ import android.media.audiofx.Virtualizer
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.PowerManager
+import android.view.KeyEvent
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -37,11 +38,9 @@ class PlaybackService : MediaSessionService() {
 
     private var sleepTimerJob: Job? = null
     
-    // KUNCI: WakeLock & WifiLock untuk Anti-Kill
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     
-    // KUNCI: AudioFocus Manager
     private var audioFocusManager: AudioFocusManager? = null
 
     override fun onCreate() {
@@ -65,7 +64,6 @@ class PlaybackService : MediaSessionService() {
             }
         })
         
-        // AudioFocus
         audioFocusManager = AudioFocusManager(this, exoPlayer!!)
         audioFocusManager?.requestFocus()
 
@@ -90,7 +88,7 @@ class PlaybackService : MediaSessionService() {
                 wakeLock = powerManager.newWakeLock(
                     PowerManager.PARTIAL_WAKE_LOCK,
                     "AuraPlayer::PlaybackWakeLock"
-                ).apply { acquire(10 * 60 * 1000L) } // 10 menit, auto-release
+                ).apply { acquire(10 * 60 * 1000L) }
             }
             if (wifiLock == null) {
                 val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
@@ -169,6 +167,44 @@ class PlaybackService : MediaSessionService() {
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
                 .build()
+        }
+
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaButtonIntent: Intent
+        ): Boolean {
+            val keyEvent = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
+                when (keyEvent.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (exoPlayer?.isPlaying == true) exoPlayer?.pause() else exoPlayer?.play()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        exoPlayer?.play()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        exoPlayer?.pause()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                        exoPlayer?.seekToNextMediaItem()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                        exoPlayer?.seekToPreviousMediaItem()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_STOP -> {
+                        exoPlayer?.pause()
+                        exoPlayer?.seekTo(0)
+                        return true
+                    }
+                }
+            }
+            return super.onMediaButtonEvent(session, controller, mediaButtonIntent)
         }
 
         override fun onCustomCommand(
