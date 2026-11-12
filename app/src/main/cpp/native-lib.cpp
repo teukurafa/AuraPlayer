@@ -4,8 +4,10 @@
 
 #define LOG_TAG "AuraPlayerNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static DspEngine* gDspEngine = nullptr;
+static bool gEnabled = true;
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_aura_player_ViperEngine_nativeGetVersion(JNIEnv* env, jobject) {
@@ -28,16 +30,19 @@ Java_com_aura_player_ViperEngine_nativeRelease(JNIEnv* env, jobject) {
         gDspEngine->release();
         delete gDspEngine;
         gDspEngine = nullptr;
+        LOGI("DspEngine released");
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_aura_player_ViperEngine_nativeProcess(JNIEnv* env, jobject, jfloatArray buffer, jint numFrames) {
-    if (gDspEngine == nullptr) return;
-    jfloat* buf = env->GetFloatArrayElements(buffer, nullptr);
+    if (gDspEngine == nullptr || !gEnabled) return;
+    
+    // Gunakan GetPrimitiveArrayCritical untuk performa
+    jfloat* buf = (jfloat*)env->GetPrimitiveArrayCritical(buffer, nullptr);
     if (buf != nullptr) {
         gDspEngine->process(buf, numFrames);
-        env->ReleaseFloatArrayElements(buffer, buf, 0);
+        env->ReleasePrimitiveArrayCritical(buffer, buf, 0);
     }
 }
 
@@ -58,5 +63,6 @@ Java_com_aura_player_ViperEngine_nativeSetEqBand(JNIEnv* env, jobject, jint band
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_aura_player_ViperEngine_nativeSetEnabled(JNIEnv* env, jobject, jboolean enabled) {
+    gEnabled = enabled;
     if (gDspEngine) gDspEngine->setEnabled(enabled);
 }
