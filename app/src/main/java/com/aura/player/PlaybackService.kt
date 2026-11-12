@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
-import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.net.wifi.WifiManager
@@ -36,7 +35,6 @@ class PlaybackService : MediaSessionService() {
     private var equalizer: Equalizer? = null
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
 
     private var sleepTimerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -121,12 +119,6 @@ class PlaybackService : MediaSessionService() {
             }
             presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
             virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
-            
-            // KUNCI: LoudnessEnhancer untuk volume boost
-            loudnessEnhancer = LoudnessEnhancer(sessionId).apply { 
-                enabled = true
-                setTargetGain(0)
-            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -154,7 +146,6 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_VIRTUALIZER_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
-                .add(SessionCommand("SET_LOUDNESS", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -195,28 +186,14 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                "SET_BASS_LEVEL" -> {
-                    // Skala 0-2000 (2x lipat)
-                    bassBoost?.setStrength(args.getShort("level", 0))
-                }
+                "SET_BASS_LEVEL" -> bassBoost?.setStrength(args.getShort("level", 0))
                 "SET_EQ_BAND" -> {
-                    // Gain 0-24 dB (2x lipat)
                     val band = args.getShort("band", 0)
                     val level = args.getShort("level", 0)
                     equalizer?.setBandLevel(band, level)
                 }
-                "SET_VIRTUALIZER_LEVEL" -> {
-                    // Skala 0-2000 (2x lipat)
-                    virtualizer?.setStrength(args.getShort("level", 0))
-                }
-                "SET_REVERB_PRESET" -> {
-                    presetReverb?.preset = args.getShort("preset", 0)
-                }
-                "SET_LOUDNESS" -> {
-                    // LoudnessEnhancer: 0-2000 mB (setara 0-20 dB boost)
-                    val gain = args.getShort("level", 0).toInt()
-                    loudnessEnhancer?.setTargetGain(gain)
-                }
+                "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
+                "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
                 "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
                 "RESET_EFFECTS" -> {
@@ -224,7 +201,6 @@ class PlaybackService : MediaSessionService() {
                     virtualizer?.setStrength(0)
                     equalizer?.usePreset(0)
                     presetReverb?.preset = 0
-                    loudnessEnhancer?.setTargetGain(0)
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -242,7 +218,6 @@ class PlaybackService : MediaSessionService() {
         equalizer?.release()
         presetReverb?.release()
         virtualizer?.release()
-        loudnessEnhancer?.release()
         mediaSession?.run {
             player.release()
             release()
