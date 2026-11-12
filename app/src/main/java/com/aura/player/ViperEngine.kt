@@ -28,7 +28,33 @@ object ViperEngine {
         if (isLoaded) nativeRelease()
     }
 
+    fun process(buffer: FloatArray, numFrames: Int) {
+        if (!isLoaded) return
+        nativeProcess(buffer, numFrames)
+    }
+
+    fun setBass(gainDb: Float) {
+        if (isLoaded) nativeSetBass(gainDb)
+    }
+
+    fun setClarity(gainDb: Float) {
+        if (isLoaded) nativeSetClarity(gainDb)
+    }
+
+    fun setEqBand(band: Int, gainDb: Float) {
+        if (isLoaded) nativeSetEqBand(band, gainDb)
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        if (isLoaded) nativeSetEnabled(enabled)
+    }
+
     private external fun nativeGetVersion(): String
     private external fun nativeInit(sampleRate: Int, channels: Int): Boolean
     private external fun nativeRelease()
+    private external fun nativeProcess(buffer: FloatArray, numFrames: Int)
+    private external fun nativeSetBass(gainDb: Float)
+    private external fun nativeSetClarity(gainDb: Float)
+    private external fun nativeSetEqBand(band: Int, gainDb: Float)
+    private external fun nativeSetEnabled(enabled: Boolean)
 }
