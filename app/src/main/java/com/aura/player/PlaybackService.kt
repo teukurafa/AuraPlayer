@@ -2,15 +2,15 @@ package com.aura.player
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.EnvironmentalReverb
-import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
-import android.media.audiofx.Virtualizer
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.KeyEvent
+import androidx.annotation.RequiresApi
 import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -36,10 +36,13 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     
-    private var bassBoost: BassBoost? = null
-    private var equalizer: Equalizer? = null
-    private var virtualizer: Virtualizer? = null
+    // DynamicsProcessing (EQ, Bass, Limiter)
+    private var dynamicsProcessing: DynamicsProcessing? = null
+    
+    // Reverb
     private var environmentalReverb: EnvironmentalReverb? = null
+    
+    // Volume Boost
     private var loudnessEnhancer: LoudnessEnhancer? = null
 
     private var sleepTimerJob: Job? = null
@@ -137,36 +140,84 @@ class PlaybackService : MediaSessionService() {
 
     private fun initAudioEffects(sessionId: Int) {
         try {
-            // Bass Boost: skala 0-2000 (2x lipat)
-            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
-            
-            // Equalizer: 5-band, gain 0-24 dB
-            equalizer = Equalizer(0, sessionId).apply { 
-                enabled = true
-                val numBands = numberOfBands.toInt()
-                for (band in 0 until numBands) {
-                    setBandLevel(band.toShort(), 0)
-                }
-            }
-            
-            // Virtualizer: skala 0-2000 (2x lipat)
-            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
-            
-            // EnvironmentalReverb: gema yang jauh lebih terasa
+            // Reverb
             environmentalReverb = EnvironmentalReverb(0, sessionId).apply {
                 enabled = true
-                // Default: tidak ada gema
-                roomLevel = -1000  // -1000 = flat, 0 = max
+                roomLevel = -1000
                 reverbLevel = -1000
                 decayTime = 1000
                 reflectionsLevel = -1000
             }
             
-            // LoudnessEnhancer: volume boost
+            // LoudnessEnhancer
             loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
                 enabled = true
-                setTargetGain(0) // 0 mB = flat
+                setTargetGain(0)
             }
+            
+            // DynamicsProcessing (API 28+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                initDynamicsProcessing(sessionId)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun initDynamicsProcessing(sessionId: Int) {
+        try {
+            val config = DynamicsProcessing.Config.Builder(
+                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                2,      // 2 channel (stereo)
+                true,   // preEQ
+                3,      // 3 band preEQ (bass boost)
+                true,   // multiBand
+                5,      // 5 band multiBand (EQ)
+                true,   // postEQ
+                3,      // 3 band postEQ (clarity)
+                true    // limiter
+            ).build()
+            
+            dynamicsProcessing = DynamicsProcessing(0, sessionId, config).apply {
+                enabled = true
+            }
+            
+            // Setup PreEQ (Bass Boost)
+            val preEq = dynamicsProcessing?.preEq
+            preEq?.setEnabled(true)
+            for (i in 0 until 3) {
+                val band = preEq?.getBand(i)
+                band?.setEnabled(true)
+                band?.setFrequency(if (i == 0) 60f else if (i == 1) 120f else 250f)
+                band?.setGain(0f)
+            }
+            
+            // Setup MultiBand EQ (5 band)
+            val mbEq = dynamicsProcessing?.mbEq
+            mbEq?.setEnabled(true)
+            val mbFreqs = listOf(60f, 230f, 910f, 3600f, 14000f)
+            for (i in 0 until 5) {
+                val band = mbEq?.getBand(i)
+                band?.setEnabled(true)
+                band?.setFrequency(mbFreqs[i])
+                band?.setGain(0f)
+            }
+            
+            // Setup PostEQ (Clarity)
+            val postEq = dynamicsProcessing?.postEq
+            postEq?.setEnabled(true)
+            for (i in 0 until 3) {
+                val band = postEq?.getBand(i)
+                band?.setEnabled(true)
+                band?.setFrequency(if (i == 0) 4000f else if (i == 1) 8000f else 12000f)
+                band?.setGain(0f)
+            }
+            
+            // Setup Limiter
+            val limiter = dynamicsProcessing?.limiter
+            limiter?.setEnabled(true)
+            
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -189,46 +240,18 @@ class PlaybackService : MediaSessionService() {
         ): MediaSession.ConnectionResult {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand("SET_BASS_LEVEL", Bundle.EMPTY))
-                .add(SessionCommand("SET_EQ_PRESET", Bundle.EMPTY))
                 .add(SessionCommand("SET_EQ_BAND", Bundle.EMPTY))
                 .add(SessionCommand("SET_REVERB_PRESET", Bundle.EMPTY))
                 .add(SessionCommand("SET_VIRTUALIZER_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("SET_CLARITY", Bundle.EMPTY))
-                .add(SessionCommand("TOGGLE_NATIVE", Bundle.EMPTY))
                 .add(SessionCommand("SET_LOUDNESS", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
                 .build()
-        }
-
-        override fun onMediaButtonEvent(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            mediaButtonIntent: Intent
-        ): Boolean {
-            val keyEvent = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
-            if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
-                when (keyEvent.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        if (exoPlayer?.isPlaying == true) exoPlayer?.pause() else exoPlayer?.play()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PLAY -> { exoPlayer?.play(); return true }
-                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { exoPlayer?.pause(); return true }
-                    KeyEvent.KEYCODE_MEDIA_NEXT -> { exoPlayer?.seekToNextMediaItem(); return true }
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { exoPlayer?.seekToPreviousMediaItem(); return true }
-                    KeyEvent.KEYCODE_MEDIA_STOP -> {
-                        exoPlayer?.pause()
-                        exoPlayer?.seekTo(0)
-                        return true
-                    }
-                }
-            }
-            return super.onMediaButtonEvent(session, controller, mediaButtonIntent)
         }
 
         override fun onCustomCommand(
@@ -239,51 +262,59 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
                 "SET_BASS_LEVEL" -> {
-                    // Skala 0-2000 (2x lipat dari sebelumnya)
-                    val level = args.getShort("level", 0)
-                    bassBoost?.setStrength(level)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
+                        val level = args.getShort("level", 0).toInt() / 1000f
+                        val preEq = dynamicsProcessing?.preEq
+                        for (i in 0 until 3) {
+                            preEq?.getBand(i)?.setGain(level * 15f)
+                        }
+                    }
                 }
                 "SET_EQ_BAND" -> {
-                    // Gain 0-24 dB (2x lipat)
-                    val band = args.getShort("band", 0)
-                    val level = args.getShort("level", 0)
-                    equalizer?.setBandLevel(band, level)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
+                        val band = args.getShort("band", 0).toInt()
+                        val level = args.getShort("level", 0).toInt() / 100f
+                        dynamicsProcessing?.mbEq?.getBand(band)?.setGain(level)
+                    }
                 }
-                "SET_VIRTUALIZER_LEVEL" -> {
-                    // Skala 0-2000 (2x lipat)
-                    val level = args.getShort("level", 0)
-                    virtualizer?.setStrength(level)
+                "SET_CLARITY" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
+                        val level = args.getShort("level", 0).toInt() / 100f
+                        val postEq = dynamicsProcessing?.postEq
+                        for (i in 0 until 3) {
+                            postEq?.getBand(i)?.setGain(level)
+                        }
+                    }
                 }
                 "SET_REVERB_PRESET" -> {
-                    // Gunakan EnvironmentalReverb dengan preset manual
                     val preset = args.getShort("preset", 0)
                     environmentalReverb?.let { reverb ->
                         when (preset.toInt()) {
-                            0 -> { // Mati
+                            0 -> {
                                 reverb.roomLevel = -1000
                                 reverb.reverbLevel = -1000
                                 reverb.decayTime = 1000
                                 reverb.reflectionsLevel = -1000
                             }
-                            1 -> { // Kecil
+                            1 -> {
                                 reverb.roomLevel = -500
                                 reverb.reverbLevel = -300
                                 reverb.decayTime = 500
                                 reverb.reflectionsLevel = -500
                             }
-                            2 -> { // Sedang
+                            2 -> {
                                 reverb.roomLevel = 0
                                 reverb.reverbLevel = 0
                                 reverb.decayTime = 1500
                                 reverb.reflectionsLevel = 0
                             }
-                            3 -> { // Besar
+                            3 -> {
                                 reverb.roomLevel = 500
                                 reverb.reverbLevel = 500
                                 reverb.decayTime = 3000
                                 reverb.reflectionsLevel = 300
                             }
-                            4 -> { // Aula
+                            4 -> {
                                 reverb.roomLevel = 1000
                                 reverb.reverbLevel = 1000
                                 reverb.decayTime = 5000
@@ -293,23 +324,26 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
                 "SET_LOUDNESS" -> {
-                    // LoudnessEnhancer: 0-2000 mB (2x lipat)
                     val gain = args.getShort("level", 0).toInt()
                     loudnessEnhancer?.setTargetGain(gain)
                 }
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
-                "SET_CLARITY" -> {
-                    // Clarity tidak ada di AudioEffect Android, skip
-                }
-                "TOGGLE_NATIVE" -> {
-                    val enabled = args.getBoolean("enabled", false)
-                    viperProcessor?.nativeProcessing = enabled
+                "SET_PREAMP" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
+                        val level = args.getShort("level", 0).toInt() / 100f
+                        dynamicsProcessing?.inputGain = level
+                    }
                 }
                 "RESET_EFFECTS" -> {
-                    bassBoost?.setStrength(0)
-                    virtualizer?.setStrength(0)
-                    equalizer?.usePreset(0)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
+                        val preEq = dynamicsProcessing?.preEq
+                        for (i in 0 until 3) preEq?.getBand(i)?.setGain(0f)
+                        val mbEq = dynamicsProcessing?.mbEq
+                        for (i in 0 until 5) mbEq?.getBand(i)?.setGain(0f)
+                        val postEq = dynamicsProcessing?.postEq
+                        for (i in 0 until 3) postEq?.getBand(i)?.setGain(0f)
+                        dynamicsProcessing?.inputGain = 0f
+                    }
                     environmentalReverb?.let { reverb ->
                         reverb.roomLevel = -1000
                         reverb.reverbLevel = -1000
@@ -330,9 +364,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         releaseLocks()
         audioFocusManager?.abandonFocus()
-        bassBoost?.release()
-        equalizer?.release()
-        virtualizer?.release()
+        dynamicsProcessing?.release()
         environmentalReverb?.release()
         loudnessEnhancer?.release()
         mediaSession?.run {
