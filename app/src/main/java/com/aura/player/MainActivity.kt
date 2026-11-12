@@ -96,9 +96,7 @@ fun AuraApp() {
     
     when {
         showSplash -> {
-    SplashScreen()
-        }
-            }
+            SplashScreen()
         }
         showPermission -> {
             PermissionScreen(onAllGranted = {
