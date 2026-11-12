@@ -17,23 +17,24 @@ class ViperAudioProcessor(private val context: Context) : BaseAudioProcessor() {
     private var sampleRate = 44100
     private var channelCount = 2
     private var isNativeAvailable = false
-    private var nativeFailed = false
     private var inputEncoding = C.ENCODING_PCM_16BIT
 
-    var nativeEnabled: Boolean = true
+    // Flag untuk mengaktifkan native processing (bisa diubah dari UI)
+    var nativeProcessing: Boolean = false
+    
+    // Flag untuk menonaktifkan native jika crash
+    private var nativeFailed = false
 
     var bassGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setBass(value) }
+        set(value) { field = value; if (isNativeAvailable) ViperEngine.setBass(value) }
     var clarityGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setClarity(value) }
+        set(value) { field = value; if (isNativeAvailable) ViperEngine.setClarity(value) }
     var eqLowGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEqBand(0, value) }
+        set(value) { field = value; if (isNativeAvailable) ViperEngine.setEqBand(0, value) }
     var eqMidGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEqBand(1, value) }
+        set(value) { field = value; if (isNativeAvailable) ViperEngine.setEqBand(1, value) }
     var eqHighGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEqBand(2, value) }
-    var enabled: Boolean = true
-        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEnabled(value) }
+        set(value) { field = value; if (isNativeAvailable) ViperEngine.setEqBand(2, value) }
 
     private fun updateStatus(status: String) {
         context.getSharedPreferences("aura_prefs", Context.MODE_PRIVATE)
@@ -47,27 +48,17 @@ class ViperAudioProcessor(private val context: Context) : BaseAudioProcessor() {
         
         try {
             isNativeAvailable = ViperEngine.init(sampleRate, channelCount)
-            Log.i(TAG, "Native init: $isNativeAvailable")
             if (isNativeAvailable) {
-                updateStatus("Active (${inputEncodingName(inputEncoding)})")
+                updateStatus("Active (PCM16)")
             } else {
                 updateStatus("Failed to init")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Native init failed: ${e.message}")
             isNativeAvailable = false
             updateStatus("Exception: ${e.message}")
         }
         
         return inputAudioFormat
-    }
-
-    private fun inputEncodingName(encoding: Int): String {
-        return when (encoding) {
-            C.ENCODING_PCM_16BIT -> "PCM16"
-            C.ENCODING_PCM_FLOAT -> "Float"
-            else -> "Unknown"
-        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -76,7 +67,8 @@ class ViperAudioProcessor(private val context: Context) : BaseAudioProcessor() {
 
         val outputBuffer = replaceOutputBuffer(remaining)
         
-        if (nativeFailed || !nativeEnabled || !isNativeAvailable) {
+        // Jika native processing dimatikan, atau native gagal, passthrough
+        if (!nativeProcessing || nativeFailed || !isNativeAvailable) {
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
             return
@@ -112,7 +104,6 @@ class ViperAudioProcessor(private val context: Context) : BaseAudioProcessor() {
             inputBuffer.position(originalPosition)
             outputBuffer.flip()
         } catch (e: Exception) {
-            Log.e(TAG, "Native process failed: ${e.message}")
             nativeFailed = true
             updateStatus("Process failed: ${e.message}")
             outputBuffer.put(inputBuffer)
