@@ -15,18 +15,21 @@ class ViperAudioProcessor : BaseAudioProcessor() {
     private var isNativeAvailable = false
     private var inputEncoding = C.ENCODING_PCM_16BIT
 
+    // DEBUG: Set false untuk passthrough (uji apakah AudioProcessor menyebabkan musik berhenti)
+    var nativeEnabled: Boolean = false
+
     var bassGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable) ViperEngine.setBass(value) }
+        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setBass(value) }
     var clarityGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable) ViperEngine.setClarity(value) }
+        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setClarity(value) }
     var eqLowGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable) ViperEngine.setEqBand(0, value) }
+        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEqBand(0, value) }
     var eqMidGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable) ViperEngine.setEqBand(1, value) }
+        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEqBand(1, value) }
     var eqHighGain: Float = 0f
-        set(value) { field = value; if (isNativeAvailable) ViperEngine.setEqBand(2, value) }
+        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEqBand(2, value) }
     var enabled: Boolean = true
-        set(value) { field = value; if (isNativeAvailable) ViperEngine.setEnabled(value) }
+        set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setEnabled(value) }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         sampleRate = inputAudioFormat.sampleRate
@@ -40,45 +43,40 @@ class ViperAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        val originalPosition = inputBuffer.position()
         val outputBuffer = replaceOutputBuffer(remaining)
         
-        if (isNativeAvailable) {
+        if (nativeEnabled && isNativeAvailable) {
             try {
+                val originalPosition = inputBuffer.position()
                 if (inputEncoding == C.ENCODING_PCM_FLOAT) {
                     val floatBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
                     val samples = FloatArray(floatBuffer.remaining())
                     floatBuffer.get(samples)
-                    
                     val numFrames = samples.size / channelCount
                     ViperEngine.process(samples, numFrames)
-                    
                     outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(samples)
                 } else {
                     val shortBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
                     val shortSamples = ShortArray(shortBuffer.remaining())
                     shortBuffer.get(shortSamples)
-                    
                     val floatSamples = FloatArray(shortSamples.size) { shortSamples[it] / 32768.0f }
                     val numFrames = floatSamples.size / channelCount
                     ViperEngine.process(floatSamples, numFrames)
-                    
                     val outShort = ShortArray(floatSamples.size) { 
                         (floatSamples[it] * 32767.0f).toInt().coerceIn(-32768, 32767).toShort() 
                     }
                     outputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer().put(outShort)
                 }
-                
-                outputBuffer.flip()
-            } catch (e: Exception) {
                 inputBuffer.position(originalPosition)
+            } catch (e: Exception) {
                 outputBuffer.put(inputBuffer)
-                outputBuffer.flip()
             }
         } else {
+            // Passthrough
             outputBuffer.put(inputBuffer)
-            outputBuffer.flip()
         }
+        
+        outputBuffer.flip()
     }
 
     override fun onFlush() {
