@@ -51,7 +51,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         
         viperProcessor = ViperAudioProcessor(this).apply {
-            nativeEnabled = true
+            nativeProcessing = false // Default: passthrough (aman)
         }
         val processors = arrayOf<AudioProcessor>(viperProcessor!!)
         
@@ -174,6 +174,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("SET_CLARITY", Bundle.EMPTY))
+                .add(SessionCommand("TOGGLE_NATIVE", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -217,7 +218,6 @@ class PlaybackService : MediaSessionService() {
                 "SET_BASS_LEVEL" -> {
                     val level = args.getShort("level", 0).toInt() / 1000f
                     viperProcessor?.bassGain = level * 12f
-                    // Fallback ke Android
                     bassBoost?.setStrength(args.getShort("level", 0))
                 }
                 "SET_EQ_BAND" -> {
@@ -228,7 +228,6 @@ class PlaybackService : MediaSessionService() {
                         1 -> viperProcessor?.eqMidGain = level * 12f
                         2 -> viperProcessor?.eqHighGain = level * 12f
                     }
-                    // Fallback ke Android
                     equalizer?.setBandLevel(args.getShort("band", 0), args.getShort("level", 0))
                 }
                 "SET_CLARITY" -> {
@@ -239,6 +238,10 @@ class PlaybackService : MediaSessionService() {
                 "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
                 "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "TOGGLE_NATIVE" -> {
+                    val enabled = args.getBoolean("enabled", false)
+                    viperProcessor?.nativeProcessing = enabled
+                }
                 "RESET_EFFECTS" -> {
                     viperProcessor?.bassGain = 0f
                     viperProcessor?.clarityGain = 0f
