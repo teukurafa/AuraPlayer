@@ -210,7 +210,6 @@ fun PlayerScreen(
     var bassLevel by remember { mutableStateOf(0f) }
     var virtualizerLevel by remember { mutableStateOf(0f) }
     var reverbPreset by remember { mutableStateOf(0) }
-    var loudnessLevel by remember { mutableFloatStateOf(0f) }
     var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
 
     var isFullscreen by remember { mutableStateOf(false) }
@@ -834,22 +833,6 @@ fun PlayerScreen(
                     Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Loudness Enhancer (2x lipat)
-                    Text("Loudness Boost (${(loudnessLevel * 100).toInt()}%)", color = Color.White, fontWeight = FontWeight.Medium)
-                    Slider(
-                        value = loudnessLevel,
-                        onValueChange = { 
-                            loudnessLevel = it
-                            // Skala 0-2000 mB (setara 0-20 dB)
-                            sendCommand("SET_LOUDNESS", "level", (it * 2000).toInt().toShort())
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-
-                    // 5-Band EQ Vertikal
                     Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(12.dp))
                     
@@ -864,8 +847,7 @@ fun PlayerScreen(
                                 value = eqBands[i],
                                 onValueChange = { newValue ->
                                     eqBands = eqBands.toMutableList().also { it[i] = newValue }
-                                    // Gain 0-24 dB (2x lipat)
-                                    val gainDb = ((newValue - 0.5f) * 48).toInt().toShort()
+                                    val gainDb = ((newValue - 0.5f) * 24).toInt().toShort()
                                     val args = Bundle().apply { 
                                         putShort("band", i.toShort())
                                         putShort("level", (gainDb * 100).toShort())
@@ -879,13 +861,12 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Bass Boost (2x lipat)
-                    Text("Bass Boost (${(bassLevel * 100).toInt()}%)", color = Color.White, fontWeight = FontWeight.Medium)
+                    Text("Bass Boost", color = Color.White, fontWeight = FontWeight.Medium)
                     Slider(
                         value = bassLevel,
                         onValueChange = { 
                             bassLevel = it
-                            sendCommand("SET_BASS_LEVEL", "level", (it * 2000).toInt().toShort())
+                            sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
                         },
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
@@ -893,13 +874,12 @@ fun PlayerScreen(
                         )
                     )
 
-                    // Virtualizer (2x lipat)
-                    Text("Virtualizer 3D (${(virtualizerLevel * 100).toInt()}%)", color = Color.White, fontWeight = FontWeight.Medium)
+                    Text("Virtualizer 3D", color = Color.White, fontWeight = FontWeight.Medium)
                     Slider(
                         value = virtualizerLevel,
                         onValueChange = { 
                             virtualizerLevel = it
-                            sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 2000).toInt().toShort())
+                            sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
                         },
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
@@ -907,7 +887,6 @@ fun PlayerScreen(
                         )
                     )
 
-                    // Reverb
                     Text("Efek Gema (Echo)", color = Color.White, fontWeight = FontWeight.Medium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
@@ -927,7 +906,6 @@ fun PlayerScreen(
                             bassLevel = 0f
                             virtualizerLevel = 0f
                             reverbPreset = 0
-                            loudnessLevel = 0f
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
