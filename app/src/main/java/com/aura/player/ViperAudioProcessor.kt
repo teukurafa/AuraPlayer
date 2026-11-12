@@ -1,5 +1,6 @@
 package com.aura.player
 
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
@@ -10,13 +11,16 @@ import java.nio.ByteOrder
 @UnstableApi
 class ViperAudioProcessor : BaseAudioProcessor() {
 
+    private val TAG = "ViperAudioProcessor"
+    
     private var sampleRate = 44100
     private var channelCount = 2
     private var isNativeAvailable = false
+    private var nativeFailed = false
     private var inputEncoding = C.ENCODING_PCM_16BIT
 
-    // DEBUG: Set false untuk passthrough (uji apakah AudioProcessor menyebabkan musik berhenti)
-    var nativeEnabled: Boolean = false
+    // DEBUG: Set true untuk mengaktifkan native, false untuk passthrough
+    var nativeEnabled: Boolean = true
 
     var bassGain: Float = 0f
         set(value) { field = value; if (isNativeAvailable && nativeEnabled) ViperEngine.setBass(value) }
@@ -35,7 +39,16 @@ class ViperAudioProcessor : BaseAudioProcessor() {
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
         inputEncoding = inputAudioFormat.encoding
-        isNativeAvailable = ViperEngine.init(sampleRate, channelCount)
+        
+        // Coba init native
+        try {
+            isNativeAvailable = ViperEngine.init(sampleRate, channelCount)
+            Log.i(TAG, "Native init: $isNativeAvailable, encoding: $inputEncoding")
+        } catch (e: Exception) {
+            Log.e(TAG, "Native init failed: ${e.message}")
+            isNativeAvailable = false
+        }
+        
         return inputAudioFormat
     }
 
@@ -45,38 +58,51 @@ class ViperAudioProcessor : BaseAudioProcessor() {
 
         val outputBuffer = replaceOutputBuffer(remaining)
         
-        if (nativeEnabled && isNativeAvailable) {
-            try {
-                val originalPosition = inputBuffer.position()
-                if (inputEncoding == C.ENCODING_PCM_FLOAT) {
-                    val floatBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
-                    val samples = FloatArray(floatBuffer.remaining())
-                    floatBuffer.get(samples)
-                    val numFrames = samples.size / channelCount
-                    ViperEngine.process(samples, numFrames)
-                    outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(samples)
-                } else {
-                    val shortBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
-                    val shortSamples = ShortArray(shortBuffer.remaining())
-                    shortBuffer.get(shortSamples)
-                    val floatSamples = FloatArray(shortSamples.size) { shortSamples[it] / 32768.0f }
-                    val numFrames = floatSamples.size / channelCount
-                    ViperEngine.process(floatSamples, numFrames)
-                    val outShort = ShortArray(floatSamples.size) { 
-                        (floatSamples[it] * 32767.0f).toInt().coerceIn(-32768, 32767).toShort() 
-                    }
-                    outputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer().put(outShort)
-                }
-                inputBuffer.position(originalPosition)
-            } catch (e: Exception) {
-                outputBuffer.put(inputBuffer)
-            }
-        } else {
-            // Passthrough
+        // Jika native gagal sebelumnya, langsung passthrough
+        if (nativeFailed || !nativeEnabled || !isNativeAvailable) {
             outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            return
         }
         
-        outputBuffer.flip()
+        try {
+            val originalPosition = inputBuffer.position()
+            
+            if (inputEncoding == C.ENCODING_PCM_FLOAT) {
+                // Float PCM
+                val floatBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
+                val samples = FloatArray(floatBuffer.remaining())
+                floatBuffer.get(samples)
+                
+                val numFrames = samples.size / channelCount
+                ViperEngine.process(samples, numFrames)
+                
+                outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(samples)
+            } else {
+                // PCM 16-bit
+                val shortBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+                val shortSamples = ShortArray(shortBuffer.remaining())
+                shortBuffer.get(shortSamples)
+                
+                val floatSamples = FloatArray(shortSamples.size) { shortSamples[it] / 32768.0f }
+                val numFrames = floatSamples.size / channelCount
+                ViperEngine.process(floatSamples, numFrames)
+                
+                val outShort = ShortArray(floatSamples.size) { 
+                    (floatSamples[it] * 32767.0f).toInt().coerceIn(-32768, 32767).toShort() 
+                }
+                outputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer().put(outShort)
+            }
+            
+            inputBuffer.position(originalPosition)
+            outputBuffer.flip()
+        } catch (e: Exception) {
+            Log.e(TAG, "Native process failed: ${e.message}")
+            nativeFailed = true
+            // Fallback: passthrough
+            outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+        }
     }
 
     override fun onFlush() {
@@ -85,5 +111,6 @@ class ViperAudioProcessor : BaseAudioProcessor() {
 
     override fun onReset() {
         if (isNativeAvailable) ViperEngine.release()
+        nativeFailed = false
     }
 }
