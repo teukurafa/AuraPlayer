@@ -1,5 +1,8 @@
 package com.aura.player
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.aura.player.R
 import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
@@ -616,15 +619,21 @@ fun PlayerScreen(
                             }
                         }
                     } else if (currentArtwork != null) {
-                        AsyncImage(
-                            model = currentArtwork,
-                            contentDescription = "Cover",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(100.dp), tint = Color.White.copy(alpha = 0.5f))
-                    }
+    AsyncImage(
+        model = currentArtwork,
+        contentDescription = "Cover",
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop
+    )
+} else {
+    // Gambar default: gunakan splash_bg
+    Image(
+        painter = painterResource(id = R.drawable.splash_bg),
+        contentDescription = "Default Cover",
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop
+    )
+}
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
