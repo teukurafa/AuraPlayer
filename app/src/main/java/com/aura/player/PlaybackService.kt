@@ -51,7 +51,10 @@ class PlaybackService : MediaSessionService() {
         exoPlayer?.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 super.onAudioSessionIdChanged(audioSessionId)
-                initAudioEffects(audioSessionId)
+                // Hanya inisialisasi efek saat session valid (bukan 0)
+                if (audioSessionId != 0) {
+                    initAudioEffects(audioSessionId)
+                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) acquireLocks() else releaseLocks()
@@ -108,6 +111,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun initAudioEffects(sessionId: Int) {
+        // Lepas efek lama jika ada (untuk mencegah konflik)
+        releaseAudioEffects()
+        
         try {
             bassBoost = BassBoost(0, sessionId).apply { enabled = true }
             equalizer = Equalizer(0, sessionId).apply { 
@@ -122,6 +128,21 @@ class PlaybackService : MediaSessionService() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    private fun releaseAudioEffects() {
+        try {
+            bassBoost?.release()
+            equalizer?.release()
+            presetReverb?.release()
+            virtualizer?.release()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        bassBoost = null
+        equalizer = null
+        presetReverb = null
+        virtualizer = null
     }
 
     private fun startSleepTimer(minutes: Int) {
@@ -214,10 +235,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         releaseLocks()
         audioFocusManager?.abandonFocus()
-        bassBoost?.release()
-        equalizer?.release()
-        presetReverb?.release()
-        virtualizer?.release()
+        releaseAudioEffects()
         mediaSession?.run {
             player.release()
             release()
