@@ -6,7 +6,9 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
+import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.os.PowerManager
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -34,6 +36,13 @@ class PlaybackService : MediaSessionService() {
     private var virtualizer: Virtualizer? = null
 
     private var sleepTimerJob: Job? = null
+    
+    // KUNCI: WakeLock & WifiLock untuk Anti-Kill
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    
+    // KUNCI: AudioFocus Manager
+    private var audioFocusManager: AudioFocusManager? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -47,7 +56,18 @@ class PlaybackService : MediaSessionService() {
                 super.onAudioSessionIdChanged(audioSessionId)
                 initAudioEffects(audioSessionId)
             }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    acquireLocks()
+                } else {
+                    releaseLocks()
+                }
+            }
         })
+        
+        // AudioFocus
+        audioFocusManager = AudioFocusManager(this, exoPlayer!!)
+        audioFocusManager?.requestFocus()
 
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -63,12 +83,43 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
+    private fun acquireLocks() {
+        try {
+            if (wakeLock == null) {
+                val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+                wakeLock = powerManager.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "AuraPlayer::PlaybackWakeLock"
+                ).apply { acquire(10 * 60 * 1000L) } // 10 menit, auto-release
+            }
+            if (wifiLock == null) {
+                val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+                wifiLock = wifiManager.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                    "AuraPlayer::PlaybackWifiLock"
+                ).apply { acquire() }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun releaseLocks() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
+            wifiLock?.let { if (it.isHeld) it.release() }
+            wifiLock = null
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private fun initAudioEffects(sessionId: Int) {
         try {
             bassBoost = BassBoost(0, sessionId).apply { enabled = true }
             equalizer = Equalizer(0, sessionId).apply { 
                 enabled = true
-                // Set semua band ke 0 (flat) sebagai default
                 val numBands = numberOfBands.toInt()
                 for (band in 0 until numBands) {
                     setBandLevel(band.toShort(), 0)
@@ -91,10 +142,9 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    // Helper: pre-amp via bassBoost sebagai gain tambahan
     private fun setPreamp(levelPercent: Int) {
         try {
-            val strength = (levelPercent * 10).toShort() // 0-1000
+            val strength = (levelPercent * 10).toShort()
             bassBoost?.setStrength(strength)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -166,6 +216,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        releaseLocks()
+        audioFocusManager?.abandonFocus()
         bassBoost?.release()
         equalizer?.release()
         presetReverb?.release()
