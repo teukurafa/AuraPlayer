@@ -225,6 +225,28 @@ fun PlayerScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val prefs = remember { context.getSharedPreferences("aura_prefs", Context.MODE_PRIVATE) }
 
+    fun syncStateFromController(ctrl: MediaController?) {
+        if (ctrl == null) return
+        isPlaying = ctrl.isPlaying
+        currentPosition = ctrl.currentPosition
+        duration = ctrl.duration.coerceAtLeast(0L)
+        val item = ctrl.currentMediaItem
+        if (item != null) {
+            val meta = item.mediaMetadata
+            currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
+            currentArtist = meta.artist?.toString() ?: "Unknown Artist"
+            currentArtwork = meta.artworkUri
+        }
+        isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+    }
+
+    // KUNCI PERBAIKAN: Sinkronisasi state saat PlayerScreen pertama kali dimuat
+    LaunchedEffect(controller) {
+        if (controller != null) {
+            syncStateFromController(controller)
+        }
+    }
+
     // Baca status ViPER setiap 1 detik
     LaunchedEffect(Unit) {
         while (true) {
@@ -249,21 +271,6 @@ fun PlayerScreen(
                 e.printStackTrace()
             }
         }
-    }
-
-    fun syncStateFromController(ctrl: MediaController?) {
-        if (ctrl == null) return
-        isPlaying = ctrl.isPlaying
-        currentPosition = ctrl.currentPosition
-        duration = ctrl.duration.coerceAtLeast(0L)
-        val item = ctrl.currentMediaItem
-        if (item != null) {
-            val meta = item.mediaMetadata
-            currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
-            currentArtist = meta.artist?.toString() ?: "Unknown Artist"
-            currentArtwork = meta.artworkUri
-        }
-        isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
     }
 
     DisposableEffect(controller) {
@@ -648,7 +655,6 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(modifier = Modifier.height(4.dp))
-                    // Status ViPER
                     Text(
                         text = "ViPER: $viperStatus",
                         fontSize = 10.sp,
@@ -860,7 +866,6 @@ fun PlayerScreen(
                     )
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // 5-Band EQ Vertikal
                     Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(12.dp))
                     
