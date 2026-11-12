@@ -24,8 +24,6 @@ void DspEngine::release() {
 void DspEngine::process(float* buffer, int numFrames) {
     if (!enabled) return;
     
-    // Cek apakah ada parameter yang aktif (gain != 0)
-    // Jika semua flat, langsung return (passthrough)
     if (bassGain == 0.0f && clarityGain == 0.0f && 
         eqLowGain == 0.0f && eqMidGain == 0.0f && eqHighGain == 0.0f) {
         return;
