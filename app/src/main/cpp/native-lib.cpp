@@ -32,11 +32,12 @@ Java_com_aura_player_ViperEngine_nativeRelease(JNIEnv* env, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_aura_player_ViperEngine_nativeProcess(JNIEnv* env, jobject, jobject buffer, jint numFrames) {
+Java_com_aura_player_ViperEngine_nativeProcess(JNIEnv* env, jobject, jfloatArray buffer, jint numFrames) {
     if (gDspEngine == nullptr) return;
-    auto* buf = (float*)env->GetDirectBufferAddress(buffer);
+    jfloat* buf = env->GetFloatArrayElements(buffer, nullptr);
     if (buf != nullptr) {
         gDspEngine->process(buf, numFrames);
+        env->ReleaseFloatArrayElements(buffer, buf, 0);
     }
 }
 
