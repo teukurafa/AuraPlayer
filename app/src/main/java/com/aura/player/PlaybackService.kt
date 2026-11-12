@@ -51,7 +51,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         
         viperProcessor = ViperAudioProcessor(this).apply {
-            nativeProcessing = false // Default: passthrough (aman)
+            nativeProcessing = false
         }
         val processors = arrayOf<AudioProcessor>(viperProcessor!!)
         
@@ -216,23 +216,26 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
                 "SET_BASS_LEVEL" -> {
+                    viperProcessor?.nativeProcessing = true
                     val level = args.getShort("level", 0).toInt() / 1000f
                     viperProcessor?.bassGain = level * 12f
                     bassBoost?.setStrength(args.getShort("level", 0))
                 }
                 "SET_EQ_BAND" -> {
-    val band = args.getShort("band", 0).toInt()
-    val level = args.getShort("level", 0).toInt() / 100f
-    when (band) {
-        0 -> viperProcessor?.eqLowGain = level
-        1 -> viperProcessor?.eqMidGain = level
-        2 -> viperProcessor?.eqHighGain = level
-    }
-    equalizer?.setBandLevel(args.getShort("band", 0), args.getShort("level", 0))
-}
-                "SET_CLARITY" -> {
+                    viperProcessor?.nativeProcessing = true
+                    val band = args.getShort("band", 0).toInt()
                     val level = args.getShort("level", 0).toInt() / 100f
-                    viperProcessor?.clarityGain = level * 12f
+                    when (band) {
+                        0 -> viperProcessor?.eqLowGain = level
+                        1 -> viperProcessor?.eqMidGain = level
+                        2 -> viperProcessor?.eqHighGain = level
+                    }
+                    equalizer?.setBandLevel(args.getShort("band", 0), args.getShort("level", 0))
+                }
+                "SET_CLARITY" -> {
+                    viperProcessor?.nativeProcessing = true
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    viperProcessor?.clarityGain = level
                 }
                 "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
                 "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
