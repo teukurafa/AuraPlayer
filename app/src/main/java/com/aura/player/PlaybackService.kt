@@ -50,9 +50,8 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         
-        // Setup ViperAudioProcessor (passthrough dulu)
-        viperProcessor = ViperAudioProcessor().apply {
-            nativeEnabled = false // Uji passthrough dulu
+        viperProcessor = ViperAudioProcessor(this).apply {
+            nativeEnabled = true
         }
         val processors = arrayOf<AudioProcessor>(viperProcessor!!)
         
@@ -175,7 +174,6 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("SET_CLARITY", Bundle.EMPTY))
-                .add(SessionCommand("SET_ENGINE", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -216,24 +214,37 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                "SET_BASS_LEVEL" -> bassBoost?.setStrength(args.getShort("level", 0))
-                "SET_EQ_PRESET" -> equalizer?.usePreset(args.getShort("preset", 0))
+                "SET_BASS_LEVEL" -> {
+                    val level = args.getShort("level", 0).toInt() / 1000f
+                    viperProcessor?.bassGain = level * 12f
+                    // Fallback ke Android
+                    bassBoost?.setStrength(args.getShort("level", 0))
+                }
                 "SET_EQ_BAND" -> {
-                    val band = args.getShort("band", 0)
-                    val level = args.getShort("level", 0)
-                    equalizer?.setBandLevel(band, level)
+                    val band = args.getShort("band", 0).toInt()
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    when (band) {
+                        0 -> viperProcessor?.eqLowGain = level * 12f
+                        1 -> viperProcessor?.eqMidGain = level * 12f
+                        2 -> viperProcessor?.eqHighGain = level * 12f
+                    }
+                    // Fallback ke Android
+                    equalizer?.setBandLevel(args.getShort("band", 0), args.getShort("level", 0))
+                }
+                "SET_CLARITY" -> {
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    viperProcessor?.clarityGain = level * 12f
                 }
                 "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
                 "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
                 "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
-                "SET_CLARITY" -> {
-                    // Placeholder
-                }
-                "SET_ENGINE" -> {
-                    // Placeholder
-                }
                 "RESET_EFFECTS" -> {
+                    viperProcessor?.bassGain = 0f
+                    viperProcessor?.clarityGain = 0f
+                    viperProcessor?.eqLowGain = 0f
+                    viperProcessor?.eqMidGain = 0f
+                    viperProcessor?.eqHighGain = 0f
                     bassBoost?.setStrength(0)
                     virtualizer?.setStrength(0)
                     equalizer?.usePreset(0)
