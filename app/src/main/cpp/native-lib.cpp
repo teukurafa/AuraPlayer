@@ -1,25 +1,61 @@
 #include <jni.h>
 #include <android/log.h>
+#include "DspEngine.h"
 
 #define LOG_TAG "AuraPlayerNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+static DspEngine* gDspEngine = nullptr;
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_aura_player_ViperEngine_nativeGetVersion(JNIEnv* env, jobject /* this */) {
-    LOGI("Native library loaded successfully");
-    return env->NewStringUTF("AuraPlayer ViPER4 v0.1.0 (In Development)");
+Java_com_aura_player_ViperEngine_nativeGetVersion(JNIEnv* env, jobject) {
+    return env->NewStringUTF("AuraPlayer DSP v1.0");
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_aura_player_ViperEngine_nativeInit(JNIEnv* env, jobject /* this */, jint sampleRate, jint channels) {
-    LOGI("Initializing native DSP engine: sampleRate=%d, channels=%d", sampleRate, channels);
-    // Nanti di sini kita inisialisasi JamesDSP
+Java_com_aura_player_ViperEngine_nativeInit(JNIEnv* env, jobject, jint sampleRate, jint channels) {
+    if (gDspEngine == nullptr) {
+        gDspEngine = new DspEngine();
+    }
+    gDspEngine->init(sampleRate, channels);
+    LOGI("DspEngine initialized: %d Hz, %d ch", sampleRate, channels);
     return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_aura_player_ViperEngine_nativeRelease(JNIEnv* env, jobject /* this */) {
-    LOGI("Releasing native DSP engine");
-    // Nanti di sini kita release JamesDSP
+Java_com_aura_player_ViperEngine_nativeRelease(JNIEnv* env, jobject) {
+    if (gDspEngine != nullptr) {
+        gDspEngine->release();
+        delete gDspEngine;
+        gDspEngine = nullptr;
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_aura_player_ViperEngine_nativeProcess(JNIEnv* env, jobject, jobject buffer, jint numFrames) {
+    if (gDspEngine == nullptr) return;
+    auto* buf = (float*)env->GetDirectBufferAddress(buffer);
+    if (buf != nullptr) {
+        gDspEngine->process(buf, numFrames);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_aura_player_ViperEngine_nativeSetBass(JNIEnv* env, jobject, jfloat gainDb) {
+    if (gDspEngine) gDspEngine->setBass(gainDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_aura_player_ViperEngine_nativeSetClarity(JNIEnv* env, jobject, jfloat gainDb) {
+    if (gDspEngine) gDspEngine->setClarity(gainDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_aura_player_ViperEngine_nativeSetEqBand(JNIEnv* env, jobject, jint band, jfloat gainDb) {
+    if (gDspEngine) gDspEngine->setEqBand(band, gainDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_aura_player_ViperEngine_nativeSetEnabled(JNIEnv* env, jobject, jboolean enabled) {
+    if (gDspEngine) gDspEngine->setEnabled(enabled);
 }
