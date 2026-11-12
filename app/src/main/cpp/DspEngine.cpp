@@ -23,17 +23,21 @@ void DspEngine::release() {
 
 void DspEngine::process(float* buffer, int numFrames) {
     if (!enabled) return;
+    
+    // Cek apakah ada parameter yang aktif (gain != 0)
+    // Jika semua flat, langsung return (passthrough)
+    if (bassGain == 0.0f && clarityGain == 0.0f && 
+        eqLowGain == 0.0f && eqMidGain == 0.0f && eqHighGain == 0.0f) {
+        return;
+    }
+    
     for (int i = 0; i < numFrames * channels; i++) {
         float sample = buffer[i];
-        // 3-Band EQ
         sample = eqLow.process(sample);
         sample = eqMid.process(sample);
         sample = eqHigh.process(sample);
-        // Bass Boost
         sample = bassFilter.process(sample);
-        // Clarity
         sample = clarityFilter.process(sample);
-        // Soft clip untuk mencegah distorsi
         if (sample > 1.0f) sample = 1.0f;
         if (sample < -1.0f) sample = -1.0f;
         buffer[i] = sample;
@@ -41,18 +45,29 @@ void DspEngine::process(float* buffer, int numFrames) {
 }
 
 void DspEngine::setBass(float gainDb) {
+    bassGain = gainDb;
     bassFilter.setLowShelf((float)sampleRate, 80.0f, 0.7f, gainDb);
 }
 
 void DspEngine::setClarity(float gainDb) {
+    clarityGain = gainDb;
     clarityFilter.setHighShelf((float)sampleRate, 4000.0f, 0.7f, gainDb);
 }
 
 void DspEngine::setEqBand(int band, float gainDb) {
     switch (band) {
-        case 0: eqLow.setPeaking((float)sampleRate, 100.0f, 1.0f, gainDb); break;
-        case 1: eqMid.setPeaking((float)sampleRate, 1000.0f, 1.0f, gainDb); break;
-        case 2: eqHigh.setPeaking((float)sampleRate, 8000.0f, 1.0f, gainDb); break;
+        case 0: 
+            eqLowGain = gainDb;
+            eqLow.setPeaking((float)sampleRate, 100.0f, 1.0f, gainDb); 
+            break;
+        case 1: 
+            eqMidGain = gainDb;
+            eqMid.setPeaking((float)sampleRate, 1000.0f, 1.0f, gainDb); 
+            break;
+        case 2: 
+            eqHighGain = gainDb;
+            eqHigh.setPeaking((float)sampleRate, 8000.0f, 1.0f, gainDb); 
+            break;
     }
 }
 
