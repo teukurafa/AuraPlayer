@@ -17,37 +17,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
 @Composable
 fun PermissionScreen(onAllGranted: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var currentStep by remember { mutableStateOf(0) }
+    var refreshTrigger by remember { mutableStateOf(0) }
     
     val permissions = listOf(
-        PermissionItem(
-            title = "Notifikasi",
-            description = "Untuk kontrol pemutar di layar kunci.",
-            type = PermissionType.NOTIFICATION
-        ),
-        PermissionItem(
-            title = "Akses Media",
-            description = "Untuk memindai lagu dan video di perangkat.",
-            type = PermissionType.MEDIA
-        ),
-        PermissionItem(
-            title = "Akses Semua File",
-            description = "Untuk mengedit tag & ganti cover lagu.",
-            type = PermissionType.ALL_FILES
-        ),
-        PermissionItem(
-            title = "Optimasi Baterai",
-            description = "Agar musik tidak terhenti saat layar mati.",
-            type = PermissionType.BATTERY
-        )
+        PermissionItem("Notifikasi", "Untuk kontrol pemutar di layar kunci.", PermissionType.NOTIFICATION),
+        PermissionItem("Akses Media", "Untuk memindai lagu dan video di perangkat.", PermissionType.MEDIA),
+        PermissionItem("Akses Semua File", "Untuk mengedit tag & ganti cover lagu.", PermissionType.ALL_FILES),
+        PermissionItem("Optimasi Baterai", "Agar musik tidak terhenti saat layar mati.", PermissionType.BATTERY)
     )
     
     val notifLauncher = rememberLauncherForActivityResult(
@@ -84,9 +73,7 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
             PermissionType.NOTIFICATION -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    currentStep++
-                }
+                } else currentStep++
             }
             PermissionType.MEDIA -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -104,9 +91,7 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
                     } catch (e: Exception) {
                         context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                     }
-                } else {
-                    currentStep++
-                }
+                } else currentStep++
             }
             PermissionType.BATTERY -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -117,11 +102,20 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
                     } catch (e: Exception) {
                         context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     }
-                } else {
-                    currentStep++
-                }
+                } else currentStep++
             }
         }
+    }
+    
+    // KUNCI: Periksa ulang saat aplikasi kembali ke foreground
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTrigger++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     
     // Tampilkan dialog untuk step saat ini
@@ -130,8 +124,7 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
         val isGranted = checkPermission(item)
         
         if (isGranted) {
-            // Langsung lanjut ke step berikutnya
-            LaunchedEffect(currentStep) { currentStep++ }
+            LaunchedEffect(currentStep, refreshTrigger) { currentStep++ }
         } else {
             AlertDialog(
                 onDismissRequest = { onAllGranted() },
@@ -142,27 +135,17 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
                     Button(
                         onClick = { requestPermission(item) },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954))
-                    ) {
-                        Text("Izinkan", color = Color.Black)
-                    }
+                    ) { Text("Izinkan", color = Color.Black) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { onAllGranted() }) {
-                        Text("Lewati", color = Color.Gray)
-                    }
+                    TextButton(onClick = { onAllGranted() }) { Text("Lewati", color = Color.Gray) }
                 }
             )
         }
     } else {
-        // Semua izin selesai
         LaunchedEffect(Unit) { onAllGranted() }
     }
 }
 
 enum class PermissionType { NOTIFICATION, MEDIA, ALL_FILES, BATTERY }
-
-data class PermissionItem(
-    val title: String,
-    val description: String,
-    val type: PermissionType
-)
+data class PermissionItem(val title: String, val description: String, val type: PermissionType)
