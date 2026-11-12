@@ -11,12 +11,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.KeyEvent
 import androidx.media3.common.Player
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -44,38 +40,18 @@ class PlaybackService : MediaSessionService() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var audioFocusManager: AudioFocusManager? = null
-    
-    private var viperProcessor: ViperAudioProcessor? = null
 
     override fun onCreate() {
         super.onCreate()
         
-        viperProcessor = ViperAudioProcessor()
-        val processors = arrayOf<AudioProcessor>(viperProcessor!!)
-        
-        val audioSink = DefaultAudioSink.Builder(this)
-            .setAudioProcessors(processors)
-            .build()
-        
-        val renderersFactory = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(
-                context: android.content.Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                return audioSink
-            }
-        }
-        
         exoPlayer = ExoPlayer.Builder(this)
-            .setRenderersFactory(renderersFactory)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
         exoPlayer?.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 super.onAudioSessionIdChanged(audioSessionId)
-                initLegacyEffects(audioSessionId)
+                initAudioEffects(audioSessionId)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) acquireLocks() else releaseLocks()
@@ -131,18 +107,18 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun initLegacyEffects(sessionId: Int) {
+    private fun initAudioEffects(sessionId: Int) {
         try {
-            bassBoost = BassBoost(0, sessionId).apply { enabled = false }
+            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
             equalizer = Equalizer(0, sessionId).apply { 
-                enabled = false
+                enabled = true
                 val numBands = numberOfBands.toInt()
                 for (band in 0 until numBands) {
                     setBandLevel(band.toShort(), 0)
                 }
             }
-            presetReverb = PresetReverb(0, sessionId).apply { enabled = false }
-            virtualizer = Virtualizer(0, sessionId).apply { enabled = false }
+            presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
+            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -212,40 +188,26 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                "SET_BASS_LEVEL" -> {
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    viperProcessor?.bassGain = level
-                }
+                "SET_BASS_LEVEL" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "SET_EQ_PRESET" -> equalizer?.usePreset(args.getShort("preset", 0))
                 "SET_EQ_BAND" -> {
-                    val band = args.getShort("band", 0).toInt()
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    when (band) {
-                        0 -> viperProcessor?.eqLowGain = level
-                        1 -> viperProcessor?.eqMidGain = level
-                        2 -> viperProcessor?.eqHighGain = level
-                    }
+                    val band = args.getShort("band", 0)
+                    val level = args.getShort("level", 0)
+                    equalizer?.setBandLevel(band, level)
                 }
-                "SET_CLARITY" -> {
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    viperProcessor?.clarityGain = level
-                }
-                "SET_REVERB_PRESET" -> {
-                    presetReverb?.preset = args.getShort("preset", 0)
-                }
-                "SET_VIRTUALIZER_LEVEL" -> {
-                    virtualizer?.setStrength(args.getShort("level", 0))
-                }
+                "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
+                "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> {
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    viperProcessor?.bassGain = level * 1.5f
+                "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "SET_CLARITY" -> {
+                    // Placeholder: Clarity tidak ada di AudioEffect Android
+                    // Nanti akan diimplementasikan di ViPER
                 }
                 "RESET_EFFECTS" -> {
-                    viperProcessor?.bassGain = 0f
-                    viperProcessor?.clarityGain = 0f
-                    viperProcessor?.eqLowGain = 0f
-                    viperProcessor?.eqMidGain = 0f
-                    viperProcessor?.eqHighGain = 0f
+                    bassBoost?.setStrength(0)
+                    virtualizer?.setStrength(0)
+                    equalizer?.usePreset(0)
+                    presetReverb?.preset = 0
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
