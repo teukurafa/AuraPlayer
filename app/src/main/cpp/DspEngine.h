@@ -26,7 +26,6 @@ private:
     int channels = 2;
     bool enabled = true;
     
-    // Simpan nilai gain untuk cek "flat"
     float bassGain = 0.0f;
     float clarityGain = 0.0f;
     float eqLowGain = 0.0f;
