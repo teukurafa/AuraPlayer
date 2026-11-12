@@ -2,10 +2,6 @@ package com.aura.player
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.media.audiofx.BassBoost
-import android.media.audiofx.Equalizer
-import android.media.audiofx.PresetReverb
-import android.media.audiofx.Virtualizer
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.PowerManager
@@ -35,28 +31,39 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     
-    private var bassBoost: BassBoost? = null
-    private var equalizer: Equalizer? = null
-    private var presetReverb: PresetReverb? = null
-    private var virtualizer: Virtualizer? = null
-
     private var sleepTimerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var audioFocusManager: AudioFocusManager? = null
+    
+    private var viperProcessor: ViperAudioProcessor? = null
 
     override fun onCreate() {
         super.onCreate()
         
+        viperProcessor = ViperAudioProcessor()
+        val processors = arrayOf<AudioProcessor>(viperProcessor!!)
+        
+        val audioSink = DefaultAudioSink.Builder(this)
+            .setAudioProcessors(processors)
+            .build()
+        
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return audioSink
+            }
+        }
+        
         exoPlayer = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderersFactory)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
         exoPlayer?.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                super.onAudioSessionIdChanged(audioSessionId)
-                initAudioEffects(audioSessionId)
-            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) acquireLocks() else releaseLocks()
             }
@@ -111,23 +118,6 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun initAudioEffects(sessionId: Int) {
-        try {
-            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
-            equalizer = Equalizer(0, sessionId).apply { 
-                enabled = true
-                val numBands = numberOfBands.toInt()
-                for (band in 0 until numBands) {
-                    setBandLevel(band.toShort(), 0)
-                }
-            }
-            presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
-            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
     private fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
         if (minutes > 0) {
@@ -146,10 +136,8 @@ class PlaybackService : MediaSessionService() {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand("SET_BASS_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_EQ_BAND", Bundle.EMPTY))
-                .add(SessionCommand("SET_REVERB_PRESET", Bundle.EMPTY))
-                .add(SessionCommand("SET_VIRTUALIZER_LEVEL", Bundle.EMPTY))
+                .add(SessionCommand("SET_CLARITY", Bundle.EMPTY))
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
-                .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -191,29 +179,29 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
                 "SET_BASS_LEVEL" -> {
-                    // Skala 0-2000 (2x lipat)
-                    bassBoost?.setStrength(args.getShort("level", 0))
+                    val level = args.getShort("level", 0).toInt() / 1000f
+                    viperProcessor?.bassGain = level * 15f
                 }
                 "SET_EQ_BAND" -> {
-                    // Gain 0-24 dB (2x lipat)
-                    val band = args.getShort("band", 0)
-                    val level = args.getShort("level", 0)
-                    equalizer?.setBandLevel(band, level)
+                    val band = args.getShort("band", 0).toInt()
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    when (band) {
+                        0 -> viperProcessor?.eqLowGain = level
+                        1 -> viperProcessor?.eqMidGain = level
+                        2 -> viperProcessor?.eqHighGain = level
+                    }
                 }
-                "SET_VIRTUALIZER_LEVEL" -> {
-                    // Skala 0-2000 (2x lipat)
-                    virtualizer?.setStrength(args.getShort("level", 0))
-                }
-                "SET_REVERB_PRESET" -> {
-                    presetReverb?.preset = args.getShort("preset", 0)
+                "SET_CLARITY" -> {
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    viperProcessor?.clarityGain = level
                 }
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
                 "RESET_EFFECTS" -> {
-                    bassBoost?.setStrength(0)
-                    virtualizer?.setStrength(0)
-                    equalizer?.usePreset(0)
-                    presetReverb?.preset = 0
+                    viperProcessor?.bassGain = 0f
+                    viperProcessor?.clarityGain = 0f
+                    viperProcessor?.eqLowGain = 0f
+                    viperProcessor?.eqMidGain = 0f
+                    viperProcessor?.eqHighGain = 0f
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -227,10 +215,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         releaseLocks()
         audioFocusManager?.abandonFocus()
-        bassBoost?.release()
-        equalizer?.release()
-        presetReverb?.release()
-        virtualizer?.release()
+        viperProcessor?.onFlush()
         mediaSession?.run {
             player.release()
             release()
