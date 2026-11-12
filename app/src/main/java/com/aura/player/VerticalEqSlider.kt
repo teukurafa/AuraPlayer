@@ -1,7 +1,9 @@
 package com.aura.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -10,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,32 +42,44 @@ fun VerticalEqSlider(
         
         Spacer(modifier = Modifier.height(4.dp))
         
-        // Track + Thumb
+        // Track + Thumb dengan draggable
         Box(
             modifier = Modifier
-                .width(32.dp)
-                .height(120.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .width(40.dp)
+                .height(140.dp)
+                .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFF3E3E3E))
                 .onGloballyPositioned { coordinates ->
                     trackHeight = coordinates.size.height.toFloat()
                 }
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { change, dragAmount ->
-                        change.consume()
-                        // dragAmount negatif = naik (tambah nilai)
-                        val delta = -dragAmount / trackHeight
-                        onValueChange((value + delta).coerceIn(0f, 1f))
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { delta ->
+                        // delta positif = turun (kurangi nilai)
+                        // delta negatif = naik (tambah nilai)
+                        if (trackHeight > 0) {
+                            val newValue = (value - delta / trackHeight).coerceIn(0f, 1f)
+                            onValueChange(newValue)
+                        }
                     }
-                },
+                ),
             contentAlignment = Alignment.BottomCenter
         ) {
             // Fill (warna hijau dari bawah)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(value)
-                    .background(Color(0xFF1DB954), RoundedCornerShape(16.dp))
+                    .fillMaxHeight(value.coerceIn(0f, 1f))
+                    .background(Color(0xFF1DB954), RoundedCornerShape(20.dp))
+            )
+            // Thumb (lingkaran putih)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(20.dp)
+                    .offset(y = 0.dp)
+                    .background(Color.White, RoundedCornerShape(20.dp))
+                    .padding(2.dp)
             )
         }
         
