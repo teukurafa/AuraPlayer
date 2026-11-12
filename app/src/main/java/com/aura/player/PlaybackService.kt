@@ -3,8 +3,9 @@ package com.aura.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.media.audiofx.BassBoost
+import android.media.audiofx.EnvironmentalReverb
 import android.media.audiofx.Equalizer
-import android.media.audiofx.PresetReverb
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
 import android.net.wifi.WifiManager
 import android.os.Bundle
@@ -35,11 +36,11 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     
-    // AudioEffect Android (fallback jika native gagal)
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
-    private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
+    private var environmentalReverb: EnvironmentalReverb? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
 
     private var sleepTimerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -78,9 +79,7 @@ class PlaybackService : MediaSessionService() {
         exoPlayer?.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 super.onAudioSessionIdChanged(audioSessionId)
-                // JANGAN inisialisasi AudioEffect Android
-                // Kita hanya menggunakan ViperAudioProcessor
-                // initAudioEffects(audioSessionId)
+                initAudioEffects(audioSessionId)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) acquireLocks() else releaseLocks()
@@ -136,6 +135,43 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun initAudioEffects(sessionId: Int) {
+        try {
+            // Bass Boost: skala 0-2000 (2x lipat)
+            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
+            
+            // Equalizer: 5-band, gain 0-24 dB
+            equalizer = Equalizer(0, sessionId).apply { 
+                enabled = true
+                val numBands = numberOfBands.toInt()
+                for (band in 0 until numBands) {
+                    setBandLevel(band.toShort(), 0)
+                }
+            }
+            
+            // Virtualizer: skala 0-2000 (2x lipat)
+            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
+            
+            // EnvironmentalReverb: gema yang jauh lebih terasa
+            environmentalReverb = EnvironmentalReverb(0, sessionId).apply {
+                enabled = true
+                // Default: tidak ada gema
+                roomLevel = -1000  // -1000 = flat, 0 = max
+                reverbLevel = -1000
+                decayTime = 1000
+                reflectionsLevel = -1000
+            }
+            
+            // LoudnessEnhancer: volume boost
+            loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
+                enabled = true
+                setTargetGain(0) // 0 mB = flat
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
         if (minutes > 0) {
@@ -161,6 +197,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("SET_CLARITY", Bundle.EMPTY))
                 .add(SessionCommand("TOGGLE_NATIVE", Bundle.EMPTY))
+                .add(SessionCommand("SET_LOUDNESS", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -202,47 +239,84 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
                 "SET_BASS_LEVEL" -> {
-                    viperProcessor?.nativeProcessing = true
-                    val level = args.getShort("level", 0).toInt() / 1000f
-                    viperProcessor?.bassGain = level * 12f
+                    // Skala 0-2000 (2x lipat dari sebelumnya)
+                    val level = args.getShort("level", 0)
+                    bassBoost?.setStrength(level)
                 }
                 "SET_EQ_BAND" -> {
-                    viperProcessor?.nativeProcessing = true
-                    val band = args.getShort("band", 0).toInt()
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    when (band) {
-                        0 -> viperProcessor?.eqLowGain = level
-                        1 -> viperProcessor?.eqMidGain = level
-                        2 -> viperProcessor?.eqHighGain = level
-                    }
-                }
-                "SET_CLARITY" -> {
-                    viperProcessor?.nativeProcessing = true
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    viperProcessor?.clarityGain = level
-                }
-                "SET_REVERB_PRESET" -> {
-                    // Reverb tidak diimplementasikan di native, skip
+                    // Gain 0-24 dB (2x lipat)
+                    val band = args.getShort("band", 0)
+                    val level = args.getShort("level", 0)
+                    equalizer?.setBandLevel(band, level)
                 }
                 "SET_VIRTUALIZER_LEVEL" -> {
-                    // Virtualizer tidak diimplementasikan di native, skip
+                    // Skala 0-2000 (2x lipat)
+                    val level = args.getShort("level", 0)
+                    virtualizer?.setStrength(level)
+                }
+                "SET_REVERB_PRESET" -> {
+                    // Gunakan EnvironmentalReverb dengan preset manual
+                    val preset = args.getShort("preset", 0)
+                    environmentalReverb?.let { reverb ->
+                        when (preset.toInt()) {
+                            0 -> { // Mati
+                                reverb.roomLevel = -1000
+                                reverb.reverbLevel = -1000
+                                reverb.decayTime = 1000
+                                reverb.reflectionsLevel = -1000
+                            }
+                            1 -> { // Kecil
+                                reverb.roomLevel = -500
+                                reverb.reverbLevel = -300
+                                reverb.decayTime = 500
+                                reverb.reflectionsLevel = -500
+                            }
+                            2 -> { // Sedang
+                                reverb.roomLevel = 0
+                                reverb.reverbLevel = 0
+                                reverb.decayTime = 1500
+                                reverb.reflectionsLevel = 0
+                            }
+                            3 -> { // Besar
+                                reverb.roomLevel = 500
+                                reverb.reverbLevel = 500
+                                reverb.decayTime = 3000
+                                reverb.reflectionsLevel = 300
+                            }
+                            4 -> { // Aula
+                                reverb.roomLevel = 1000
+                                reverb.reverbLevel = 1000
+                                reverb.decayTime = 5000
+                                reverb.reflectionsLevel = 500
+                            }
+                        }
+                    }
+                }
+                "SET_LOUDNESS" -> {
+                    // LoudnessEnhancer: 0-2000 mB (2x lipat)
+                    val gain = args.getShort("level", 0).toInt()
+                    loudnessEnhancer?.setTargetGain(gain)
                 }
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> {
-                    viperProcessor?.nativeProcessing = true
-                    val level = args.getShort("level", 0).toInt() / 100f
-                    viperProcessor?.bassGain = level
+                "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "SET_CLARITY" -> {
+                    // Clarity tidak ada di AudioEffect Android, skip
                 }
                 "TOGGLE_NATIVE" -> {
                     val enabled = args.getBoolean("enabled", false)
                     viperProcessor?.nativeProcessing = enabled
                 }
                 "RESET_EFFECTS" -> {
-                    viperProcessor?.bassGain = 0f
-                    viperProcessor?.clarityGain = 0f
-                    viperProcessor?.eqLowGain = 0f
-                    viperProcessor?.eqMidGain = 0f
-                    viperProcessor?.eqHighGain = 0f
+                    bassBoost?.setStrength(0)
+                    virtualizer?.setStrength(0)
+                    equalizer?.usePreset(0)
+                    environmentalReverb?.let { reverb ->
+                        reverb.roomLevel = -1000
+                        reverb.reverbLevel = -1000
+                        reverb.decayTime = 1000
+                        reverb.reflectionsLevel = -1000
+                    }
+                    loudnessEnhancer?.setTargetGain(0)
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -258,8 +332,9 @@ class PlaybackService : MediaSessionService() {
         audioFocusManager?.abandonFocus()
         bassBoost?.release()
         equalizer?.release()
-        presetReverb?.release()
         virtualizer?.release()
+        environmentalReverb?.release()
+        loudnessEnhancer?.release()
         mediaSession?.run {
             player.release()
             release()
