@@ -96,15 +96,8 @@ fun AuraApp() {
     
     when {
         showSplash -> {
-            Box(
-                modifier = Modifier.fillMaxSize().background(Color(0xFF121212)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("AuraPlayer", fontSize = 42.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1DB954))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Premium Media Player", color = Color.Gray, fontSize = 14.sp)
-                }
+    SplashScreen()
+        }
             }
         }
         showPermission -> {
