@@ -11,8 +11,12 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.KeyEvent
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -40,11 +44,34 @@ class PlaybackService : MediaSessionService() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var audioFocusManager: AudioFocusManager? = null
+    
+    private var viperProcessor: ViperAudioProcessor? = null
 
     override fun onCreate() {
         super.onCreate()
         
+        // Setup ViperAudioProcessor (passthrough dulu)
+        viperProcessor = ViperAudioProcessor().apply {
+            nativeEnabled = false // Uji passthrough dulu
+        }
+        val processors = arrayOf<AudioProcessor>(viperProcessor!!)
+        
+        val audioSink = DefaultAudioSink.Builder(this)
+            .setAudioProcessors(processors)
+            .build()
+        
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return audioSink
+            }
+        }
+        
         exoPlayer = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderersFactory)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -148,6 +175,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("SET_CLARITY", Bundle.EMPTY))
+                .add(SessionCommand("SET_ENGINE", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -200,8 +228,10 @@ class PlaybackService : MediaSessionService() {
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
                 "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
                 "SET_CLARITY" -> {
-                    // Placeholder: Clarity tidak ada di AudioEffect Android
-                    // Nanti akan diimplementasikan di ViPER
+                    // Placeholder
+                }
+                "SET_ENGINE" -> {
+                    // Placeholder
                 }
                 "RESET_EFFECTS" -> {
                     bassBoost?.setStrength(0)
