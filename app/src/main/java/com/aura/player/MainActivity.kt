@@ -208,8 +208,12 @@ fun PlayerScreen(
     var playbackSpeed by remember { mutableStateOf(1.0f) }
     var showEffectSheet by remember { mutableStateOf(false) }
     var bassLevel by remember { mutableStateOf(0f) }
-    var clarityLevel by remember { mutableFloatStateOf(0f) }
-    var eqBands3 by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f)) }
+    var virtualizerLevel by remember { mutableStateOf(0f) }
+    var reverbPreset by remember { mutableStateOf(0) }
+    var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
+    
+    // ViPER status
+    var viperStatus by remember { mutableStateOf("Disabled") }
 
     var isFullscreen by remember { mutableStateOf(false) }
     
@@ -219,6 +223,15 @@ fun PlayerScreen(
     
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val prefs = remember { context.getSharedPreferences("aura_prefs", Context.MODE_PRIVATE) }
+
+    // Baca status ViPER setiap 1 detik
+    LaunchedEffect(Unit) {
+        while (true) {
+            viperStatus = prefs.getString("viper_status", "Disabled") ?: "Disabled"
+            delay(1000)
+        }
+    }
 
     BackHandler(enabled = isFullscreen) {
         isFullscreen = false
@@ -634,6 +647,17 @@ fun PlayerScreen(
                         color = Color.White, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    // Status ViPER
+                    Text(
+                        text = "ViPER: $viperStatus",
+                        fontSize = 10.sp,
+                        color = when {
+                            viperStatus.startsWith("Active") -> Color(0xFF1DB954)
+                            viperStatus.startsWith("Failed") || viperStatus.startsWith("Exception") -> Color(0xFFFF6B6B)
+                            else -> Color.Gray
+                        }
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Kecepatan: ${playbackSpeed}x", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable {
@@ -823,51 +847,34 @@ fun PlayerScreen(
                         .padding(24.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    Text("Audio Effects (ViPER Engine)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "ViPER Status: $viperStatus",
+                        fontSize = 12.sp,
+                        color = when {
+                            viperStatus.startsWith("Active") -> Color(0xFF1DB954)
+                            viperStatus.startsWith("Failed") || viperStatus.startsWith("Exception") -> Color(0xFFFF6B6B)
+                            else -> Color.Gray
+                        }
+                    )
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    Text("ViPER Bass (${(bassLevel * 100).toInt()}%)", color = Color.White, fontWeight = FontWeight.Medium)
-                    Slider(
-                        value = bassLevel,
-                        onValueChange = { 
-                            bassLevel = it
-                            sendCommand("SET_BASS_LEVEL", "level", (it * 100).toInt().toShort())
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-
-                    Text("ViPER Clarity (${(clarityLevel * 100).toInt()}%)", color = Color.White, fontWeight = FontWeight.Medium)
-                    Slider(
-                        value = clarityLevel,
-                        onValueChange = { 
-                            clarityLevel = it
-                            sendCommand("SET_CLARITY", "level", (it * 100).toInt().toShort())
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text("3-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    // 5-Band EQ Vertikal
+                    Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(12.dp))
                     
-                    val bandLabels = listOf("Low (100 Hz)", "Mid (1 kHz)", "High (8 kHz)")
-                    for (i in 0 until 3) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        ) {
-                            Text(bandLabels[i], color = Color.Gray, fontSize = 11.sp, modifier = Modifier.width(100.dp))
-                            Slider(
-                                value = eqBands3[i],
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        val bandLabels = listOf("60", "230", "910", "3.6k", "14k")
+                        for (i in 0 until 5) {
+                            VerticalEqSlider(
+                                label = bandLabels[i],
+                                value = eqBands[i],
                                 onValueChange = { newValue ->
-                                    eqBands3 = eqBands3.toMutableList().also { it[i] = newValue }
+                                    eqBands = eqBands.toMutableList().also { it[i] = newValue }
                                     val gainDb = ((newValue - 0.5f) * 24).toInt().toShort()
                                     val args = Bundle().apply { 
                                         putShort("band", i.toShort())
@@ -875,21 +882,45 @@ fun PlayerScreen(
                                     }
                                     val cmd = SessionCommand("SET_EQ_BAND", Bundle.EMPTY)
                                     controller?.sendCustomCommand(cmd, args)
-                                },
-                                valueRange = 0f..1f,
-                                modifier = Modifier.weight(1f),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary
-                                )
+                                }
                             )
-                            val gain = ((eqBands3[i] - 0.5f) * 24).toInt()
-                            Text(
-                                "${if (gain >= 0) "+" else ""}$gain dB", 
-                                color = if (gain >= 0) Color(0xFF1DB954) else Color(0xFFFF6B6B),
-                                fontSize = 11.sp, 
-                                modifier = Modifier.width(60.dp)
-                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text("Bass Boost", color = Color.White, fontWeight = FontWeight.Medium)
+                    Slider(
+                        value = bassLevel,
+                        onValueChange = { 
+                            bassLevel = it
+                            sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+
+                    Text("Virtualizer 3D", color = Color.White, fontWeight = FontWeight.Medium)
+                    Slider(
+                        value = virtualizerLevel,
+                        onValueChange = { 
+                            virtualizerLevel = it
+                            sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+
+                    Text("Efek Gema (Echo)", color = Color.White, fontWeight = FontWeight.Medium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
+                            FilterChip(selected = reverbPreset == index,
+                                onClick = { reverbPreset = index; sendCommand("SET_REVERB_PRESET", "preset", index.toShort()) },
+                                label = { Text(name, color = Color.White) })
                         }
                     }
 
@@ -899,9 +930,10 @@ fun PlayerScreen(
                         onClick = { 
                             val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
                             controller?.sendCustomCommand(cmd, Bundle.EMPTY)
-                            eqBands3 = listOf(0.5f, 0.5f, 0.5f)
+                            eqBands = listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
                             bassLevel = 0f
-                            clarityLevel = 0f
+                            virtualizerLevel = 0f
+                            reverbPreset = 0
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
