@@ -11,8 +11,12 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.KeyEvent
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -31,36 +35,55 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     
+    // Legacy AudioEffect (fallback)
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
 
     private var sleepTimerJob: Job? = null
-    
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    
     private var audioFocusManager: AudioFocusManager? = null
+    
+    // ViPER DSP
+    private var viperProcessor: ViperAudioProcessor? = null
 
     override fun onCreate() {
         super.onCreate()
         
+        // Buat ViperAudioProcessor
+        viperProcessor = ViperAudioProcessor()
+        val processors = arrayOf<AudioProcessor>(viperProcessor!!)
+        
+        // Buat AudioSink dengan processor kita
+        val audioSink = DefaultAudioSink.Builder(this)
+            .setAudioProcessors(processors)
+            .build()
+        
+        // RenderersFactory dengan AudioSink kustom
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return audioSink
+            }
+        }
+        
         exoPlayer = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderersFactory)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
         exoPlayer?.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 super.onAudioSessionIdChanged(audioSessionId)
-                initAudioEffects(audioSessionId)
+                initLegacyEffects(audioSessionId)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) {
-                    acquireLocks()
-                } else {
-                    releaseLocks()
-                }
+                if (isPlaying) acquireLocks() else releaseLocks()
             }
         })
         
@@ -113,18 +136,18 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun initAudioEffects(sessionId: Int) {
+    private fun initLegacyEffects(sessionId: Int) {
         try {
-            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
+            bassBoost = BassBoost(0, sessionId).apply { enabled = false }
             equalizer = Equalizer(0, sessionId).apply { 
-                enabled = true
+                enabled = false
                 val numBands = numberOfBands.toInt()
                 for (band in 0 until numBands) {
                     setBandLevel(band.toShort(), 0)
                 }
             }
-            presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
-            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
+            presetReverb = PresetReverb(0, sessionId).apply { enabled = false }
+            virtualizer = Virtualizer(0, sessionId).apply { enabled = false }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -137,15 +160,6 @@ class PlaybackService : MediaSessionService() {
                 delay(minutes * 60 * 1000L)
                 exoPlayer?.pause()
             }
-        }
-    }
-
-    private fun setPreamp(levelPercent: Int) {
-        try {
-            val strength = (levelPercent * 10).toShort()
-            bassBoost?.setStrength(strength)
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
@@ -162,6 +176,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_VIRTUALIZER_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
+                .add(SessionCommand("SET_CLARITY", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -181,22 +196,10 @@ class PlaybackService : MediaSessionService() {
                         if (exoPlayer?.isPlaying == true) exoPlayer?.pause() else exoPlayer?.play()
                         return true
                     }
-                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                        exoPlayer?.play()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                        exoPlayer?.pause()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                        exoPlayer?.seekToNextMediaItem()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                        exoPlayer?.seekToPreviousMediaItem()
-                        return true
-                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> { exoPlayer?.play(); return true }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { exoPlayer?.pause(); return true }
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> { exoPlayer?.seekToNextMediaItem(); return true }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { exoPlayer?.seekToPreviousMediaItem(); return true }
                     KeyEvent.KEYCODE_MEDIA_STOP -> {
                         exoPlayer?.pause()
                         exoPlayer?.seekTo(0)
@@ -214,36 +217,40 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                "SET_BASS_LEVEL" -> bassBoost?.setStrength(args.getShort("level", 0))
-                "SET_EQ_PRESET" -> equalizer?.usePreset(args.getShort("preset", 0))
+                "SET_BASS_LEVEL" -> viperProcessor?.bassGain = args.getShort("level", 0) / 100f
                 "SET_EQ_BAND" -> {
                     val band = args.getShort("band", 0)
-                    val level = args.getShort("level", 0)
-                    equalizer?.setBandLevel(band, level)
+                    val level = args.getShort("level", 0) / 100f
+                    when (band) {
+                        0 -> viperProcessor?.eqLowGain = level
+                        1 -> viperProcessor?.eqMidGain = level
+                        2 -> viperProcessor?.eqHighGain = level
+                    }
                 }
-                "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
-                "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
+                "SET_CLARITY" -> viperProcessor?.clarityGain = args.getShort("level", 0) / 100f
+                "SET_REVERB_PRESET" -> {
+                    // Fallback ke legacy
+                    presetReverb?.preset = args.getShort("preset", 0)
+                }
+                "SET_VIRTUALIZER_LEVEL" -> {
+                    // Fallback ke legacy
+                    virtualizer?.setStrength(args.getShort("level", 0))
+                }
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> setPreamp(args.getShort("level", 0).toInt())
+                "SET_PREAMP" -> {
+                    // Pre-amp via bass boost
+                    val level = args.getShort("level", 0) / 100f
+                    viperProcessor?.bassGain = level * 1.5f
+                }
                 "RESET_EFFECTS" -> {
-                    bassBoost?.setStrength(0)
-                    virtualizer?.setStrength(0)
-                    eqPresetReset()
-                    presetReverb?.preset = 0
+                    viperProcessor?.bassGain = 0f
+                    viperProcessor?.clarityGain = 0f
+                    viperProcessor?.eqLowGain = 0f
+                    viperProcessor?.eqMidGain = 0f
+                    viperProcessor?.eqHighGain = 0f
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-        }
-    }
-
-    private fun eqPresetReset() {
-        try {
-            val numBands = equalizer?.numberOfBands?.toInt() ?: 0
-            for (band in 0 until numBands) {
-                equalizer?.setBandLevel(band.toShort(), 0)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
@@ -254,6 +261,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         releaseLocks()
         audioFocusManager?.abandonFocus()
+        viperProcessor?.release()
         bassBoost?.release()
         equalizer?.release()
         presetReverb?.release()
