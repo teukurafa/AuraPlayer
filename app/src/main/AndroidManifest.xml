@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     
     <!-- Izin Media -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -15,7 +17,7 @@
     <!-- Izin Akses Folder (Android 11+) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     
-    <!-- Izin Optimasi Baterai (untuk background service) -->
+    <!-- Izin Optimasi Baterai -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
@@ -23,14 +25,6 @@
         android:label="AuraPlayer"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
-
-        <receiver
-    android:name="androidx.media3.session.MediaButtonReceiver"
-    android:exported="true">
-    <intent-filter>
-        <action android:name="android.intent.action.MEDIA_BUTTON" />
-    </intent-filter>
-</receiver>
 
         <service
             android:name=".PlaybackService"
@@ -41,17 +35,21 @@
             </intent-filter>
         </service>
         
-        <activity
-    android:name=".FullscreenPlayerActivity"
-    android:exported="false"
-    android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
-    android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <!-- MediaButtonReceiver untuk Bluetooth/headset -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <activity
-    android:name=".MainActivity"
-    android:exported="true"
-    android:supportsPictureInPicture="true"
-    android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
