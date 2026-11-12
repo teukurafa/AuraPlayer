@@ -7,7 +7,6 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static DspEngine* gDspEngine = nullptr;
-static bool gEnabled = true;
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_aura_player_ViperEngine_nativeGetVersion(JNIEnv* env, jobject) {
@@ -30,27 +29,17 @@ Java_com_aura_player_ViperEngine_nativeRelease(JNIEnv* env, jobject) {
         gDspEngine->release();
         delete gDspEngine;
         gDspEngine = nullptr;
-        LOGI("DspEngine released");
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_aura_player_ViperEngine_nativeProcess(JNIEnv* env, jobject, jfloatArray buffer, jint numFrames) {
-    if (gDspEngine == nullptr || !gEnabled) return;
+    if (gDspEngine == nullptr) return;
     
-    jsize len = env->GetArrayLength(buffer);
     jfloat* buf = (jfloat*)env->GetPrimitiveArrayCritical(buffer, nullptr);
     if (buf != nullptr) {
-        // Log sekali saja (frame pertama) untuk memastikan process() dipanggil
-        static bool logged = false;
-        if (!logged) {
-            LOGI("process() called: len=%d, frames=%d, firstSample=%.4f", len, numFrames, buf[0]);
-            logged = true;
-        }
         gDspEngine->process(buf, numFrames);
         env->ReleasePrimitiveArrayCritical(buffer, buf, 0);
-    } else {
-        LOGE("GetPrimitiveArrayCritical returned null");
     }
 }
 
@@ -71,6 +60,5 @@ Java_com_aura_player_ViperEngine_nativeSetEqBand(JNIEnv* env, jobject, jint band
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_aura_player_ViperEngine_nativeSetEnabled(JNIEnv* env, jobject, jboolean enabled) {
-    gEnabled = enabled;
     if (gDspEngine) gDspEngine->setEnabled(enabled);
 }
