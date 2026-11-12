@@ -208,15 +208,11 @@ fun PlayerScreen(
     var playbackSpeed by remember { mutableStateOf(1.0f) }
     var showEffectSheet by remember { mutableStateOf(false) }
     var bassLevel by remember { mutableStateOf(0f) }
-    var virtualizerLevel by remember { mutableStateOf(0f) }
-    var eqPreset by remember { mutableStateOf(0) }
-    var reverbPreset by remember { mutableStateOf(0) }
-    var preampLevel by remember { mutableFloatStateOf(0f) }
-    var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
+    var clarityLevel by remember { mutableFloatStateOf(0f) }
+    var eqBands3 by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f)) }
 
     var isFullscreen by remember { mutableStateOf(false) }
     
-    // A-B Repeat state
     var pointA by remember { mutableStateOf<Long?>(null) }
     var pointB by remember { mutableStateOf<Long?>(null) }
     var abRepeatEnabled by remember { mutableStateOf(false) }
@@ -297,7 +293,6 @@ fun PlayerScreen(
             currentPosition = controller?.currentPosition ?: 0L
             delay(500L)
         }
-        // Simpan resume saat pause
         if (!isPlaying) {
             controller?.currentMediaItem?.localConfiguration?.uri?.toString()?.let { uri ->
                 val pos = controller?.currentPosition ?: 0L
@@ -308,7 +303,6 @@ fun PlayerScreen(
         }
     }
 
-    // A-B Repeat loop
     LaunchedEffect(abRepeatEnabled, pointA, pointB, isPlaying) {
         while (isPlaying && abRepeatEnabled && pointA != null && pointB != null) {
             val pos = controller?.currentPosition ?: 0L
@@ -346,7 +340,6 @@ fun PlayerScreen(
     }
 
     if (isFullscreen && isVideo && controller != null) {
-        // === FULLSCREEN MODE ===
         var brightness by remember { mutableFloatStateOf(1f) }
         var volume by remember { mutableFloatStateOf(0.5f) }
         var seekPreview by remember { mutableStateOf<Long?>(null) }
@@ -550,7 +543,6 @@ fun PlayerScreen(
             }
         }
     } else {
-        // === THUMBNAIL MODE ===
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -692,7 +684,6 @@ fun PlayerScreen(
                     }
                 }
 
-                // A-B Repeat & Bookmark Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
@@ -832,42 +823,51 @@ fun PlayerScreen(
                         .padding(24.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Audio Effects (ViPER Engine)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    Text("Pre-amp (Gain)", color = Color.White, fontWeight = FontWeight.Medium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Slider(
-                            value = preampLevel,
-                            onValueChange = { 
-                                preampLevel = it
-                                sendCommand("SET_PREAMP", "level", (it * 100).toInt().toShort())
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary
-                            )
+                    Text("ViPER Bass (${(bassLevel * 100).toInt()}%)", color = Color.White, fontWeight = FontWeight.Medium)
+                    Slider(
+                        value = bassLevel,
+                        onValueChange = { 
+                            bassLevel = it
+                            sendCommand("SET_BASS_LEVEL", "level", (it * 100).toInt().toShort())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
                         )
-                        Text("${(preampLevel * 100).toInt()}%", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.width(50.dp))
-                    }
+                    )
+
+                    Text("ViPER Clarity (${(clarityLevel * 100).toInt()}%)", color = Color.White, fontWeight = FontWeight.Medium)
+                    Slider(
+                        value = clarityLevel,
+                        onValueChange = { 
+                            clarityLevel = it
+                            sendCommand("SET_CLARITY", "level", (it * 100).toInt().toShort())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("3-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     
-                    val bandFreqs = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
-                    for (i in 0 until 5) {
+                    val bandLabels = listOf("Low (100 Hz)", "Mid (1 kHz)", "High (8 kHz)")
+                    for (i in 0 until 3) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(vertical = 4.dp)
                         ) {
-                            Text(bandFreqs[i], color = Color.Gray, fontSize = 11.sp, modifier = Modifier.width(60.dp))
+                            Text(bandLabels[i], color = Color.Gray, fontSize = 11.sp, modifier = Modifier.width(100.dp))
                             Slider(
-                                value = eqBands[i],
+                                value = eqBands3[i],
                                 onValueChange = { newValue ->
-                                    eqBands = eqBands.toMutableList().also { it[i] = newValue }
+                                    eqBands3 = eqBands3.toMutableList().also { it[i] = newValue }
                                     val gainDb = ((newValue - 0.5f) * 24).toInt().toShort()
                                     val args = Bundle().apply { 
                                         putShort("band", i.toShort())
@@ -883,7 +883,7 @@ fun PlayerScreen(
                                     activeTrackColor = MaterialTheme.colorScheme.primary
                                 )
                             )
-                            val gain = ((eqBands[i] - 0.5f) * 24).toInt()
+                            val gain = ((eqBands3[i] - 0.5f) * 24).toInt()
                             Text(
                                 "${if (gain >= 0) "+" else ""}$gain dB", 
                                 color = if (gain >= 0) Color(0xFF1DB954) else Color(0xFFFF6B6B),
@@ -895,53 +895,13 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Text("Bass Boost", color = Color.White, fontWeight = FontWeight.Medium)
-                    Slider(
-                        value = bassLevel,
-                        onValueChange = { 
-                            bassLevel = it
-                            sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort())
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-
-                    Text("Virtualizer 3D", color = Color.White, fontWeight = FontWeight.Medium)
-                    Slider(
-                        value = virtualizerLevel,
-                        onValueChange = { 
-                            virtualizerLevel = it
-                            sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort())
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-
-                    Text("Efek Gema (Echo)", color = Color.White, fontWeight = FontWeight.Medium)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
-                            FilterChip(selected = reverbPreset == index,
-                                onClick = { reverbPreset = index; sendCommand("SET_REVERB_PRESET", "preset", index.toShort()) },
-                                label = { Text(name, color = Color.White) })
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
                     Button(
                         onClick = { 
                             val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
                             controller?.sendCustomCommand(cmd, Bundle.EMPTY)
-                            eqBands = listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
+                            eqBands3 = listOf(0.5f, 0.5f, 0.5f)
                             bassLevel = 0f
-                            virtualizerLevel = 0f
-                            preampLevel = 0f
-                            eqPreset = 0
-                            reverbPreset = 0
+                            clarityLevel = 0f
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
