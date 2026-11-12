@@ -1,8 +1,5 @@
 package com.aura.player
 
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import com.aura.player.R
 import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
@@ -17,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -515,14 +514,55 @@ fun PlayerScreen(
             }
             
             if (showControls) {
+                // Tombol kontrol di bawah
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = 32.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { 
+                        val newPos = (controller.currentPosition) - 10000L
+                        controller.seekTo(if (newPos < 0) 0L else newPos)
+                    }) {
+                        Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    IconButton(onClick = { controller.seekToPreviousMediaItem() }) {
+                        Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    Box(
+                        modifier = Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF1DB954)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IconButton(onClick = { 
+                            if (controller.isPlaying) controller.pause() else controller.play()
+                        }) {
+                            Icon(
+                                if (controller.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                "Play/Pause", tint = Color.Black, modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+                    IconButton(onClick = { controller.seekToNextMediaItem() }) {
+                        Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    IconButton(onClick = { 
+                        val newPos = (controller.currentPosition) + 10000L
+                        controller.seekTo(if (newPos > controller.duration) controller.duration else newPos)
+                    }) {
+                        Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                }
+                
+                // Tombol Exit & Rotate di atas
                 IconButton(
                     onClick = { 
                         isFullscreen = false
                         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(16.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
                 ) {
                     Icon(Icons.Default.FullscreenExit, "Exit", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
@@ -535,9 +575,7 @@ fun PlayerScreen(
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         }
                     },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 16.dp, end = 64.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 64.dp)
                 ) {
                     Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
@@ -619,21 +657,21 @@ fun PlayerScreen(
                             }
                         }
                     } else if (currentArtwork != null) {
-    AsyncImage(
-        model = currentArtwork,
-        contentDescription = "Cover",
-        modifier = Modifier.fillMaxSize(),
-        contentScale = ContentScale.Crop
-    )
-} else {
-    // Gambar default: gunakan splash_bg
-    Image(
-        painter = painterResource(id = R.drawable.splash_bg),
-        contentDescription = "Default Cover",
-        modifier = Modifier.fillMaxSize(),
-        contentScale = ContentScale.Crop
-    )
-}
+                        AsyncImage(
+                            model = currentArtwork,
+                            contentDescription = "Cover",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        // KUNCI: Cover default untuk lagu tanpa cover
+                        Image(
+                            painter = painterResource(id = R.drawable.splash_bg),
+                            contentDescription = "Default Cover",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
