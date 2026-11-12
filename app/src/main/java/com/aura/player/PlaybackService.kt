@@ -35,6 +35,7 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     
+    // AudioEffect Android (fallback jika native gagal)
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
     private var presetReverb: PresetReverb? = null
@@ -77,7 +78,9 @@ class PlaybackService : MediaSessionService() {
         exoPlayer?.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 super.onAudioSessionIdChanged(audioSessionId)
-                initAudioEffects(audioSessionId)
+                // JANGAN inisialisasi AudioEffect Android
+                // Kita hanya menggunakan ViperAudioProcessor
+                // initAudioEffects(audioSessionId)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) acquireLocks() else releaseLocks()
@@ -128,23 +131,6 @@ class PlaybackService : MediaSessionService() {
             wakeLock = null
             wifiLock?.let { if (it.isHeld) it.release() }
             wifiLock = null
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    private fun initAudioEffects(sessionId: Int) {
-        try {
-            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
-            equalizer = Equalizer(0, sessionId).apply { 
-                enabled = true
-                val numBands = numberOfBands.toInt()
-                for (band in 0 until numBands) {
-                    setBandLevel(band.toShort(), 0)
-                }
-            }
-            presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
-            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -219,7 +205,6 @@ class PlaybackService : MediaSessionService() {
                     viperProcessor?.nativeProcessing = true
                     val level = args.getShort("level", 0).toInt() / 1000f
                     viperProcessor?.bassGain = level * 12f
-                    bassBoost?.setStrength(args.getShort("level", 0))
                 }
                 "SET_EQ_BAND" -> {
                     viperProcessor?.nativeProcessing = true
@@ -230,17 +215,24 @@ class PlaybackService : MediaSessionService() {
                         1 -> viperProcessor?.eqMidGain = level
                         2 -> viperProcessor?.eqHighGain = level
                     }
-                    equalizer?.setBandLevel(args.getShort("band", 0), args.getShort("level", 0))
                 }
                 "SET_CLARITY" -> {
                     viperProcessor?.nativeProcessing = true
                     val level = args.getShort("level", 0).toInt() / 100f
                     viperProcessor?.clarityGain = level
                 }
-                "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
-                "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
+                "SET_REVERB_PRESET" -> {
+                    // Reverb tidak diimplementasikan di native, skip
+                }
+                "SET_VIRTUALIZER_LEVEL" -> {
+                    // Virtualizer tidak diimplementasikan di native, skip
+                }
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "SET_PREAMP" -> {
+                    viperProcessor?.nativeProcessing = true
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    viperProcessor?.bassGain = level
+                }
                 "TOGGLE_NATIVE" -> {
                     val enabled = args.getBoolean("enabled", false)
                     viperProcessor?.nativeProcessing = enabled
@@ -251,10 +243,6 @@ class PlaybackService : MediaSessionService() {
                     viperProcessor?.eqLowGain = 0f
                     viperProcessor?.eqMidGain = 0f
                     viperProcessor?.eqHighGain = 0f
-                    bassBoost?.setStrength(0)
-                    virtualizer?.setStrength(0)
-                    equalizer?.usePreset(0)
-                    presetReverb?.preset = 0
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
