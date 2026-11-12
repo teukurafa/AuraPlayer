@@ -35,7 +35,6 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     
-    // Legacy AudioEffect (fallback)
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
     private var presetReverb: PresetReverb? = null
@@ -46,22 +45,18 @@ class PlaybackService : MediaSessionService() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var audioFocusManager: AudioFocusManager? = null
     
-    // ViPER DSP
     private var viperProcessor: ViperAudioProcessor? = null
 
     override fun onCreate() {
         super.onCreate()
         
-        // Buat ViperAudioProcessor
         viperProcessor = ViperAudioProcessor()
         val processors = arrayOf<AudioProcessor>(viperProcessor!!)
         
-        // Buat AudioSink dengan processor kita
         val audioSink = DefaultAudioSink.Builder(this)
             .setAudioProcessors(processors)
             .build()
         
-        // RenderersFactory dengan AudioSink kustom
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: android.content.Context,
@@ -217,29 +212,32 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                "SET_BASS_LEVEL" -> viperProcessor?.bassGain = args.getShort("level", 0) / 100f
+                "SET_BASS_LEVEL" -> {
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    viperProcessor?.bassGain = level
+                }
                 "SET_EQ_BAND" -> {
-                    val band = args.getShort("band", 0)
-                    val level = args.getShort("level", 0) / 100f
+                    val band = args.getShort("band", 0).toInt()
+                    val level = args.getShort("level", 0).toInt() / 100f
                     when (band) {
                         0 -> viperProcessor?.eqLowGain = level
                         1 -> viperProcessor?.eqMidGain = level
                         2 -> viperProcessor?.eqHighGain = level
                     }
                 }
-                "SET_CLARITY" -> viperProcessor?.clarityGain = args.getShort("level", 0) / 100f
+                "SET_CLARITY" -> {
+                    val level = args.getShort("level", 0).toInt() / 100f
+                    viperProcessor?.clarityGain = level
+                }
                 "SET_REVERB_PRESET" -> {
-                    // Fallback ke legacy
                     presetReverb?.preset = args.getShort("preset", 0)
                 }
                 "SET_VIRTUALIZER_LEVEL" -> {
-                    // Fallback ke legacy
                     virtualizer?.setStrength(args.getShort("level", 0))
                 }
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
                 "SET_PREAMP" -> {
-                    // Pre-amp via bass boost
-                    val level = args.getShort("level", 0) / 100f
+                    val level = args.getShort("level", 0).toInt() / 100f
                     viperProcessor?.bassGain = level * 1.5f
                 }
                 "RESET_EFFECTS" -> {
@@ -261,7 +259,6 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         releaseLocks()
         audioFocusManager?.abandonFocus()
-        viperProcessor?.release()
         bassBoost?.release()
         equalizer?.release()
         presetReverb?.release()
