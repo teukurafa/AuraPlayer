@@ -214,6 +214,7 @@ fun PlayerScreen(
     
     // ViPER status
     var viperStatus by remember { mutableStateOf("Disabled") }
+    var nativeEnabled by remember { mutableStateOf(false) }
 
     var isFullscreen by remember { mutableStateOf(false) }
     
@@ -240,7 +241,7 @@ fun PlayerScreen(
         isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
     }
 
-    // KUNCI PERBAIKAN: Sinkronisasi state saat PlayerScreen pertama kali dimuat
+    // KUNCI: Sinkronisasi state saat PlayerScreen pertama kali dimuat
     LaunchedEffect(controller) {
         if (controller != null) {
             syncStateFromController(controller)
@@ -251,6 +252,7 @@ fun PlayerScreen(
     LaunchedEffect(Unit) {
         while (true) {
             viperStatus = prefs.getString("viper_status", "Disabled") ?: "Disabled"
+            nativeEnabled = prefs.getBoolean("native_enabled", false)
             delay(1000)
         }
     }
@@ -864,6 +866,33 @@ fun PlayerScreen(
                             else -> Color.Gray
                         }
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Toggle Native
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Enable ViPER Native", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Aktifkan pemrosesan DSP native (experimental)", color = Color.Gray, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = nativeEnabled,
+                            onCheckedChange = { 
+                                nativeEnabled = it
+                                prefs.edit().putBoolean("native_enabled", it).apply()
+                                val args = Bundle().apply { putBoolean("enabled", it) }
+                                val cmd = SessionCommand("TOGGLE_NATIVE", Bundle.EMPTY)
+                                controller?.sendCustomCommand(cmd, args)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color(0xFF1DB954),
+                                checkedTrackColor = Color(0xFF1DB954).copy(alpha = 0.5f)
+                            )
+                        )
+                    }
                     Spacer(modifier = Modifier.height(20.dp))
 
                     Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
