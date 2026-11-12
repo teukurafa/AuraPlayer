@@ -1,5 +1,6 @@
 package com.aura.player
 
+import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -12,7 +13,7 @@ class ViperAudioProcessor : BaseAudioProcessor() {
     private var sampleRate = 44100
     private var channelCount = 2
     private var isNativeAvailable = false
-    private var inputEncoding = AudioProcessor.AudioFormat.ENCODING_PCM_16BIT
+    private var inputEncoding = C.ENCODING_PCM_16BIT
 
     var bassGain: Float = 0f
         set(value) { field = value; if (isNativeAvailable) ViperEngine.setBass(value) }
@@ -39,15 +40,12 @@ class ViperAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        // Simpan posisi awal
         val originalPosition = inputBuffer.position()
-        
         val outputBuffer = replaceOutputBuffer(remaining)
         
         if (isNativeAvailable) {
             try {
-                if (inputEncoding == AudioProcessor.AudioFormat.ENCODING_PCM_FLOAT) {
-                    // Input Float PCM (32-bit)
+                if (inputEncoding == C.ENCODING_PCM_FLOAT) {
                     val floatBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
                     val samples = FloatArray(floatBuffer.remaining())
                     floatBuffer.get(samples)
@@ -57,7 +55,6 @@ class ViperAudioProcessor : BaseAudioProcessor() {
                     
                     outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(samples)
                 } else {
-                    // Input PCM 16-bit: konversi ke float, proses, konversi balik
                     val shortBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
                     val shortSamples = ShortArray(shortBuffer.remaining())
                     shortBuffer.get(shortSamples)
@@ -74,13 +71,11 @@ class ViperAudioProcessor : BaseAudioProcessor() {
                 
                 outputBuffer.flip()
             } catch (e: Exception) {
-                // Fallback: passthrough
                 inputBuffer.position(originalPosition)
                 outputBuffer.put(inputBuffer)
                 outputBuffer.flip()
             }
         } else {
-            // Passthrough
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
         }
