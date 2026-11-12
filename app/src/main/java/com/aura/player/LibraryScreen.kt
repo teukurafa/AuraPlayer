@@ -67,6 +67,9 @@ fun LibraryScreen(
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
     var isCurrentlyPlaying by remember { mutableStateOf(false) }
     
+    // KUNCI: Flag untuk mencegah double scan saat pertama buka
+    var firstLoad by remember { mutableStateOf(true) }
+    
     val sortOptions = listOf(
         "Judul A-Z", "Judul Z-A",
         "Artis A-Z", "Artis Z-A",
@@ -75,7 +78,6 @@ fun LibraryScreen(
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
 
-    // Fungsi untuk menyimpan preferensi
     fun savePrefs() {
         prefs.edit()
             .putString("filter_type", filterType)
@@ -85,7 +87,6 @@ fun LibraryScreen(
             .apply()
     }
 
-    // Fungsi untuk memfilter dan mengurutkan
     fun applyFilterAndSort() {
         var result = mediaList
         if (searchQuery.isNotBlank()) {
@@ -109,7 +110,6 @@ fun LibraryScreen(
         }
     }
 
-    // Fungsi untuk memindai media
     fun performScan() {
         isLoading = true
         errorMessage = null
@@ -130,15 +130,18 @@ fun LibraryScreen(
         }
     }
 
-    // Izin
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) performScan() else errorMessage = "Izin ditolak."
+        if (allGranted) {
+            firstLoad = false
+            performScan()
+        } else {
+            errorMessage = "Izin ditolak."
+        }
     }
 
-    // Pantau perubahan lagu yang diputar
     DisposableEffect(controller) {
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -154,7 +157,7 @@ fun LibraryScreen(
         onDispose { controller?.removeListener(listener) }
     }
 
-    // Muat preferensi dan mulai scan saat pertama kali dibuka
+    // KUNCI: Scan pertama kali (hanya sekali)
     LaunchedEffect(Unit) {
         val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
@@ -165,22 +168,22 @@ fun LibraryScreen(
             ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED 
         }
         if (allGranted) {
+            firstLoad = false
             performScan()
         } else {
             permissionLauncher.launch(permissions)
         }
     }
 
-    // Setiap kali filter berubah, simpan preferensi dan scan ulang
+    // KUNCI: Setiap filter berubah, simpan preferensi dan scan ulang
     LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
         savePrefs()
-        performScan() // Selalu scan ulang saat filter berubah
+        if (!firstLoad) {
+            performScan()
+        }
     }
     
-    // Setiap kali search atau sort berubah, filter dan urutkan ulang
-    LaunchedEffect(searchQuery, sortOption) { 
-        applyFilterAndSort() 
-    }
+    LaunchedEffect(searchQuery, sortOption) { applyFilterAndSort() }
 
     Scaffold(
         topBar = {
@@ -333,7 +336,6 @@ fun LibraryScreen(
                                     controller?.play()
                                     scope.launch { playlistRepo.addToHistory(media) }
                                     
-                                    // Jika video, langsung kembali ke Player
                                     if (media.isVideo) {
                                         onBack()
                                     }
