@@ -215,7 +215,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         releaseLocks()
         audioFocusManager?.abandonFocus()
-        viperProcessor?.onFlush()
+        // GANTI: viperProcessor?.onFlush() → tidak bisa diakses (protected)
+        // Kita tidak perlu memanggil onFlush di sini. Media3 akan memanggilnya otomatis.
         mediaSession?.run {
             player.release()
             release()
