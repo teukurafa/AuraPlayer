@@ -19,10 +19,7 @@ class ViperAudioProcessor(private val context: Context) : BaseAudioProcessor() {
     private var isNativeAvailable = false
     private var inputEncoding = C.ENCODING_PCM_16BIT
 
-    // Flag untuk mengaktifkan native processing (bisa diubah dari UI)
     var nativeProcessing: Boolean = false
-    
-    // Flag untuk menonaktifkan native jika crash
     private var nativeFailed = false
 
     var bassGain: Float = 0f
@@ -75,38 +72,51 @@ class ViperAudioProcessor(private val context: Context) : BaseAudioProcessor() {
         }
         
         try {
-            val originalPosition = inputBuffer.position()
+            // Salin input ke array byte (aman)
+            val inputBytes = ByteArray(remaining)
+            inputBuffer.get(inputBytes)
             
-            if (inputEncoding == C.ENCODING_PCM_FLOAT) {
-                val floatBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
+            // Konversi ke float
+            val floatSamples = if (inputEncoding == C.ENCODING_PCM_FLOAT) {
+                val byteBuffer = ByteBuffer.wrap(inputBytes).order(ByteOrder.nativeOrder())
+                val floatBuffer = byteBuffer.asFloatBuffer()
                 val samples = FloatArray(floatBuffer.remaining())
                 floatBuffer.get(samples)
-                
-                val numFrames = samples.size / channelCount
-                ViperEngine.process(samples, numFrames)
-                
-                outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(samples)
+                samples
             } else {
-                val shortBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+                val byteBuffer = ByteBuffer.wrap(inputBytes).order(ByteOrder.nativeOrder())
+                val shortBuffer = byteBuffer.asShortBuffer()
                 val shortSamples = ShortArray(shortBuffer.remaining())
                 shortBuffer.get(shortSamples)
-                
-                val floatSamples = FloatArray(shortSamples.size) { shortSamples[it] / 32768.0f }
-                val numFrames = floatSamples.size / channelCount
-                ViperEngine.process(floatSamples, numFrames)
-                
+                FloatArray(shortSamples.size) { shortSamples[it] / 32768.0f }
+            }
+            
+            // Proses dengan native
+            val numFrames = floatSamples.size / channelCount
+            ViperEngine.process(floatSamples, numFrames)
+            
+            // Konversi kembali ke byte
+            if (inputEncoding == C.ENCODING_PCM_FLOAT) {
+                val outByteBuffer = ByteBuffer.allocate(floatSamples.size * 4).order(ByteOrder.nativeOrder())
+                outByteBuffer.asFloatBuffer().put(floatSamples)
+                outputBuffer.put(outByteBuffer.array())
+            } else {
                 val outShort = ShortArray(floatSamples.size) { 
                     (floatSamples[it] * 32767.0f).toInt().coerceIn(-32768, 32767).toShort() 
                 }
-                outputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer().put(outShort)
+                val outByteBuffer = ByteBuffer.allocate(outShort.size * 2).order(ByteOrder.nativeOrder())
+                outByteBuffer.asShortBuffer().put(outShort)
+                outputBuffer.put(outByteBuffer.array())
             }
             
-            inputBuffer.position(originalPosition)
             outputBuffer.flip()
         } catch (e: Exception) {
+            Log.e(TAG, "Process failed: ${e.message}")
             nativeFailed = true
             updateStatus("Process failed: ${e.message}")
-            outputBuffer.put(inputBuffer)
+            // Fallback: passthrough (input sudah terpakai, jadi kita tidak bisa mengembalikannya)
+            // Kita isi output dengan silence (0)
+            outputBuffer.put(ByteArray(remaining))
             outputBuffer.flip()
         }
     }
