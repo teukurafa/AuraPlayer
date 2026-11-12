@@ -38,11 +38,19 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_aura_player_ViperEngine_nativeProcess(JNIEnv* env, jobject, jfloatArray buffer, jint numFrames) {
     if (gDspEngine == nullptr || !gEnabled) return;
     
-    // Gunakan GetPrimitiveArrayCritical untuk performa
+    jsize len = env->GetArrayLength(buffer);
     jfloat* buf = (jfloat*)env->GetPrimitiveArrayCritical(buffer, nullptr);
     if (buf != nullptr) {
+        // Log sekali saja (frame pertama) untuk memastikan process() dipanggil
+        static bool logged = false;
+        if (!logged) {
+            LOGI("process() called: len=%d, frames=%d, firstSample=%.4f", len, numFrames, buf[0]);
+            logged = true;
+        }
         gDspEngine->process(buf, numFrames);
         env->ReleasePrimitiveArrayCritical(buffer, buf, 0);
+    } else {
+        LOGE("GetPrimitiveArrayCritical returned null");
     }
 }
 
