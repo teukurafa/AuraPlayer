@@ -75,21 +75,7 @@ fun LibraryScreen(
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
 
-    DisposableEffect(controller) {
-        val listener = object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                currentPlayingUri = mediaItem?.localConfiguration?.uri?.toString()
-            }
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isCurrentlyPlaying = playing
-            }
-        }
-        controller?.addListener(listener)
-        currentPlayingUri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
-        isCurrentlyPlaying = controller?.isPlaying ?: false
-        onDispose { controller?.removeListener(listener) }
-    }
-
+    // Fungsi untuk menyimpan preferensi
     fun savePrefs() {
         prefs.edit()
             .putString("filter_type", filterType)
@@ -99,6 +85,7 @@ fun LibraryScreen(
             .apply()
     }
 
+    // Fungsi untuk memfilter dan mengurutkan
     fun applyFilterAndSort() {
         var result = mediaList
         if (searchQuery.isNotBlank()) {
@@ -122,6 +109,7 @@ fun LibraryScreen(
         }
     }
 
+    // Fungsi untuk memindai media
     fun performScan() {
         isLoading = true
         errorMessage = null
@@ -142,6 +130,7 @@ fun LibraryScreen(
         }
     }
 
+    // Izin
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -149,6 +138,23 @@ fun LibraryScreen(
         if (allGranted) performScan() else errorMessage = "Izin ditolak."
     }
 
+    // Pantau perubahan lagu yang diputar
+    DisposableEffect(controller) {
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentPlayingUri = mediaItem?.localConfiguration?.uri?.toString()
+            }
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isCurrentlyPlaying = playing
+            }
+        }
+        controller?.addListener(listener)
+        currentPlayingUri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        isCurrentlyPlaying = controller?.isPlaying ?: false
+        onDispose { controller?.removeListener(listener) }
+    }
+
+    // Muat preferensi dan mulai scan saat pertama kali dibuka
     LaunchedEffect(Unit) {
         val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
@@ -158,15 +164,23 @@ fun LibraryScreen(
         val allGranted = permissions.all { 
             ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED 
         }
-        if (allGranted) performScan() else permissionLauncher.launch(permissions)
+        if (allGranted) {
+            performScan()
+        } else {
+            permissionLauncher.launch(permissions)
+        }
     }
 
+    // Setiap kali filter berubah, simpan preferensi dan scan ulang
     LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
         savePrefs()
-        if (mediaList.isNotEmpty()) performScan()
+        performScan() // Selalu scan ulang saat filter berubah
     }
     
-    LaunchedEffect(searchQuery, sortOption) { applyFilterAndSort() }
+    // Setiap kali search atau sort berubah, filter dan urutkan ulang
+    LaunchedEffect(searchQuery, sortOption) { 
+        applyFilterAndSort() 
+    }
 
     Scaffold(
         topBar = {
@@ -301,29 +315,29 @@ fun LibraryScreen(
                                     else Color.Transparent
                                 )
                                 .clickable {
-    val index = filteredList.indexOf(media)
-    val items = filteredList.map { m ->
-        MediaItem.Builder()
-            .setUri(m.uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(m.title)
-                    .setArtist(m.artist)
-                    .setAlbumTitle(m.album)
-                    .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
-                    .build()
-            ).build()
-    }
-    controller?.setMediaItems(items, index, 0)
-    controller?.prepare()
-    controller?.play()
-    scope.launch { playlistRepo.addToHistory(media) }
-    
-    // Jika video, langsung kembali ke Player
-    if (media.isVideo) {
-        onBack()
-    }
-}
+                                    val index = filteredList.indexOf(media)
+                                    val items = filteredList.map { m ->
+                                        MediaItem.Builder()
+                                            .setUri(m.uri)
+                                            .setMediaMetadata(
+                                                MediaMetadata.Builder()
+                                                    .setTitle(m.title)
+                                                    .setArtist(m.artist)
+                                                    .setAlbumTitle(m.album)
+                                                    .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
+                                                    .build()
+                                            ).build()
+                                    }
+                                    controller?.setMediaItems(items, index, 0)
+                                    controller?.prepare()
+                                    controller?.play()
+                                    scope.launch { playlistRepo.addToHistory(media) }
+                                    
+                                    // Jika video, langsung kembali ke Player
+                                    if (media.isVideo) {
+                                        onBack()
+                                    }
+                                }
                                 .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
