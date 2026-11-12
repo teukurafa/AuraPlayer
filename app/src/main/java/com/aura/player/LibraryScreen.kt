@@ -301,25 +301,29 @@ fun LibraryScreen(
                                     else Color.Transparent
                                 )
                                 .clickable {
-                                    val index = filteredList.indexOf(media)
-                                    val items = filteredList.map { m ->
-                                        MediaItem.Builder()
-                                            .setUri(m.uri)
-                                            .setMediaMetadata(
-                                                MediaMetadata.Builder()
-                                                    .setTitle(m.title)
-                                                    .setArtist(m.artist)
-                                                    .setAlbumTitle(m.album)
-                                                    .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
-                                                    .build()
-                                            ).build()
-                                    }
-                                    controller?.setMediaItems(items, index, 0)
-                                    controller?.prepare()
-                                    controller?.play()
-                                    // Catat ke riwayat
-                                    scope.launch { playlistRepo.addToHistory(media) }
-                                }
+    val index = filteredList.indexOf(media)
+    val items = filteredList.map { m ->
+        MediaItem.Builder()
+            .setUri(m.uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(m.title)
+                    .setArtist(m.artist)
+                    .setAlbumTitle(m.album)
+                    .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
+                    .build()
+            ).build()
+    }
+    controller?.setMediaItems(items, index, 0)
+    controller?.prepare()
+    controller?.play()
+    scope.launch { playlistRepo.addToHistory(media) }
+    
+    // Jika video, langsung kembali ke Player
+    if (media.isVideo) {
+        onBack()
+    }
+}
                                 .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
