@@ -164,6 +164,10 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
             controller = controller,
             onBack = { currentScreen = "player" }
         )
+        "bookmarks" -> BookmarksScreen(
+            controller = controller,
+            onBack = { currentScreen = "player" }
+        )
         else -> PlayerScreen(
             controller = controller,
             activity = activity,
@@ -171,7 +175,8 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
             onOpenLibrary = { currentScreen = "library" },
             onOpenPlaylist = { currentScreen = "playlist" },
             onOpenFavorites = { currentScreen = "favorites" },
-            onOpenHistory = { currentScreen = "history" }
+            onOpenHistory = { currentScreen = "history" },
+            onOpenBookmarks = { currentScreen = "bookmarks" }
         )
     }
 }
@@ -185,7 +190,8 @@ fun PlayerScreen(
     onOpenLibrary: () -> Unit,
     onOpenPlaylist: () -> Unit,
     onOpenFavorites: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    onOpenBookmarks: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -216,6 +222,7 @@ fun PlayerScreen(
     var abRepeatEnabled by remember { mutableStateOf(false) }
     
     val repository = remember { PlaylistRepository(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     BackHandler(enabled = isFullscreen) {
         isFullscreen = false
@@ -301,7 +308,7 @@ fun PlayerScreen(
         }
     }
 
-    // KUNCI PERBAIKAN: A-B Repeat loop memantau posisi setiap 100ms
+    // A-B Repeat loop
     LaunchedEffect(abRepeatEnabled, pointA, pointB, isPlaying) {
         while (isPlaying && abRepeatEnabled && pointA != null && pointB != null) {
             val pos = controller?.currentPosition ?: 0L
@@ -545,6 +552,7 @@ fun PlayerScreen(
     } else {
         // === THUMBNAIL MODE ===
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
@@ -733,9 +741,13 @@ fun PlayerScreen(
                         val title = controller?.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Bookmark"
                         scope.launch {
                             repository.addBookmark(uri, title, pos, "Bookmark di ${formatTime(pos)}")
+                            snackbarHostState.showSnackbar("Bookmark tersimpan di ${formatTime(pos)}")
                         }
                     }) {
                         Icon(Icons.Default.BookmarkAdd, "Bookmark", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { onOpenBookmarks() }) {
+                        Icon(Icons.Default.Bookmarks, "Daftar Bookmark", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = {
                         pointA = null
