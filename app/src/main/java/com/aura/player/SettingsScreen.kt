@@ -166,9 +166,9 @@ fun SettingsScreen(
                     Text("Pemutar audio & video premium all-in-one.", fontSize = 12.sp, color = Color.Gray)
                     Spacer(modifier = Modifier.height(16.dp))
                     
-                    Text(text = "Powered by", fontSize = 11.sp, color = Color.Gray)
+                    Text(text = "Created by", fontSize = 11.sp, color = Color.Gray)
                     Text(
-                        text = "Teuku Fauzi",
+                        text = "TEUKU FAUZI",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
