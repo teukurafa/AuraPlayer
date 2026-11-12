@@ -24,6 +24,18 @@ void DspEngine::release() {
 void DspEngine::process(float* buffer, int numFrames) {
     if (!enabled) return;
     
+    // DEBUG: Jika bassGain > 0, paksa efek ekstrem (2x gain)
+    // Ini untuk memastikan process() benar-benar mengubah buffer
+    if (bassGain > 0.0f) {
+        for (int i = 0; i < numFrames * channels; i++) {
+            buffer[i] = buffer[i] * 2.0f; // Paksa 2x lebih keras
+            if (buffer[i] > 1.0f) buffer[i] = 1.0f;
+            if (buffer[i] < -1.0f) buffer[i] = -1.0f;
+        }
+        return; // Skip filter, kita hanya uji apakah process() dipanggil
+    }
+    
+    // Jika semua flat, passthrough
     if (bassGain == 0.0f && clarityGain == 0.0f && 
         eqLowGain == 0.0f && eqMidGain == 0.0f && eqHighGain == 0.0f) {
         return;
