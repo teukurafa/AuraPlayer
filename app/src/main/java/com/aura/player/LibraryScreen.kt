@@ -47,10 +47,11 @@ fun LibraryScreen(
     val prefs = remember { context.getSharedPreferences("aura_library_prefs", Context.MODE_PRIVATE) }
     val playlistRepo = remember { PlaylistRepository(context) }
     
-    // KUNCI: mediaList menyimpan SEMUA media (audio + video). Filter hanya di memori.
+    // KUNCI: Load dari cache dulu (instant)
     var allMediaList by remember { mutableStateOf(MediaCache.load(context) ?: emptyList()) }
     var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
     var filterType by remember { mutableStateOf(prefs.getString("filter_type", "Semua") ?: "Semua") }
@@ -85,30 +86,25 @@ fun LibraryScreen(
             .apply()
     }
 
-    // KUNCI: Filter di memori (instan, tidak scan ulang)
     fun applyFilterAndSort() {
         var result = allMediaList
         
-        // Filter tipe
         result = when (filterType) {
             "Audio" -> result.filter { !it.isVideo }
             "Video" -> result.filter { it.isVideo }
             else -> result
         }
         
-        // Filter storage
         result = when (filterStorage) {
             "Internal" -> result.filter { it.path.contains("/emulated/0/") }
             "Eksternal" -> result.filter { !it.path.contains("/emulated/0/") }
             else -> result
         }
         
-        // Filter durasi
         if (hideShortMedia) {
             result = result.filter { it.durationMs >= 60000L }
         }
         
-        // Filter search
         if (searchQuery.isNotBlank()) {
             result = result.filter { 
                 it.title.contains(searchQuery, ignoreCase = true) || 
@@ -116,7 +112,6 @@ fun LibraryScreen(
             }
         }
         
-        // Sort
         filteredList = when (sortOption) {
             "Judul A-Z" -> result.sortedBy { it.title.lowercase() }
             "Judul Z-A" -> result.sortedByDescending { it.title.lowercase() }
@@ -132,17 +127,17 @@ fun LibraryScreen(
         }
     }
 
-    // KUNCI: Scan hanya sekali (tanpa filter, ambil semua)
-    fun performScan() {
+    // KUNCI: Full scan (manual/pertama kali)
+    fun performFullScan() {
         isLoading = true
         errorMessage = null
         scope.launch {
             try {
                 val scanned = MediaScanner.scanMedia(
                     context = context,
-                    storageType = "Semua", // Ambil semua
-                    type = "Semua",        // Audio + Video
-                    minDurationMs = 0L     // Ambil semua, filter nanti di memori
+                    storageType = "Semua",
+                    type = "Semua",
+                    minDurationMs = 0L
                 )
                 allMediaList = scanned
                 MediaCache.save(context, scanned)
@@ -155,11 +150,55 @@ fun LibraryScreen(
         }
     }
 
+    // KUNCI: Incremental scan (background, hanya file baru)
+    fun performIncrementalScan() {
+        isRefreshing = true
+        val lastScanTime = MediaCache.getLastScanTime(context)
+        scope.launch {
+            try {
+                if (lastScanTime > 0) {
+                    val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
+                    if (newMedia.isNotEmpty()) {
+                        val updatedList = allMediaList + newMedia
+                        allMediaList = updatedList
+                        MediaCache.save(context, updatedList)
+                        applyFilterAndSort()
+                    }
+                }
+            } catch (e: Exception) {
+                // Abaikan error incremental
+            } finally {
+                isRefreshing = false
+            }
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) performScan() else errorMessage = "Izin ditolak."
+        if (allGranted) performFullScan() else errorMessage = "Izin ditolak."
+    }
+
+    // KUNCI: File Picker manual (SAF) — untuk memilih file apa pun
+    val manualFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            val items = uris.map { uri ->
+                MediaItem.Builder()
+                    .setUri(uri)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "File Manual")
+                            .build()
+                    ).build()
+            }
+            controller?.setMediaItems(items)
+            controller?.prepare()
+            controller?.play()
+            onBack()
+        }
     }
 
     DisposableEffect(controller) {
@@ -177,9 +216,10 @@ fun LibraryScreen(
         onDispose { controller?.removeListener(listener) }
     }
 
-    // KUNCI: Scan sekali saat pertama buka (jika cache kosong)
+    // KUNCI: Alur saat pertama buka
     LaunchedEffect(Unit) {
         if (allMediaList.isEmpty()) {
+            // Cache kosong: full scan
             val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
             } else {
@@ -189,16 +229,17 @@ fun LibraryScreen(
                 ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED 
             }
             if (allGranted) {
-                performScan()
+                performFullScan()
             } else {
                 permissionLauncher.launch(permissions)
             }
         } else {
+            // Cache ada: tampilkan dulu, lalu incremental scan di background
             applyFilterAndSort()
+            performIncrementalScan()
         }
     }
 
-    // KUNCI: Setiap filter berubah, cukup filter di memori (TIDAK scan ulang)
     LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
         savePrefs()
         applyFilterAndSort()
@@ -216,7 +257,12 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { performScan() }) {
+                    // KUNCI: Tombol Pilih File Manual (SAF)
+                    IconButton(onClick = { manualFilePicker.launch("*/*") }) {
+                        Icon(Icons.Default.FolderOpen, "Pilih File Manual", tint = Color.White)
+                    }
+                    // KUNCI: Tombol Refresh (full scan)
+                    IconButton(onClick = { performFullScan() }) {
                         Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
                     }
                     Box {
@@ -309,13 +355,29 @@ fun LibraryScreen(
             
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${filteredList.size} media", color = Color.Gray, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${filteredList.size} media", color = Color.Gray, fontSize = 12.sp)
+                    if (isRefreshing) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 1.5.dp
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Memeriksa file baru...", color = Color.Gray, fontSize = 10.sp)
+                    }
+                }
                 Text("Sortir: $sortOption", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             }
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Memindai media...", color = Color.Gray, fontSize = 12.sp)
+                    }
                 }
             } else if (errorMessage != null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -327,7 +389,15 @@ fun LibraryScreen(
                 }
             } else if (filteredList.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(if (searchQuery.isNotBlank()) "Tidak ada hasil" else "Tidak ada media", color = Color.Gray)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Folder, null, tint = Color.Gray, modifier = Modifier.size(64.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(if (searchQuery.isNotBlank()) "Tidak ada hasil" else "Tidak ada media", color = Color.Gray)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = { manualFilePicker.launch("*/*") }) {
+                            Text("Pilih File Manual")
+                        }
+                    }
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -503,7 +573,7 @@ fun LibraryScreen(
                 editingMedia = null
                 scope.launch {
                     kotlinx.coroutines.delay(500)
-                    performScan()
+                    performFullScan()
                 }
             }
         )
@@ -539,7 +609,7 @@ fun LibraryScreen(
                                 val file = File(media.path)
                                 if (file.exists()) {
                                     file.delete()
-                                    performScan()
+                                    performFullScan()
                                 }
                             } catch (e: Exception) {
                                 errorMessage = "Gagal menghapus: ${e.message}"
