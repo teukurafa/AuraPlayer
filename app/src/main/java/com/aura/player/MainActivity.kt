@@ -77,6 +77,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    // KUNCI: Intent Handling — saat aplikasi sudah terbuka dan menerima Intent baru
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
 }
 
 @Composable
@@ -126,6 +132,27 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
         controllerFuture = future
         future.addListener({ controller = future.get() }, MoreExecutors.directExecutor())
         onDispose { controllerFuture?.let { MediaController.releaseFuture(it) } }
+    }
+
+    // KUNCI: Intent Handling — saat aplikasi pertama kali dibuka dari File Manager ("Buka dengan")
+    LaunchedEffect(controller) {
+        if (activity != null && controller != null) {
+            val intentUri = activity.intent?.data
+            if (intentUri != null) {
+                val mediaItem = MediaItem.Builder()
+                    .setUri(intentUri)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(intentUri.lastPathSegment?.substringAfterLast("/") ?: "File dari Luar")
+                            .build()
+                    ).build()
+                controller.setMediaItem(mediaItem)
+                controller.prepare()
+                controller.play()
+                // Reset intent agar tidak diputar ulang saat recomposition
+                activity.intent.data = null
+            }
+        }
     }
 
     BackHandler(enabled = currentScreen != "player") {
@@ -215,7 +242,6 @@ fun PlayerScreen(
     var reverbPreset by remember { mutableStateOf(0) }
     var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
 
-    // State lirik
     var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var showLyricsOverlay by remember { mutableStateOf(true) }
 
@@ -235,7 +261,6 @@ fun PlayerScreen(
         else -> PlayerCoverState.AUDIO_NO_COVER
     }
 
-    // KUNCI: Tentukan baris lirik aktif dan berikutnya
     val currentLyricIndex = lyricLines.indexOfLast { it.timestampMs <= currentPosition }
     val currentLyric = lyricLines.getOrNull(currentLyricIndex)
     val nextLyric = lyricLines.getOrNull(currentLyricIndex + 1)
@@ -269,7 +294,6 @@ fun PlayerScreen(
         }
     }
 
-    // Load lirik saat media berubah
     LaunchedEffect(currentMediaUri) {
         if (currentMediaUri != null) {
             val lyrics = repository.getLyrics(currentMediaUri!!)
@@ -358,7 +382,6 @@ fun PlayerScreen(
         }
     }
 
-    // KUNCI: Mencegah layar mati saat video diputar
     LaunchedEffect(isPlaying, isVideo, isAudioOnly) {
         activity?.window?.let { window ->
             if (isPlaying && isVideo && !isAudioOnly) {
@@ -762,7 +785,6 @@ fun PlayerScreen(
                         }
                     }
                     
-                    // Overlay Lirik 2 baris
                     if (showLyricsOverlay && currentLyric != null && coverState != PlayerCoverState.VIDEO) {
                         Box(
                             modifier = Modifier
@@ -1089,7 +1111,6 @@ fun PlayerScreen(
             }
         }
 
-        // Dialog Editor Lirik
         if (showLyricsEditor && currentMediaUri != null) {
             LyricsEditorDialog(
                 mediaUri = currentMediaUri!!,
