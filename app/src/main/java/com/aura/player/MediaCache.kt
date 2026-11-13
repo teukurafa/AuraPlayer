@@ -8,6 +8,7 @@ object MediaCache {
     private const val PREFS_NAME = "aura_media_cache"
     private const val KEY_MEDIA_LIST = "cached_media"
     private const val KEY_CACHE_VERSION = "cache_version"
+    private const val KEY_LAST_SCAN = "last_scan_time"
     private const val CURRENT_VERSION = 1
     
     fun save(context: Context, mediaList: List<ScannedMedia>) {
@@ -34,6 +35,7 @@ object MediaCache {
                 .edit()
                 .putString(KEY_MEDIA_LIST, jsonArray.toString())
                 .putInt(KEY_CACHE_VERSION, CURRENT_VERSION)
+                .putLong(KEY_LAST_SCAN, System.currentTimeMillis())
                 .apply()
         } catch (e: Exception) {
             e.printStackTrace()
@@ -74,6 +76,12 @@ object MediaCache {
             e.printStackTrace()
             return null
         }
+    }
+    
+    // KUNCI: Dapatkan timestamp scan terakhir
+    fun getLastScanTime(context: Context): Long {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_SCAN, 0L)
     }
     
     fun clear(context: Context) {
