@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FavoriteEntity::class,
         HistoryEntity::class,
         BookmarkEntity::class,
-        ResumeEntity::class
+        ResumeEntity::class,
+        LyricEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class PlaylistDatabase : RoomDatabase() {
@@ -26,7 +27,6 @@ abstract class PlaylistDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: PlaylistDatabase? = null
         
-        // Migrasi 1 → 2: tambah tabel favorites dan history
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("""
@@ -42,7 +42,6 @@ abstract class PlaylistDatabase : RoomDatabase() {
                         PRIMARY KEY(`mediaUri`)
                     )
                 """.trimIndent())
-                
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS `history` (
                         `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -59,7 +58,6 @@ abstract class PlaylistDatabase : RoomDatabase() {
             }
         }
         
-        // Migrasi 2 → 3: tambah tabel bookmarks dan resume_positions
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("""
@@ -72,11 +70,26 @@ abstract class PlaylistDatabase : RoomDatabase() {
                         `createdAt` INTEGER NOT NULL
                     )
                 """.trimIndent())
-                
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS `resume_positions` (
                         `mediaUri` TEXT NOT NULL,
                         `positionMs` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`mediaUri`)
+                    )
+                """.trimIndent())
+            }
+        }
+        
+        // KUNCI: Migrasi 3→4 (tabel lyrics)
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `lyrics` (
+                        `mediaUri` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `lrcText` TEXT NOT NULL,
                         `updatedAt` INTEGER NOT NULL,
                         PRIMARY KEY(`mediaUri`)
                     )
@@ -91,7 +104,7 @@ abstract class PlaylistDatabase : RoomDatabase() {
                     PlaylistDatabase::class.java,
                     "aura_playlists.db"
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 INSTANCE = instance
                 instance
