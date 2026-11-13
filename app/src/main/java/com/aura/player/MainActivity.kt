@@ -29,7 +29,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -174,6 +173,14 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
     }
 }
 
+// KUNCI: State machine untuk cover art
+enum class PlayerCoverState {
+    EMPTY,           // Belum ada lagu
+    VIDEO,           // Video diputar
+    AUDIO_WITH_COVER,// Audio dengan cover
+    AUDIO_NO_COVER   // Audio tanpa cover (pakai splash_bg)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
@@ -195,6 +202,7 @@ fun PlayerScreen(
     var currentPosition by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var isVideo by remember { mutableStateOf(false) }
+    var hasMedia by remember { mutableStateOf(false) }
     var isAudioOnly by remember { mutableStateOf(false) }
     var isShuffleOn by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
@@ -214,6 +222,14 @@ fun PlayerScreen(
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // KUNCI: Tentukan state cover
+    val coverState = when {
+        !hasMedia -> PlayerCoverState.EMPTY
+        isVideo -> PlayerCoverState.VIDEO
+        currentArtwork != null -> PlayerCoverState.AUDIO_WITH_COVER
+        else -> PlayerCoverState.AUDIO_NO_COVER
+    }
+
     fun syncStateFromController(ctrl: MediaController?) {
         if (ctrl == null) return
         isPlaying = ctrl.isPlaying
@@ -221,10 +237,16 @@ fun PlayerScreen(
         duration = ctrl.duration.coerceAtLeast(0L)
         val item = ctrl.currentMediaItem
         if (item != null) {
+            hasMedia = true
             val meta = item.mediaMetadata
             currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
             currentArtist = meta.artist?.toString() ?: "Unknown Artist"
             currentArtwork = meta.artworkUri
+        } else {
+            hasMedia = false
+            currentTitle = "Tekan Pustaka"
+            currentArtist = "AuraPlayer"
+            currentArtwork = null
         }
         isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
     }
@@ -257,11 +279,17 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // KUNCI: Selalu reset artwork sebelum set nilai baru
+                currentArtwork = null
+                isVideo = false
                 if (mediaItem != null) {
+                    hasMedia = true
                     val meta = mediaItem.mediaMetadata
                     currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
                     currentArtist = meta.artist?.toString() ?: "Unknown Artist"
                     currentArtwork = meta.artworkUri
+                } else {
+                    hasMedia = false
                 }
                 duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
@@ -269,7 +297,13 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
+                    // KUNCI: Update isVideo saat player siap
+                    isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
                 }
+            }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                // KUNCI: Update isVideo saat tracks berubah
+                isVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
             }
         }
         controller?.addListener(listener)
@@ -514,7 +548,6 @@ fun PlayerScreen(
             }
             
             if (showControls) {
-                // Tombol kontrol di bawah
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -556,7 +589,6 @@ fun PlayerScreen(
                     }
                 }
                 
-                // Tombol Exit & Rotate di atas
                 IconButton(
                     onClick = { 
                         isFullscreen = false
@@ -624,53 +656,65 @@ fun PlayerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceEvenly
             ) {
+                // KUNCI: State machine untuk cover
                 Box(
                     modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF1DB954), Color(0xFF191414)))),
+                        .background(Color(0xFF191414)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isVideo && !isAudioOnly && controller != null) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = controller
-                                    useController = false
-                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            update = { view -> view.player = controller }
-                        )
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.BottomEnd
-                        ) {
-                            IconButton(
-                                onClick = { 
-                                    isFullscreen = true
-                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    when (coverState) {
+                        PlayerCoverState.VIDEO -> {
+                            AndroidView(
+                                factory = { ctx ->
+                                    PlayerView(ctx).apply {
+                                        player = controller
+                                        useController = false
+                                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    }
                                 },
-                                modifier = Modifier.padding(8.dp)
+                                modifier = Modifier.fillMaxSize(),
+                                update = { view -> view.player = controller }
+                            )
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.BottomEnd
                             ) {
-                                Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                                IconButton(
+                                    onClick = { 
+                                        isFullscreen = true
+                                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    },
+                                    modifier = Modifier.padding(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                                }
                             }
                         }
-                    } else if (currentArtwork != null) {
-                        AsyncImage(
-                            model = currentArtwork,
-                            contentDescription = "Cover",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        // KUNCI: Cover default untuk lagu tanpa cover
-                        Image(
-                            painter = painterResource(id = R.drawable.splash_bg),
-                            contentDescription = "Default Cover",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
+                        PlayerCoverState.AUDIO_WITH_COVER -> {
+                            AsyncImage(
+                                model = currentArtwork,
+                                contentDescription = "Cover",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                        PlayerCoverState.AUDIO_NO_COVER -> {
+                            Image(
+                                painter = painterResource(id = R.drawable.splash_bg),
+                                contentDescription = "Default Cover",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                        PlayerCoverState.EMPTY -> {
+                            Image(
+                                painter = painterResource(id = R.drawable.splash_bg),
+                                contentDescription = "Default Cover",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                     }
                 }
 
