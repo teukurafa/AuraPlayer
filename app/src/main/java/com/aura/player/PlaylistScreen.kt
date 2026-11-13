@@ -45,7 +45,6 @@ fun PlaylistScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     
-    // State untuk menandai lagu yang sedang diputar
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
     
     DisposableEffect(controller) {
@@ -64,7 +63,6 @@ fun PlaylistScreen(
     }
 
     if (selectedPlaylist == null) {
-        // === LAYAR DAFTAR PLAYLIST ===
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -120,7 +118,6 @@ fun PlaylistScreen(
             }
         }
     } else {
-        // === LAYAR ITEM DALAM PLAYLIST ===
         val playlist = selectedPlaylist!!
         var items by remember { mutableStateOf<List<PlaylistItemEntity>>(emptyList()) }
         
@@ -139,7 +136,6 @@ fun PlaylistScreen(
                     },
                     actions = {
                         IconButton(onClick = { 
-                            // Putar semua lagu dalam playlist
                             val mediaItems = items.map { m ->
                                 MediaItem.Builder()
                                     .setUri(m.mediaUri)
@@ -179,6 +175,25 @@ fun PlaylistScreen(
                                     if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) 
                                     else Color.Transparent
                                 )
+                                .clickable {
+                                    // KUNCI: Klik lagu untuk memutar dari posisi tersebut
+                                    val index = items.indexOf(item)
+                                    val mediaItems = items.map { m ->
+                                        MediaItem.Builder()
+                                            .setUri(m.mediaUri)
+                                            .setMediaMetadata(
+                                                MediaMetadata.Builder()
+                                                    .setTitle(m.title)
+                                                    .setArtist(m.artist)
+                                                    .setAlbumTitle(m.album)
+                                                    .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
+                                                    .build()
+                                            ).build()
+                                    }
+                                    controller?.setMediaItems(mediaItems, index, 0)
+                                    controller?.prepare()
+                                    controller?.play()
+                                }
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -238,7 +253,6 @@ fun PlaylistScreen(
         }
     }
 
-    // Dialog buat playlist baru
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
