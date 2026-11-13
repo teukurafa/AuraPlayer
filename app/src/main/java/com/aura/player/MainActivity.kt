@@ -127,23 +127,24 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
     }
 
     LaunchedEffect(controller) {
-        if (activity != null && controller != null) {
-            val intentUri = activity.intent?.data
-            if (intentUri != null) {
-                val mediaItem = MediaItem.Builder()
-                    .setUri(intentUri)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(intentUri.lastPathSegment?.substringAfterLast("/") ?: "File dari Luar")
-                            .build()
-                    ).build()
-                controller.setMediaItem(mediaItem)
-                controller.prepare()
-                controller.play()
-                activity.intent.data = null
-            }
+    val ctrl = controller
+    if (activity != null && ctrl != null) {
+        val intentUri = activity.intent?.data
+        if (intentUri != null) {
+            val mediaItem = MediaItem.Builder()
+                .setUri(intentUri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(intentUri.lastPathSegment?.substringAfterLast("/") ?: "File dari Luar")
+                        .build()
+                ).build()
+            ctrl.setMediaItem(mediaItem)
+            ctrl.prepare()
+            ctrl.play()
+            activity.intent.data = null
         }
     }
+}
 
     BackHandler(enabled = currentScreen != "player") {
         currentScreen = "player"
