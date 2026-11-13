@@ -75,4 +75,14 @@ interface PlaylistDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveResumePosition(resume: ResumeEntity)
+
+    // === LIRIK ===
+    @Query("SELECT * FROM lyrics WHERE mediaUri = :uri")
+    suspend fun getLyrics(uri: String): LyricEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLyrics(lyrics: LyricEntity)
+
+    @Query("DELETE FROM lyrics WHERE mediaUri = :uri")
+    suspend fun deleteLyrics(uri: String)
 }
