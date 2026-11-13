@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -173,12 +174,11 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
     }
 }
 
-// KUNCI: State machine untuk cover art
 enum class PlayerCoverState {
-    EMPTY,           // Belum ada lagu
-    VIDEO,           // Video diputar
-    AUDIO_WITH_COVER,// Audio dengan cover
-    AUDIO_NO_COVER   // Audio tanpa cover (pakai default_cover)
+    EMPTY,
+    VIDEO,
+    AUDIO_WITH_COVER,
+    AUDIO_NO_COVER
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -198,6 +198,7 @@ fun PlayerScreen(
     var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
     var currentArtist by remember { mutableStateOf("AuraPlayer") }
     var currentArtwork by remember { mutableStateOf<Uri?>(null) }
+    var currentMediaUri by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentPosition by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
@@ -208,10 +209,15 @@ fun PlayerScreen(
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
     var showEffectSheet by remember { mutableStateOf(false) }
+    var showLyricsEditor by remember { mutableStateOf(false) }
     var bassLevel by remember { mutableStateOf(0f) }
     var virtualizerLevel by remember { mutableStateOf(0f) }
     var reverbPreset by remember { mutableStateOf(0) }
     var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
+
+    // State lirik
+    var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var showLyricsOverlay by remember { mutableStateOf(true) }
 
     var isFullscreen by remember { mutableStateOf(false) }
     
@@ -222,13 +228,17 @@ fun PlayerScreen(
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // KUNCI: Tentukan state cover
     val coverState = when {
         !hasMedia -> PlayerCoverState.EMPTY
         isVideo -> PlayerCoverState.VIDEO
         currentArtwork != null -> PlayerCoverState.AUDIO_WITH_COVER
         else -> PlayerCoverState.AUDIO_NO_COVER
     }
+
+    // KUNCI: Tentukan baris lirik aktif dan berikutnya
+    val currentLyricIndex = lyricLines.indexOfLast { it.timestampMs <= currentPosition }
+    val currentLyric = lyricLines.getOrNull(currentLyricIndex)
+    val nextLyric = lyricLines.getOrNull(currentLyricIndex + 1)
 
     fun syncStateFromController(ctrl: MediaController?) {
         if (ctrl == null) return
@@ -242,11 +252,13 @@ fun PlayerScreen(
             currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
             currentArtist = meta.artist?.toString() ?: "Unknown Artist"
             currentArtwork = meta.artworkUri
+            currentMediaUri = item.localConfiguration?.uri?.toString()
         } else {
             hasMedia = false
             currentTitle = "Tekan Pustaka"
             currentArtist = "AuraPlayer"
             currentArtwork = null
+            currentMediaUri = null
         }
         isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
     }
@@ -254,6 +266,16 @@ fun PlayerScreen(
     LaunchedEffect(controller) {
         if (controller != null) {
             syncStateFromController(controller)
+        }
+    }
+
+    // Load lirik saat media berubah
+    LaunchedEffect(currentMediaUri) {
+        if (currentMediaUri != null) {
+            val lyrics = repository.getLyrics(currentMediaUri!!)
+            lyricLines = if (lyrics != null) LrcParser.parse(lyrics.lrcText) else emptyList()
+        } else {
+            lyricLines = emptyList()
         }
     }
 
@@ -279,7 +301,6 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                // KUNCI: Selalu reset artwork sebelum set nilai baru
                 currentArtwork = null
                 isVideo = false
                 if (mediaItem != null) {
@@ -288,8 +309,10 @@ fun PlayerScreen(
                     currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
                     currentArtist = meta.artist?.toString() ?: "Unknown Artist"
                     currentArtwork = meta.artworkUri
+                    currentMediaUri = mediaItem.localConfiguration?.uri?.toString()
                 } else {
                     hasMedia = false
+                    currentMediaUri = null
                 }
                 duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                 isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
@@ -297,12 +320,10 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
-                    // KUNCI: Update isVideo saat player siap
                     isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
                 }
             }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                // KUNCI: Update isVideo saat tracks berubah
                 isVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
             }
         }
@@ -639,6 +660,11 @@ fun PlayerScreen(
                             Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat",
                                 tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray)
                         }
+                        IconButton(onClick = { 
+                            if (currentMediaUri != null) showLyricsEditor = true
+                        }) {
+                            Icon(Icons.Default.Subtitles, "Lirik", tint = if (lyricLines.isNotEmpty()) MaterialTheme.colorScheme.primary else Color.White)
+                        }
                         IconButton(onClick = { showEffectSheet = true }) {
                             Icon(Icons.Default.Equalizer, "Efek", tint = Color.White)
                         }
@@ -656,13 +682,13 @@ fun PlayerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceEvenly
             ) {
-                // KUNCI: State machine untuk cover
                 Box(
                     modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF191414)),
                     contentAlignment = Alignment.Center
                 ) {
+                    // Cover art
                     when (coverState) {
                         PlayerCoverState.VIDEO -> {
                             AndroidView(
@@ -692,16 +718,16 @@ fun PlayerScreen(
                             }
                         }
                         PlayerCoverState.AUDIO_WITH_COVER -> {
-    AsyncImage(
-        model = currentArtwork,
-        contentDescription = "Cover",
-        modifier = Modifier.fillMaxSize(),
-        contentScale = ContentScale.Crop,
-        placeholder = painterResource(id = R.drawable.default_cover),
-        error = painterResource(id = R.drawable.default_cover),
-        fallback = painterResource(id = R.drawable.default_cover)
-    )
-}
+                            AsyncImage(
+                                model = currentArtwork,
+                                contentDescription = "Cover",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                placeholder = painterResource(id = R.drawable.default_cover),
+                                error = painterResource(id = R.drawable.default_cover),
+                                fallback = painterResource(id = R.drawable.default_cover)
+                            )
+                        }
                         PlayerCoverState.AUDIO_NO_COVER -> {
                             Image(
                                 painter = painterResource(id = R.drawable.default_cover),
@@ -717,6 +743,52 @@ fun PlayerScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
+                        }
+                    }
+                    
+                    // KUNCI: Overlay Lirik 2 baris di atas cover art
+                    if (showLyricsOverlay && currentLyric != null && coverState != PlayerCoverState.VIDEO) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.9f)
+                                        )
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 20.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                // Baris aktif (hijau, tebal)
+                                Text(
+                                    text = currentLyric.text,
+                                    color = Color(0xFF1DB954),
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                // Baris berikutnya (abu-abu, lebih kecil)
+                                if (nextLyric != null) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = nextLyric.text,
+                                        color = Color.White.copy(alpha = 0.6f),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1001,6 +1073,25 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.height(40.dp))
                 }
             }
+        }
+
+        // Dialog Editor Lirik
+        if (showLyricsEditor && currentMediaUri != null) {
+            LyricsEditorDialog(
+                mediaUri = currentMediaUri!!,
+                title = currentTitle,
+                artist = currentArtist,
+                controller = controller,
+                repository = repository,
+                onDismiss = { showLyricsEditor = false },
+                onSaved = {
+                    showLyricsEditor = false
+                    scope.launch {
+                        val lyrics = repository.getLyrics(currentMediaUri!!)
+                        lyricLines = if (lyrics != null) LrcParser.parse(lyrics.lrcText) else emptyList()
+                    }
+                }
+            )
         }
     }
 }
