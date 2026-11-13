@@ -47,8 +47,8 @@ fun LibraryScreen(
     val prefs = remember { context.getSharedPreferences("aura_library_prefs", Context.MODE_PRIVATE) }
     val playlistRepo = remember { PlaylistRepository(context) }
     
-    // KUNCI: Load dari cache dulu (instant)
-    var mediaList by remember { mutableStateOf(MediaCache.load(context) ?: emptyList()) }
+    // KUNCI: mediaList menyimpan SEMUA media (audio + video). Filter hanya di memori.
+    var allMediaList by remember { mutableStateOf(MediaCache.load(context) ?: emptyList()) }
     var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -85,14 +85,38 @@ fun LibraryScreen(
             .apply()
     }
 
+    // KUNCI: Filter di memori (instan, tidak scan ulang)
     fun applyFilterAndSort() {
-        var result = mediaList
+        var result = allMediaList
+        
+        // Filter tipe
+        result = when (filterType) {
+            "Audio" -> result.filter { !it.isVideo }
+            "Video" -> result.filter { it.isVideo }
+            else -> result
+        }
+        
+        // Filter storage
+        result = when (filterStorage) {
+            "Internal" -> result.filter { it.path.contains("/emulated/0/") }
+            "Eksternal" -> result.filter { !it.path.contains("/emulated/0/") }
+            else -> result
+        }
+        
+        // Filter durasi
+        if (hideShortMedia) {
+            result = result.filter { it.durationMs >= 60000L }
+        }
+        
+        // Filter search
         if (searchQuery.isNotBlank()) {
             result = result.filter { 
                 it.title.contains(searchQuery, ignoreCase = true) || 
                 it.artist.contains(searchQuery, ignoreCase = true) 
             }
         }
+        
+        // Sort
         filteredList = when (sortOption) {
             "Judul A-Z" -> result.sortedBy { it.title.lowercase() }
             "Judul Z-A" -> result.sortedByDescending { it.title.lowercase() }
@@ -108,6 +132,7 @@ fun LibraryScreen(
         }
     }
 
+    // KUNCI: Scan hanya sekali (tanpa filter, ambil semua)
     fun performScan() {
         isLoading = true
         errorMessage = null
@@ -115,12 +140,12 @@ fun LibraryScreen(
             try {
                 val scanned = MediaScanner.scanMedia(
                     context = context,
-                    storageType = filterStorage,
-                    type = filterType,
-                    minDurationMs = if (hideShortMedia) 60000L else 0L
+                    storageType = "Semua", // Ambil semua
+                    type = "Semua",        // Audio + Video
+                    minDurationMs = 0L     // Ambil semua, filter nanti di memori
                 )
-                mediaList = scanned
-                MediaCache.save(context, scanned) // Simpan ke cache
+                allMediaList = scanned
+                MediaCache.save(context, scanned)
                 applyFilterAndSort()
             } catch (e: Exception) {
                 errorMessage = "Gagal memindai: ${e.message}"
@@ -152,9 +177,9 @@ fun LibraryScreen(
         onDispose { controller?.removeListener(listener) }
     }
 
-    // KUNCI: Jika cache kosong, scan. Jika cache ada, langsung tampilkan.
+    // KUNCI: Scan sekali saat pertama buka (jika cache kosong)
     LaunchedEffect(Unit) {
-        if (mediaList.isEmpty()) {
+        if (allMediaList.isEmpty()) {
             val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
             } else {
@@ -173,6 +198,7 @@ fun LibraryScreen(
         }
     }
 
+    // KUNCI: Setiap filter berubah, cukup filter di memori (TIDAK scan ulang)
     LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
         savePrefs()
         applyFilterAndSort()
@@ -190,7 +216,6 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
-                    // Tombol Refresh Manual
                     IconButton(onClick = { performScan() }) {
                         Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
                     }
