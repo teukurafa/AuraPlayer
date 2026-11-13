@@ -178,7 +178,7 @@ enum class PlayerCoverState {
     EMPTY,           // Belum ada lagu
     VIDEO,           // Video diputar
     AUDIO_WITH_COVER,// Audio dengan cover
-    AUDIO_NO_COVER   // Audio tanpa cover (pakai splash_bg)
+    AUDIO_NO_COVER   // Audio tanpa cover (pakai default_cover)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -701,7 +701,7 @@ fun PlayerScreen(
                         }
                         PlayerCoverState.AUDIO_NO_COVER -> {
                             Image(
-                                painter = painterResource(id = R.drawable.splash_bg),
+                                painter = painterResource(id = R.drawable.default_cover),
                                 contentDescription = "Default Cover",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
@@ -709,7 +709,7 @@ fun PlayerScreen(
                         }
                         PlayerCoverState.EMPTY -> {
                             Image(
-                                painter = painterResource(id = R.drawable.splash_bg),
+                                painter = painterResource(id = R.drawable.default_cover),
                                 contentDescription = "Default Cover",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
