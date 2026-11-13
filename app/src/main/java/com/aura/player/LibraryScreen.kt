@@ -47,7 +47,8 @@ fun LibraryScreen(
     val prefs = remember { context.getSharedPreferences("aura_library_prefs", Context.MODE_PRIVATE) }
     val playlistRepo = remember { PlaylistRepository(context) }
     
-    var mediaList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
+    // KUNCI: Load dari cache dulu (instant)
+    var mediaList by remember { mutableStateOf(MediaCache.load(context) ?: emptyList()) }
     var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -66,9 +67,6 @@ fun LibraryScreen(
     
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
     var isCurrentlyPlaying by remember { mutableStateOf(false) }
-    
-    // KUNCI: Flag untuk mencegah double scan saat pertama buka
-    var firstLoad by remember { mutableStateOf(true) }
     
     val sortOptions = listOf(
         "Judul A-Z", "Judul Z-A",
@@ -115,12 +113,14 @@ fun LibraryScreen(
         errorMessage = null
         scope.launch {
             try {
-                mediaList = MediaScanner.scanMedia(
+                val scanned = MediaScanner.scanMedia(
                     context = context,
                     storageType = filterStorage,
                     type = filterType,
                     minDurationMs = if (hideShortMedia) 60000L else 0L
                 )
+                mediaList = scanned
+                MediaCache.save(context, scanned) // Simpan ke cache
                 applyFilterAndSort()
             } catch (e: Exception) {
                 errorMessage = "Gagal memindai: ${e.message}"
@@ -134,12 +134,7 @@ fun LibraryScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) {
-            firstLoad = false
-            performScan()
-        } else {
-            errorMessage = "Izin ditolak."
-        }
+        if (allGranted) performScan() else errorMessage = "Izin ditolak."
     }
 
     DisposableEffect(controller) {
@@ -157,30 +152,30 @@ fun LibraryScreen(
         onDispose { controller?.removeListener(listener) }
     }
 
-    // KUNCI: Scan pertama kali (hanya sekali)
+    // KUNCI: Jika cache kosong, scan. Jika cache ada, langsung tampilkan.
     LaunchedEffect(Unit) {
-        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+        if (mediaList.isEmpty()) {
+            val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+            } else {
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            val allGranted = permissions.all { 
+                ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED 
+            }
+            if (allGranted) {
+                performScan()
+            } else {
+                permissionLauncher.launch(permissions)
+            }
         } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-        val allGranted = permissions.all { 
-            ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED 
-        }
-        if (allGranted) {
-            firstLoad = false
-            performScan()
-        } else {
-            permissionLauncher.launch(permissions)
+            applyFilterAndSort()
         }
     }
 
-    // KUNCI: Setiap filter berubah, simpan preferensi dan scan ulang
     LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
         savePrefs()
-        if (!firstLoad) {
-            performScan()
-        }
+        applyFilterAndSort()
     }
     
     LaunchedEffect(searchQuery, sortOption) { applyFilterAndSort() }
@@ -195,6 +190,10 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
+                    // Tombol Refresh Manual
+                    IconButton(onClick = { performScan() }) {
+                        Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
+                    }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
                             Icon(Icons.Default.Sort, "Sort", tint = Color.White)
