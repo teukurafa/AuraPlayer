@@ -111,4 +111,20 @@ class PlaylistRepository(context: Context) {
     suspend fun saveResumePosition(uri: String, positionMs: Long) {
         dao.saveResumePosition(ResumeEntity(mediaUri = uri, positionMs = positionMs))
     }
+
+    // === LIRIK ===
+    suspend fun getLyrics(uri: String): LyricEntity? = dao.getLyrics(uri)
+
+    suspend fun saveLyrics(mediaUri: String, title: String, artist: String, lrcText: String) {
+        dao.saveLyrics(
+            LyricEntity(
+                mediaUri = mediaUri,
+                title = title,
+                artist = artist,
+                lrcText = lrcText
+            )
+        )
+    }
+
+    suspend fun deleteLyrics(uri: String) = dao.deleteLyrics(uri)
 }
