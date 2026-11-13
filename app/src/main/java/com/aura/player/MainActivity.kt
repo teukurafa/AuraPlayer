@@ -692,13 +692,16 @@ fun PlayerScreen(
                             }
                         }
                         PlayerCoverState.AUDIO_WITH_COVER -> {
-                            AsyncImage(
-                                model = currentArtwork,
-                                contentDescription = "Cover",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
+    AsyncImage(
+        model = currentArtwork,
+        contentDescription = "Cover",
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop,
+        placeholder = painterResource(id = R.drawable.default_cover),
+        error = painterResource(id = R.drawable.default_cover),
+        fallback = painterResource(id = R.drawable.default_cover)
+    )
+}
                         PlayerCoverState.AUDIO_NO_COVER -> {
                             Image(
                                 painter = painterResource(id = R.drawable.default_cover),
