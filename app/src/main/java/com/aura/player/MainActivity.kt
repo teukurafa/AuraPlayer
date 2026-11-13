@@ -358,6 +358,17 @@ fun PlayerScreen(
         }
     }
 
+    // KUNCI: Mencegah layar mati saat video diputar
+    LaunchedEffect(isPlaying, isVideo, isAudioOnly) {
+        activity?.window?.let { window ->
+            if (isPlaying && isVideo && !isAudioOnly) {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
     LaunchedEffect(abRepeatEnabled, pointA, pointB, isPlaying) {
         while (isPlaying && abRepeatEnabled && pointA != null && pointB != null) {
             val pos = controller?.currentPosition ?: 0L
@@ -430,6 +441,7 @@ fun PlayerScreen(
                         useController = false
                         isClickable = false
                         isFocusable = false
+                        keepScreenOn = true
                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 },
@@ -438,6 +450,7 @@ fun PlayerScreen(
                     view.player = controller
                     view.isClickable = false
                     view.isFocusable = false
+                    view.keepScreenOn = true
                     view.resizeMode = when {
                         zoomLevel < 1.1f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                         zoomLevel < 1.8f -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -688,7 +701,6 @@ fun PlayerScreen(
                         .background(Color(0xFF191414)),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Cover art
                     when (coverState) {
                         PlayerCoverState.VIDEO -> {
                             AndroidView(
@@ -696,11 +708,15 @@ fun PlayerScreen(
                                     PlayerView(ctx).apply {
                                         player = controller
                                         useController = false
+                                        keepScreenOn = true
                                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize(),
-                                update = { view -> view.player = controller }
+                                update = { view -> 
+                                    view.player = controller
+                                    view.keepScreenOn = true
+                                }
                             )
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -746,7 +762,7 @@ fun PlayerScreen(
                         }
                     }
                     
-                    // KUNCI: Overlay Lirik 2 baris di atas cover art
+                    // Overlay Lirik 2 baris
                     if (showLyricsOverlay && currentLyric != null && coverState != PlayerCoverState.VIDEO) {
                         Box(
                             modifier = Modifier
@@ -763,7 +779,6 @@ fun PlayerScreen(
                                 .padding(horizontal = 16.dp, vertical = 20.dp)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                // Baris aktif (hijau, tebal)
                                 Text(
                                     text = currentLyric.text,
                                     color = Color(0xFF1DB954),
@@ -774,7 +789,6 @@ fun PlayerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                // Baris berikutnya (abu-abu, lebih kecil)
                                 if (nextLyric != null) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
