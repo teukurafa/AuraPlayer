@@ -49,7 +49,6 @@ data class HistoryEntity(
     val playedAt: Long = System.currentTimeMillis()
 )
 
-// BARU: Tabel Bookmark
 @Entity(tableName = "bookmarks")
 data class BookmarkEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -60,10 +59,19 @@ data class BookmarkEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-// BARU: Tabel Resume (posisi terakhir)
 @Entity(tableName = "resume_positions")
 data class ResumeEntity(
     @PrimaryKey val mediaUri: String,
     val positionMs: Long,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+// BARU: Tabel Lirik (format LRC)
+@Entity(tableName = "lyrics")
+data class LyricEntity(
+    @PrimaryKey val mediaUri: String,
+    val title: String,
+    val artist: String,
+    val lrcText: String,  // Format LRC: [00:12.50]Baris lirik
     val updatedAt: Long = System.currentTimeMillis()
 )
