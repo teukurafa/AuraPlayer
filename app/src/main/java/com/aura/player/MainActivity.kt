@@ -56,7 +56,6 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -209,6 +208,8 @@ fun PlayerScreen(
     var playbackSpeed by remember { mutableStateOf(1.0f) }
     var showEffectSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
+    var showSpeedPanel by remember { mutableStateOf(false) }
+    var speedSliderValue by remember { mutableFloatStateOf(1.0f) }
     var bassLevel by remember { mutableStateOf(0f) }
     var virtualizerLevel by remember { mutableStateOf(0f) }
     var reverbPreset by remember { mutableStateOf(0) }
@@ -219,10 +220,6 @@ fun PlayerScreen(
     var pointA by remember { mutableStateOf<Long?>(null) }
     var pointB by remember { mutableStateOf<Long?>(null) }
     var abRepeatEnabled by remember { mutableStateOf(false) }
-    
-    // State untuk panel kecepatan transparan
-    var showSpeedPanel by remember { mutableStateOf(false) }
-    var speedSliderValue by remember { mutableFloatStateOf(1.0f) }
     
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -243,8 +240,6 @@ fun PlayerScreen(
         isPlaying = ctrl.isPlaying
         currentPosition = ctrl.currentPosition
         duration = ctrl.duration.coerceAtLeast(0L)
-        playbackSpeed = ctrl.playbackParameters.speed
-        speedSliderValue = playbackSpeed
         val item = ctrl.currentMediaItem
         if (item != null) {
             hasMedia = true
@@ -277,12 +272,8 @@ fun PlayerScreen(
     }
 
     BackHandler(enabled = isFullscreen) {
-        if (showSpeedPanel) {
-            showSpeedPanel = false
-        } else {
-            isFullscreen = false
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        isFullscreen = false
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     fun enterPipMode() {
@@ -513,72 +504,7 @@ fun PlayerScreen(
                 }
             }
             
-            if (showControls) {
-                Row(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 32.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { val newPos = (controller.currentPosition) - 10000L; controller.seekTo(if (newPos < 0) 0L else newPos) }) {
-                        Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(32.dp))
-                    }
-                    IconButton(onClick = { controller.seekToPreviousMediaItem() }) {
-                        Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
-                    }
-                    Box(modifier = Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF1DB954)), contentAlignment = Alignment.Center) {
-                        IconButton(onClick = { if (controller.isPlaying) controller.pause() else controller.play() }) {
-                            Icon(if (controller.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pause", tint = Color.Black, modifier = Modifier.size(36.dp))
-                        }
-                    }
-                    IconButton(onClick = { controller.seekToNextMediaItem() }) {
-                        Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
-                    }
-                    IconButton(onClick = { val newPos = (controller.currentPosition) + 10000L; controller.seekTo(if (newPos > controller.duration) controller.duration else newPos) }) {
-                        Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(32.dp))
-                    }
-                }
-                
-                // Tombol Exit (pojok kanan atas)
-                IconButton(
-                    onClick = { isFullscreen = false; activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
-                ) {
-                    Icon(Icons.Default.FullscreenExit, "Exit", tint = Color.White, modifier = Modifier.size(32.dp))
-                }
-                
-                // Tombol Rotate
-                IconButton(
-                    onClick = { 
-                        activity?.requestedOrientation = if (activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                        } else {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 64.dp)
-                ) {
-                    Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(32.dp))
-                }
-                
-                // Tombol Kecepatan (menampilkan nilai saat ini)
-                Box(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 112.dp)
-                ) {
-                    TextButton(
-                        onClick = { speedSliderValue = playbackSpeed; showSpeedPanel = true },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
-                    ) {
-                        Text(
-                            text = "${String.format(Locale.US, "%.2f", playbackSpeed)}x",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-            
-            // KUNCI: Panel Kecepatan Transparan
+            // Panel Kecepatan Transparan
             if (showSpeedPanel) {
                 Box(
                     modifier = Modifier
@@ -590,7 +516,7 @@ fun PlayerScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth(0.9f)
-                            .clickable(enabled = false) { },
+                            .clickable { },
                         colors = CardDefaults.cardColors(containerColor = Color.Black.copy(alpha = 0.85f)),
                         shape = RoundedCornerShape(16.dp)
                     ) {
@@ -599,7 +525,7 @@ fun PlayerScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "Kecepatan: ${String.format(Locale.US, "%.2f", playbackSpeed)}x",
+                                text = "Kecepatan: ${String.format("%.2f", playbackSpeed)}x",
                                 color = Color.White,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold
@@ -611,7 +537,7 @@ fun PlayerScreen(
                                 onValueChange = { newValue ->
                                     speedSliderValue = newValue
                                     val rounded = (Math.round(newValue * 20) / 20.0f)
-                                    controller?.setPlaybackSpeed(rounded)
+                                    controller.setPlaybackSpeed(rounded)
                                     playbackSpeed = rounded
                                 },
                                 valueRange = 0.25f..4.0f,
@@ -638,7 +564,7 @@ fun PlayerScreen(
                                             onClick = {
                                                 speedSliderValue = speed
                                                 playbackSpeed = speed
-                                                controller?.setPlaybackSpeed(speed)
+                                                controller.setPlaybackSpeed(speed)
                                             },
                                             label = {
                                                 Text(
@@ -666,6 +592,74 @@ fun PlayerScreen(
                                 Text("Tutup")
                             }
                         }
+                    }
+                }
+            }
+            
+            if (showControls) {
+                Row(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 32.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { val newPos = (controller.currentPosition) - 10000L; controller.seekTo(if (newPos < 0) 0L else newPos) }) {
+                        Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    IconButton(onClick = { controller.seekToPreviousMediaItem() }) {
+                        Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    Box(modifier = Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF1DB954)), contentAlignment = Alignment.Center) {
+                        IconButton(onClick = { if (controller.isPlaying) controller.pause() else controller.play() }) {
+                            Icon(if (controller.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pause", tint = Color.Black, modifier = Modifier.size(36.dp))
+                        }
+                    }
+                    IconButton(onClick = { controller.seekToNextMediaItem() }) {
+                        Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    IconButton(onClick = { val newPos = (controller.currentPosition) + 10000L; controller.seekTo(if (newPos > controller.duration) controller.duration else newPos) }) {
+                        Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
+                }
+                
+                IconButton(
+                    onClick = { isFullscreen = false; activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
+                ) {
+                    Icon(Icons.Default.FullscreenExit, "Exit", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+                
+                IconButton(
+                    onClick = { 
+                        activity?.requestedOrientation = if (activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 64.dp)
+                ) {
+                    Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+                
+                // Tombol Kecepatan di Fullscreen
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 16.dp, end = 112.dp)
+                ) {
+                    TextButton(
+                        onClick = { 
+                            speedSliderValue = playbackSpeed
+                            showSpeedPanel = true 
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                    ) {
+                        Text(
+                            text = "${playbackSpeed}x",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
                     }
                 }
             }
@@ -797,10 +791,10 @@ fun PlayerScreen(
                     Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Kecepatan: ${String.format(Locale.US, "%.2f", playbackSpeed)}x", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                        "Kecepatan: ${playbackSpeed}x", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable {
                             playbackSpeed = when (playbackSpeed) {
-                                1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 3f; 3f -> 4f; else -> 1f
+                                1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
                             }
                             controller?.setPlaybackSpeed(playbackSpeed)
                         }
