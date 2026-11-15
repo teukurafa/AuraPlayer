@@ -8,7 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
 
     steps:
     - uses: actions/checkout@v4
@@ -25,14 +24,23 @@ jobs:
       uses: gradle/actions/setup-gradle@v3
       with:
         gradle-version: '8.7'
-        # Ini default, tapi kita tegaskan agar cache disimpan
-        cache-read-only: false
 
-    - name: Build with Gradle
-      run: gradle assembleDebug --no-daemon
+    # Build Debug (untuk development)
+    - name: Build Debug APK
+      run: gradle assembleDebug
 
-    - name: Upload APK
+    - name: Upload Debug APK
       uses: actions/upload-artifact@v4
       with:
         name: AuraPlayer-Debug-APK
         path: app/build/outputs/apk/debug/app-debug.apk
+
+    # Build Release (untuk verifikasi R8)
+    - name: Build Release APK
+      run: gradle assembleRelease
+
+    - name: Upload Release APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: AuraPlayer-Release-APK
+        path: app/build/outputs/apk/release/app-release-unsigned.apk
