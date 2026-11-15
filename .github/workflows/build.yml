@@ -25,6 +25,12 @@ jobs:
       with:
         gradle-version: '8.7'
 
+    # Decode keystore dari Secrets (hanya diperlukan untuk build release)
+    - name: Decode Keystore
+      run: |
+        echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > release.keystore
+      shell: bash
+
     # Build Debug (untuk development)
     - name: Build Debug APK
       run: gradle assembleDebug
@@ -35,12 +41,23 @@ jobs:
         name: AuraPlayer-Debug-APK
         path: app/build/outputs/apk/debug/app-debug.apk
 
-    # Build Release (untuk verifikasi R8)
+    # Build Release (dengan signing)
     - name: Build Release APK
+      env:
+        KEYSTORE_PATH: ${{ github.workspace }}/release.keystore
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       run: gradle assembleRelease
 
     - name: Upload Release APK
       uses: actions/upload-artifact@v4
       with:
         name: AuraPlayer-Release-APK
-        path: app/build/outputs/apk/release/app-release-unsigned.apk
+        path: app/build/outputs/apk/release/app-release.apk
+
+    # Hapus keystore setelah build (opsional, runner memang ephemeral)
+    - name: Cleanup Keystore
+      if: always()
+      run: rm -f release.keystore
+      shell: bash
