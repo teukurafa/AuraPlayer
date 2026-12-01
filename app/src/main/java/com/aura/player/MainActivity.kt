@@ -897,7 +897,7 @@ fun PlayerScreen(
                         Text("Pustaka", color = Color.White, fontSize = 11.sp)
                     }
                     Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
-                        Icon(Icons.Default.QueueMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Playlist", color = Color.White, fontSize = 11.sp)
                     }
