@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -209,6 +210,7 @@ fun PlayerScreen(
     var showEffectSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
     var showSpeedPanel by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
     var speedSliderValue by remember { mutableFloatStateOf(1.0f) }
     var bassLevel by remember { mutableStateOf(0f) }
     var virtualizerLevel by remember { mutableStateOf(0f) }
@@ -825,7 +827,11 @@ fun PlayerScreen(
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), 
+                    horizontalArrangement = Arrangement.Center, 
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     FilterChip(
                         selected = pointA != null,
                         onClick = { pointA = controller?.currentPosition; if (pointB != null && pointB!! <= pointA!!) pointB = null },
@@ -857,6 +863,11 @@ fun PlayerScreen(
                     }) { Icon(Icons.Default.BookmarkAdd, "Bookmark", tint = Color.White, modifier = Modifier.size(20.dp)) }
                     IconButton(onClick = { onOpenBookmarks() }) { Icon(Icons.Default.Bookmarks, "Daftar Bookmark", tint = Color.White, modifier = Modifier.size(20.dp)) }
                     IconButton(onClick = { pointA = null; pointB = null; abRepeatEnabled = false }) { Icon(Icons.Default.Refresh, "Reset AB", tint = Color.Gray, modifier = Modifier.size(20.dp)) }
+                    
+                    // Tombol Antrean Baru
+                    IconButton(onClick = { showQueueSheet = true }) { 
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, "Antrean", tint = Color.White, modifier = Modifier.size(20.dp)) 
+                    }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -954,6 +965,11 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.height(40.dp))
                 }
             }
+        }
+
+        // Pemanggilan QueueSheet
+        if (showQueueSheet) {
+            QueueSheet(controller = controller, onDismiss = { showQueueSheet = false })
         }
 
         if (showLyricsEditor && currentMediaUri != null) {
