@@ -1,5 +1,6 @@
 package com.aura.player
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,7 +24,7 @@ import androidx.media3.session.MediaController
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun QueueSheet(
     controller: MediaController?,
@@ -37,7 +38,6 @@ fun QueueSheet(
     var shuffleMode by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
 
-    // Sinkronisasi state dengan MediaController
     DisposableEffect(controller) {
         fun updateState() {
             val count = controller.mediaItemCount
@@ -75,12 +75,10 @@ fun QueueSheet(
     val listState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
         controller.moveMediaItem(from.index, to.index)
-        // Update local list instantly to avoid flicker
         val list = mediaItems.toMutableList()
         list.add(to.index, list.removeAt(from.index))
         mediaItems = list
         
-        // Update currentIndex if the playing track was moved
         if (currentIndex == from.index) {
             currentIndex = to.index
         } else if (from.index < currentIndex && to.index >= currentIndex) {
@@ -101,7 +99,6 @@ fun QueueSheet(
                 .fillMaxHeight(0.85f)
                 .padding(horizontal = 16.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -119,7 +116,6 @@ fun QueueSheet(
                     Text("${mediaItems.size}", color = Color.Gray, fontSize = 14.sp)
                 }
                 
-                // Tombol Siklus Mode (Shuffle -> Repeat One -> Repeat All -> Off)
                 var showModeMenu by remember { mutableStateOf(false) }
                 Box {
                     TextButton(onClick = { showModeMenu = true }) {
@@ -180,7 +176,6 @@ fun QueueSheet(
 
             HorizontalDivider(color = Color(0xFF282828), thickness = 1.dp)
 
-            // List Antrean
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize()
