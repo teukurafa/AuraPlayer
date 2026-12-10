@@ -1,28 +1,43 @@
 package com.aura.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+
+private data class QueueEntry(
+    val uid: String,
+    val mediaItem: MediaItem
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -32,31 +47,58 @@ fun QueueSheet(
 ) {
     if (controller == null) return
 
-    var mediaItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
-    var currentIndex by remember { mutableStateOf(0) }
+    val haptic = LocalHapticFeedback.current
+    val accentGreen = Color(0xFF1DB954)
+
+    var queueEntries by remember { mutableStateOf<List<QueueEntry>>(emptyList()) }
+    var currentIndex by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var shuffleMode by remember { mutableStateOf(false) }
-    var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+
+    // Pelacak gestur drag agar controller.moveMediaItem hanya dipanggil sekali saat dilepas
+    var isDraggingAny by remember { mutableStateOf(false) }
+    var dragStartIndex by remember { mutableIntStateOf(-1) }
+    var dragLastIndex by remember { mutableIntStateOf(-1) }
+
+    fun buildEntriesFromController(): List<QueueEntry> {
+        val count = controller.mediaItemCount
+        val occurrenceMap = mutableMapOf<String, Int>()
+        val result = ArrayList<QueueEntry>(count)
+        for (i in 0 until count) {
+            val item = controller.getMediaItemAt(i)
+            val baseId = item.mediaId.ifEmpty { "track_$i" }
+            val occurrence = (occurrenceMap[baseId] ?: 0) + 1
+            occurrenceMap[baseId] = occurrence
+            result.add(
+                QueueEntry(
+                    uid = "${baseId}__occ_$occurrence",
+                    mediaItem = item
+                )
+            )
+        }
+        return result
+    }
 
     DisposableEffect(controller) {
-        fun updateState() {
-            val count = controller.mediaItemCount
-            val items = mutableListOf<MediaItem>()
-            for (i in 0 until count) {
-                items.add(controller.getMediaItemAt(i))
+        fun updateState(forceRebuildList: Boolean = true) {
+            if (forceRebuildList && !isDraggingAny) {
+                queueEntries = buildEntriesFromController()
             }
-            mediaItems = items
             currentIndex = controller.currentMediaItemIndex
             isPlaying = controller.isPlaying
             shuffleMode = controller.shuffleModeEnabled
             repeatMode = controller.repeatMode
         }
 
-        updateState()
+        updateState(forceRebuildList = true)
 
         val listener = object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                updateState(forceRebuildList = true)
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                updateState()
+                updateState(forceRebuildList = false)
             }
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -73,18 +115,36 @@ fun QueueSheet(
     }
 
     val listState = rememberLazyListState()
+
+    // Otomatis gulir ke lagu yang sedang diputar saat sheet pertama kali dibuka
+    LaunchedEffect(Unit) {
+        val target = controller.currentMediaItemIndex
+        if (target > 1 && target < controller.mediaItemCount) {
+            listState.scrollToItem(target - 1)
+        }
+    }
+
     val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
-        controller.moveMediaItem(from.index, to.index)
-        val list = mediaItems.toMutableList()
-        list.add(to.index, list.removeAt(from.index))
-        mediaItems = list
-        
-        if (currentIndex == from.index) {
-            currentIndex = to.index
-        } else if (from.index < currentIndex && to.index >= currentIndex) {
-            currentIndex--
-        } else if (from.index > currentIndex && to.index <= currentIndex) {
-            currentIndex++
+        if (dragStartIndex == -1) {
+            dragStartIndex = from.index
+        }
+        dragLastIndex = to.index
+
+        // Ubah urutan di list lokal saja selama jari bergerak (mulus tanpa flicker)
+        val updatedList = queueEntries.toMutableList()
+        if (from.index in updatedList.indices && to.index in updatedList.indices) {
+            updatedList.add(to.index, updatedList.removeAt(from.index))
+            queueEntries = updatedList
+
+            // Sesuaikan penanda lagu aktif secara lokal agar warna hijau ikut tertib
+            if (currentIndex == from.index) {
+                currentIndex = to.index
+            } else if (from.index < currentIndex && to.index >= currentIndex) {
+                currentIndex--
+            } else if (from.index > currentIndex && to.index <= currentIndex) {
+                currentIndex++
+            }
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
 
@@ -99,6 +159,7 @@ fun QueueSheet(
                 .fillMaxHeight(0.85f)
                 .padding(horizontal = 16.dp)
         ) {
+            // Header Antrean
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -110,29 +171,52 @@ fun QueueSheet(
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, "Tutup", tint = Color.White)
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Antrean Main", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("${mediaItems.size}", color = Color.Gray, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column {
+                        Text(
+                            text = "Antrean Main",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${queueEntries.size} lagu tersusun",
+                            color = Color.Gray,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
-                
+
                 var showModeMenu by remember { mutableStateOf(false) }
                 Box {
-                    TextButton(onClick = { showModeMenu = true }) {
+                    TextButton(
+                        onClick = { showModeMenu = true },
+                        colors = ButtonDefaults.textButtonColors(
+                            containerColor = Color(0xFF1E1E1E),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
                         val (text, icon) = when {
                             shuffleMode -> "Acak" to Icons.Default.Shuffle
                             repeatMode == Player.REPEAT_MODE_ONE -> "Ulangi 1" to Icons.Default.RepeatOne
                             repeatMode == Player.REPEAT_MODE_ALL -> "Ulangi" to Icons.Default.Repeat
-                            else -> "Mati" to Icons.Default.Pause
+                            else -> "Normal" to Icons.Default.FormatListNumbered
                         }
-                        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (shuffleMode || repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text, color = Color.White, fontSize = 14.sp)
+                        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                     DropdownMenu(
                         expanded = showModeMenu,
                         onDismissRequest = { showModeMenu = false },
-                        modifier = Modifier.background(Color(0xFF282828))
+                        modifier = Modifier.background(Color(0xFF242424))
                     ) {
                         DropdownMenuItem(
                             text = { Text("Acak", color = Color.White) },
@@ -175,53 +259,163 @@ fun QueueSheet(
             }
 
             HorizontalDivider(color = Color(0xFF282828), thickness = 1.dp)
+            Spacer(modifier = Modifier.height(8.dp))
 
+            // Daftar Antrean Lagu
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(mediaItems, key = { index, item -> item.mediaId + index }) { index, item ->
-                    ReorderableItem(reorderableState, key = item.mediaId + index) { isDragging ->
+                itemsIndexed(
+                    items = queueEntries,
+                    key = { _, entry -> entry.uid }
+                ) { index, entry ->
+                    ReorderableItem(
+                        state = reorderableState,
+                        key = entry.uid
+                    ) { isDragging ->
                         val isCurrent = index == currentIndex
-                        val bgColor = if (isCurrent) Color(0xFF1DB954).copy(alpha = 0.15f) else Color.Transparent
-                        
+                        val item = entry.mediaItem
+
+                        val elevation by animateDpAsState(
+                            targetValue = if (isDragging) 10.dp else 0.dp,
+                            animationSpec = tween(150),
+                            label = "card_elevation"
+                        )
+
+                        val cardBgColor by animateColorAsState(
+                            targetValue = when {
+                                isDragging -> Color(0xFF2A2A2A)
+                                isCurrent -> accentGreen.copy(alpha = 0.14f)
+                                else -> Color(0xFF191919)
+                            },
+                            animationSpec = tween(150),
+                            label = "card_bg"
+                        )
+
+                        val borderColor by animateColorAsState(
+                            targetValue = when {
+                                isDragging -> accentGreen
+                                isCurrent -> accentGreen.copy(alpha = 0.45f)
+                                else -> Color(0xFF262626)
+                            },
+                            animationSpec = tween(150),
+                            label = "card_border"
+                        )
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(bgColor)
-                                .clickable {
+                                .shadow(elevation, RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cardBgColor)
+                                .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                                .clickable(enabled = !isDragging) {
                                     controller.seekToDefaultPosition(index)
                                     controller.play()
                                 }
-                                .padding(vertical = 12.dp),
+                                .padding(start = 4.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
-                                onClick = {},
-                                modifier = Modifier.draggableHandle()
+                            // 1. Tombol Drag Handle (Kiri)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .draggableHandle(
+                                        onDragStarted = {
+                                            isDraggingAny = true
+                                            dragStartIndex = index
+                                            dragLastIndex = index
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDragStopped = {
+                                            val from = dragStartIndex
+                                            val to = dragLastIndex
+                                            isDraggingAny = false
+                                            dragStartIndex = -1
+                                            dragLastIndex = -1
+
+                                            if (from != -1 && to != -1 && from != to) {
+                                                controller.moveMediaItem(from, to)
+                                            }
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.DragHandle, "Geser", tint = Color.Gray)
+                                Icon(
+                                    imageVector = Icons.Default.DragHandle,
+                                    contentDescription = "Geser urutan",
+                                    tint = if (isDragging) accentGreen else Color.Gray,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
-                            
-                            Column(modifier = Modifier.weight(1f)) {
+
+                            // 2. Nomor Urut Antrean
+                            Text(
+                                text = "${index + 1}",
+                                color = if (isCurrent) accentGreen else Color.Gray,
+                                fontSize = 12.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.width(26.dp)
+                            )
+
+                            // 3. Judul Lagu & Nama Artis
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
                                 Text(
-                                    text = item.mediaMetadata.title?.toString() ?: "Unknown",
-                                    color = if (isCurrent) Color(0xFF1DB954) else Color.White,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    text = item.mediaMetadata.title?.toString() ?: "Unknown Title",
+                                    color = if (isCurrent) accentGreen else Color.White,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontSize = 14.sp
                                 )
-                                if (isCurrent) {
-                                    Text("Sedang diputar", color = Color(0xFF1DB954), fontSize = 11.sp)
-                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val artistName = item.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
+                                    ?: "Artis Tidak Diketahui"
+                                Text(
+                                    text = if (isCurrent) "Sedang diputar • $artistName" else artistName,
+                                    color = if (isCurrent) accentGreen.copy(alpha = 0.85f) else Color.Gray,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 12.sp
+                                )
                             }
 
-                            IconButton(
-                                onClick = { controller.removeMediaItem(index) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Default.Close, "Hapus dari antrean", tint = Color.Gray)
+                            // 4. Ujung Kanan: Visualizer Acak (jika sedang diputar) atau Tombol Hapus
+                            if (isCurrent) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 6.dp)
+                                        .size(32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AnimatedEqualizer(
+                                        isPlaying = isPlaying,
+                                        color = accentGreen
+                                    )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        if (index in 0 until controller.mediaItemCount) {
+                                            controller.removeMediaItem(index)
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Hapus dari antrean",
+                                        tint = Color.Gray,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
