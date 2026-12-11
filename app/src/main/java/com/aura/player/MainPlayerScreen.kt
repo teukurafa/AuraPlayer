@@ -4,7 +4,6 @@ import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.util.Rational
 import android.view.View
 import android.view.WindowInsets
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -48,7 +46,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionCommand
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -87,10 +84,7 @@ fun PlayerScreen(
     var isShuffleOn by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
-    var bassLevel by remember { mutableFloatStateOf(0f) }
-    var virtualizerLevel by remember { mutableFloatStateOf(0f) }
-    var reverbPreset by remember { mutableIntStateOf(0) }
-    var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
+    var hasActiveDsp by remember { mutableStateOf(false) }
     val sleepTimerMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
 
     // State Konfigurasi Visualizer Pro
@@ -123,12 +117,19 @@ fun PlayerScreen(
         barCount = 48
     )
 
+    suspend fun refreshDspBadge() {
+        val snapshot = auraPrefs.getSnapshot()
+        hasActiveDsp = snapshot.dspEnabled && (
+            snapshot.subBassBoost > 0.01f ||
+            snapshot.reverbMix > 0.01f ||
+            kotlin.math.abs(snapshot.stereoWidth - 1.0f) > 0.02f ||
+            kotlin.math.abs(snapshot.preampDb) > 0.1f ||
+            snapshot.eq31BandsDb.any { kotlin.math.abs(it) > 0.1f }
+        )
+    }
+
     LaunchedEffect(Unit) {
         val snapshot = auraPrefs.getSnapshot()
-        bassLevel = snapshot.bassLevel
-        virtualizerLevel = snapshot.virtualizerLevel
-        reverbPreset = snapshot.reverbPreset
-        eqBands = snapshot.eqBands
         playbackSpeed = snapshot.playbackSpeed
         isAudioOnly = snapshot.audioOnlyMode
         isShuffleOn = snapshot.shuffleEnabled
@@ -138,6 +139,7 @@ fun PlayerScreen(
         visIntensity = snapshot.visIntensity
         visSensitivity = snapshot.visSensitivity
         visTheme = snapshot.visTheme
+        refreshDspBadge()
     }
 
     val coverState = when {
@@ -294,11 +296,6 @@ fun PlayerScreen(
         }
     }
 
-    fun sendCommand(action: String, key: String, value: Short) {
-        val cmd = SessionCommand(action, Bundle.EMPTY)
-        controller?.sendCustomCommand(cmd, Bundle().apply { putShort(key, value) })
-    }
-
     when {
         showFullscreenVisualizer -> {
             FullscreenVisualizerStage(
@@ -339,7 +336,7 @@ fun PlayerScreen(
                 pointA = pointA,
                 pointB = pointB,
                 abRepeatEnabled = abRepeatEnabled,
-                hasActiveEffects = bassLevel > 0f || virtualizerLevel > 0f || reverbPreset > 0 || eqBands.any { it != 0.5f },
+                hasActiveEffects = hasActiveDsp,
                 onPositionChange = { currentPosition = it },
                 onToggleAudioOnly = { next ->
                     isAudioOnly = next
@@ -421,7 +418,11 @@ fun PlayerScreen(
                                 )
                             }
                             IconButton(onClick = { showEffectSheet = true }) {
-                                Icon(Icons.Default.Equalizer, "Efek", tint = Color.White)
+                                Icon(
+                                    Icons.Default.Equalizer,
+                                    "DSP Studio Pro",
+                                    tint = if (hasActiveDsp) MaterialTheme.colorScheme.primary else Color.White
+                                )
                             }
                             IconButton(onClick = onOpenSettings) {
                                 Icon(Icons.Default.Settings, "Settings", tint = Color.White)
@@ -791,53 +792,14 @@ fun PlayerScreen(
     }
 
     if (showEffectSheet) {
-        ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
-            Column(modifier = Modifier.fillMaxWidth().padding(24.dp).verticalScroll(rememberScrollState())) {
-                Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(modifier = Modifier.height(20.dp))
-                Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    val bandLabels = listOf("60", "230", "910", "3.6k", "14k")
-                    for (i in 0 until 5) {
-                        VerticalEqSlider(
-                            label = bandLabels[i],
-                            value = eqBands[i],
-                            onValueChange = { newValue ->
-                                eqBands = eqBands.toMutableList().also { it[i] = newValue }
-                                val gainDb = ((newValue - 0.5f) * 24).toInt().toShort()
-                                val args = Bundle().apply { putShort("band", i.toShort()); putShort("level", (gainDb * 100).toShort()) }
-                                controller?.sendCustomCommand(SessionCommand("SET_EQ_BAND", Bundle.EMPTY), args)
-                            }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("Bass Boost", color = Color.White, fontWeight = FontWeight.Medium)
-                Slider(value = bassLevel, onValueChange = { bassLevel = it; sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort()) })
-                Text("Virtualizer 3D", color = Color.White, fontWeight = FontWeight.Medium)
-                Slider(value = virtualizerLevel, onValueChange = { virtualizerLevel = it; sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort()) })
-                Text("Efek Gema (Echo)", color = Color.White, fontWeight = FontWeight.Medium)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
-                        FilterChip(selected = reverbPreset == index, onClick = { reverbPreset = index; sendCommand("SET_REVERB_PRESET", "preset", index.toShort()) }, label = { Text(name, color = Color.White) })
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = {
-                        controller?.sendCustomCommand(SessionCommand("RESET_EFFECTS", Bundle.EMPTY), Bundle.EMPTY)
-                        eqBands = listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
-                        bassLevel = 0f
-                        virtualizerLevel = 0f
-                        reverbPreset = 0
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
-                ) { Text("Reset Semua Efek", color = Color.White) }
-                Spacer(modifier = Modifier.height(40.dp))
+        DspControlSheet(
+            controller = controller,
+            auraPrefs = auraPrefs,
+            onDismiss = {
+                showEffectSheet = false
+                scope.launch { refreshDspBadge() }
             }
-        }
+        )
     }
 
     if (showQueueSheet) {
