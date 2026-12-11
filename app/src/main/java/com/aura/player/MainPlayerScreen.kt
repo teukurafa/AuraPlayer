@@ -2,6 +2,7 @@ package com.aura.player
 
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.util.Rational
@@ -77,7 +78,7 @@ fun PlayerScreen(
     var currentArtwork by remember { mutableStateOf<Uri?>(null) }
     var currentMediaUri by remember { mutableStateOf<String?>(null) }
     var currentFilePath by remember { mutableStateOf<String?>(null) }
-    var coverDisplayModel by remember { mutableStateOf<Any?>(null) }
+    var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var currentPosition by remember { mutableLongStateOf(0L) }
@@ -188,11 +189,11 @@ fun PlayerScreen(
         refreshDspBadge()
     }
 
-    val effectiveCover = coverDisplayModel ?: currentArtwork
+    val effectiveCoverModel: Any? = coverBitmap ?: currentArtwork
     val coverState = when {
         !hasMedia -> PlayerCoverState.EMPTY
         isVideo -> PlayerCoverState.VIDEO
-        effectiveCover != null -> PlayerCoverState.AUDIO_WITH_COVER
+        effectiveCoverModel != null -> PlayerCoverState.AUDIO_WITH_COVER
         else -> PlayerCoverState.AUDIO_NO_COVER
     }
 
@@ -227,7 +228,7 @@ fun PlayerScreen(
             currentArtwork = null
             currentMediaUri = null
             currentFilePath = null
-            coverDisplayModel = null
+            coverBitmap = null
         }
         isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
     }
@@ -236,16 +237,16 @@ fun PlayerScreen(
         if (controller != null) syncStateFromController(controller)
     }
 
-    LaunchedEffect(currentMediaUri, currentFilePath, currentArtwork, hasMedia) {
-        if (hasMedia) {
-            coverDisplayModel = TagEditor.resolveCoverModel(
+    LaunchedEffect(currentMediaUri, currentFilePath, currentTitle, currentArtwork, hasMedia) {
+        coverBitmap = if (hasMedia) {
+            TagEditor.loadCoverBitmapForPlayer(
                 context = context,
-                filePath = currentFilePath ?: "",
                 mediaUri = currentMediaUri,
-                fallbackUri = currentArtwork
+                rawFilePath = currentFilePath,
+                title = currentTitle
             )
         } else {
-            coverDisplayModel = null
+            null
         }
     }
 
@@ -364,11 +365,7 @@ fun PlayerScreen(
             FullscreenVisualizerStage(
                 title = currentTitle,
                 artist = currentArtist,
-                artworkUri = when (effectiveCover) {
-                    is Uri -> effectiveCover
-                    is File -> Uri.fromFile(effectiveCover)
-                    else -> currentArtwork
-                },
+                artworkUri = currentArtwork,
                 isPlaying = isPlaying,
                 magnitudes = visualizerMagnitudes,
                 visStyle = visStyle,
@@ -550,7 +547,7 @@ fun PlayerScreen(
                             }
                             PlayerCoverState.AUDIO_WITH_COVER -> {
                                 AsyncImage(
-                                    model = effectiveCover,
+                                    model = effectiveCoverModel,
                                     contentDescription = "Cover",
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop,
