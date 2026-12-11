@@ -234,7 +234,7 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(controller) {
+        DisposableEffect(controller) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onShuffleModeEnabledChanged(enabled: Boolean) { isShuffleOn = enabled }
@@ -244,6 +244,10 @@ fun PlayerScreen(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 syncStateFromController(controller)
             }
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                syncStateFromController(controller)
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) syncStateFromController(controller)
             }
