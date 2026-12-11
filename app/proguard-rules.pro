@@ -65,3 +65,6 @@
 
 # --- Data Class Kita (ScannedMedia, LyricEntity, dll) ---
 -keep class com.aura.player.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+
