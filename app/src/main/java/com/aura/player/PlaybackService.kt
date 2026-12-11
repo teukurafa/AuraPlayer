@@ -47,6 +47,7 @@ class PlaybackService : MediaSessionService() {
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
 
+    private var currentAudioSessionId: Int = 0
     private var eqBandCount = 5
     private var eqMinLevel = -1500
     private var eqMaxLevel = 1500
@@ -71,6 +72,7 @@ class PlaybackService : MediaSessionService() {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 super.onAudioSessionIdChanged(audioSessionId)
                 if (audioSessionId != 0) {
+                    currentAudioSessionId = audioSessionId
                     initAudioEffects(audioSessionId)
                 }
             }
@@ -117,6 +119,11 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
+        currentAudioSessionId = exoPlayer?.audioSessionId ?: 0
+        if (currentAudioSessionId != 0) {
+            initAudioEffects(currentAudioSessionId)
+        }
+
         audioFocusManager = AudioFocusManager(this, exoPlayer!!)
         audioFocusManager?.requestFocus()
 
@@ -133,7 +140,6 @@ class PlaybackService : MediaSessionService() {
             .setCallback(MySessionCallback())
             .build()
 
-        // Pulihkan seluruh state terakhir (Queue, posisi detik, shuffle, repeat, speed)
         restoreSavedPlaybackState()
     }
 
@@ -148,7 +154,6 @@ class PlaybackService : MediaSessionService() {
                 player.repeatMode = snapshot.repeatMode
                 player.setPlaybackSpeed(snapshot.playbackSpeed.coerceIn(0.25f, 4.0f))
 
-                // Hanya pulihkan antrean jika player belum diisi dari luar (misal Intent file baru)
                 if (player.mediaItemCount == 0 && snapshot.queueItems.isNotEmpty()) {
                     val safeIndex = snapshot.lastIndex.coerceIn(0, snapshot.queueItems.lastIndex)
                     val safePosition = snapshot.lastPositionMs.coerceAtLeast(0L)
@@ -248,7 +253,6 @@ class PlaybackService : MediaSessionService() {
             presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
             virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
 
-            // Terapkan kembali seluruh setelan suara yang tersimpan di AuraPrefs
             serviceScope.launch {
                 val snapshot = auraPrefs.getSnapshot()
                 bassBoost?.setStrength((snapshot.bassLevel * 1000).toInt().coerceIn(0, 1000).toShort())
@@ -320,6 +324,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
+                .add(SessionCommand("GET_AUDIO_SESSION_ID", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -359,6 +364,15 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
+                "GET_AUDIO_SESSION_ID" -> {
+                    val sessionId = exoPlayer?.audioSessionId ?: currentAudioSessionId
+                    val resultBundle = Bundle().apply {
+                        putInt("session_id", sessionId)
+                    }
+                    return Futures.immediateFuture(
+                        SessionResult(SessionResult.RESULT_SUCCESS, resultBundle)
+                    )
+                }
                 "SET_BASS_LEVEL" -> {
                     val level = args.getShort("level", 0)
                     bassBoost?.setStrength(level)
