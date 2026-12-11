@@ -1,8 +1,10 @@
 package com.aura.player
 
+import android.app.PendingIntent
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -97,7 +99,7 @@ object TagEditor {
         }
     }
 
-    private fun clearOverride(context: Context, filePath: String, mediaUri: String?) {
+        private fun clearOverride(context: Context, filePath: String, mediaUri: String?) {
         runCatching {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val key = buildOverrideKey(filePath, mediaUri)
@@ -106,6 +108,17 @@ object TagEditor {
             prefs.edit().remove(key).apply()
         }
     }
+
+    fun createWritePendingIntent(context: Context, mediaUri: String?): PendingIntent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || mediaUri.isNullOrBlank()) {
+            return null
+        }
+        return runCatching {
+            val uri = Uri.parse(mediaUri)
+            MediaStore.createWriteRequest(context.contentResolver, listOf(uri))
+        }.getOrNull()
+    }
+
 
     suspend fun resolveActualFilePath(
         context: Context,
