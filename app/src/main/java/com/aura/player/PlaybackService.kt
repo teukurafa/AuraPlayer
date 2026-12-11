@@ -1,11 +1,8 @@
 package com.aura.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
-import android.media.audiofx.BassBoost
-import android.media.audiofx.Equalizer
-import android.media.audiofx.PresetReverb
-import android.media.audiofx.Virtualizer
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.PowerManager
@@ -16,7 +13,10 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -42,16 +42,11 @@ class PlaybackService : MediaSessionService() {
     private lateinit var auraPrefs: AuraPrefs
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private var bassBoost: BassBoost? = null
-    private var equalizer: Equalizer? = null
-    private var presetReverb: PresetReverb? = null
-    private var virtualizer: Virtualizer? = null
+    // Mesin DSP Profesional 31-Band & Studio Reverb/Echo
+    private val auraDspProcessor = AuraDspProcessor()
+    private var activePresetIndex: Int = 0
 
     private var currentAudioSessionId: Int = 0
-    private var eqBandCount = 5
-    private var eqMinLevel = -1500
-    private var eqMaxLevel = 1500
-
     private var sleepTimerJob: Job? = null
     private var positionSaverJob: Job? = null
     private var isRestoringState = false
@@ -64,7 +59,21 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         auraPrefs = AuraPrefs(this)
 
-        exoPlayer = ExoPlayer.Builder(this)
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(false) // Pastikan aliran PCM 16-bit stabil untuk 31-Band DSP
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(auraDspProcessor))
+                    .build()
+            }
+        }
+
+        exoPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -73,7 +82,6 @@ class PlaybackService : MediaSessionService() {
                 super.onAudioSessionIdChanged(audioSessionId)
                 if (audioSessionId != 0) {
                     currentAudioSessionId = audioSessionId
-                    initAudioEffects(audioSessionId)
                 }
             }
 
@@ -120,10 +128,6 @@ class PlaybackService : MediaSessionService() {
         })
 
         currentAudioSessionId = exoPlayer?.audioSessionId ?: 0
-        if (currentAudioSessionId != 0) {
-            initAudioEffects(currentAudioSessionId)
-        }
-
         audioFocusManager = AudioFocusManager(this, exoPlayer!!)
         audioFocusManager?.requestFocus()
 
@@ -140,16 +144,31 @@ class PlaybackService : MediaSessionService() {
             .setCallback(MySessionCallback())
             .build()
 
-        restoreSavedPlaybackState()
+        restoreSavedPlaybackAndDspState()
     }
 
-    private fun restoreSavedPlaybackState() {
+    private fun restoreSavedPlaybackAndDspState() {
         serviceScope.launch {
             val player = exoPlayer ?: return@launch
             isRestoringState = true
             try {
                 val snapshot = auraPrefs.getSnapshot()
 
+                // 1. Pulihkan seluruh parameter mesin DSP 31-Band & Studio Reverb
+                activePresetIndex = snapshot.eqPreset
+                auraDspProcessor.dspEnabled = snapshot.dspEnabled
+                auraDspProcessor.preampDb = snapshot.preampDb
+                auraDspProcessor.setSubBass(snapshot.subBassBoost)
+                auraDspProcessor.stereoWidth = snapshot.stereoWidth
+                auraDspProcessor.stereoBalance = snapshot.stereoBalance
+                auraDspProcessor.limiterEnabled = snapshot.limiterEnabled
+                auraDspProcessor.reverbMix = snapshot.reverbMix
+                auraDspProcessor.reverbRoomSize = snapshot.reverbRoomSize
+                auraDspProcessor.reverbDamping = snapshot.reverbDamping
+                auraDspProcessor.echoDelayMs = snapshot.echoDelayMs
+                auraDspProcessor.setAllBandsDb(snapshot.eq31BandsDb)
+
+                // 2. Pulihkan antrean, posisi detik, shuffle, repeat, & kecepatan putar
                 player.shuffleModeEnabled = snapshot.shuffleEnabled
                 player.repeatMode = snapshot.repeatMode
                 player.setPlaybackSpeed(snapshot.playbackSpeed.coerceIn(0.25f, 4.0f))
@@ -162,10 +181,30 @@ class PlaybackService : MediaSessionService() {
                     player.pause()
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Gagal memulihkan state pemutaran: ${e.message}")
+                Log.e(TAG, "Gagal memulihkan state pemutaran & DSP: ${e.message}")
             } finally {
                 isRestoringState = false
             }
+        }
+    }
+
+    private fun persistCurrentDspToPrefs() {
+        val bandsSnapshot = auraDspProcessor.getAllBandsDb()
+        serviceScope.launch {
+            auraPrefs.saveFullDspState(
+                dspEnabled = auraDspProcessor.dspEnabled,
+                eqPreset = activePresetIndex,
+                preampDb = auraDspProcessor.preampDb,
+                subBassBoost = auraDspProcessor.subBassBoost,
+                stereoWidth = auraDspProcessor.stereoWidth,
+                stereoBalance = auraDspProcessor.stereoBalance,
+                limiterEnabled = auraDspProcessor.limiterEnabled,
+                reverbMix = auraDspProcessor.reverbMix,
+                reverbRoomSize = auraDspProcessor.reverbRoomSize,
+                reverbDamping = auraDspProcessor.reverbDamping,
+                echoDelayMs = auraDspProcessor.echoDelayMs,
+                eq31BandsDb = bandsSnapshot
+            )
         }
     }
 
@@ -235,70 +274,6 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun initAudioEffects(sessionId: Int) {
-        releaseAudioEffects()
-
-        try {
-            bassBoost = BassBoost(0, sessionId).apply { enabled = true }
-
-            equalizer = Equalizer(0, sessionId).apply {
-                enabled = true
-                eqBandCount = numberOfBands.toInt()
-                val range = bandLevelRange
-                eqMinLevel = range[0].toInt()
-                eqMaxLevel = range[1].toInt()
-                Log.i(TAG, "Equalizer: $eqBandCount bands, range $eqMinLevel to $eqMaxLevel mB")
-            }
-
-            presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
-            virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
-
-            serviceScope.launch {
-                val snapshot = auraPrefs.getSnapshot()
-                bassBoost?.setStrength((snapshot.bassLevel * 1000).toInt().coerceIn(0, 1000).toShort())
-                virtualizer?.setStrength((snapshot.virtualizerLevel * 1000).toInt().coerceIn(0, 1000).toShort())
-                presetReverb?.preset = snapshot.reverbPreset.toShort()
-                snapshot.eqBands.forEachIndexed { bandIndex, normalized ->
-                    val gainDb = (normalized - 0.5f) * 24f
-                    setEqBandLevel(bandIndex, gainDb)
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    private fun releaseAudioEffects() {
-        try {
-            bassBoost?.release()
-            equalizer?.release()
-            presetReverb?.release()
-            virtualizer?.release()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        bassBoost = null
-        equalizer = null
-        presetReverb = null
-        virtualizer = null
-    }
-
-    private fun setEqBandLevel(band: Int, gainDb: Float) {
-        try {
-            equalizer?.let { eq ->
-                val mappedBand = when {
-                    eqBandCount <= 1 -> 0
-                    band >= eqBandCount -> eqBandCount - 1
-                    else -> band
-                }
-                val levelMb = (gainDb * 100).toInt().coerceIn(eqMinLevel, eqMaxLevel)
-                eq.setBandLevel(mappedBand.toShort(), levelMb.toShort())
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to set EQ band: ${e.message}")
-        }
-    }
-
     private fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
         serviceScope.launch { auraPrefs.setSleepTimerMinutes(minutes) }
@@ -317,6 +292,9 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand("UPDATE_DSP_STATE", Bundle.EMPTY))
+                .add(SessionCommand("SET_EQ31_BAND", Bundle.EMPTY))
+                .add(SessionCommand("APPLY_EQ31_PRESET", Bundle.EMPTY))
                 .add(SessionCommand("SET_BASS_LEVEL", Bundle.EMPTY))
                 .add(SessionCommand("SET_EQ_BAND", Bundle.EMPTY))
                 .add(SessionCommand("SET_REVERB_PRESET", Bundle.EMPTY))
@@ -373,42 +351,93 @@ class PlaybackService : MediaSessionService() {
                         SessionResult(SessionResult.RESULT_SUCCESS, resultBundle)
                     )
                 }
-                "SET_BASS_LEVEL" -> {
-                    val level = args.getShort("level", 0)
-                    bassBoost?.setStrength(level)
-                    serviceScope.launch { auraPrefs.setBassLevel(level / 1000f) }
-                }
-                "SET_EQ_BAND" -> {
-                    val band = args.getShort("band", 0).toInt()
-                    val levelMb = args.getShort("level", 0).toInt()
-                    val gainDb = levelMb / 100f
-                    setEqBandLevel(band, gainDb)
-                    val normalized = ((gainDb / 24f) + 0.5f).coerceIn(0f, 1f)
-                    serviceScope.launch { auraPrefs.setEqBand(band, normalized) }
-                }
-                "SET_REVERB_PRESET" -> {
-                    val preset = args.getShort("preset", 0)
-                    presetReverb?.preset = preset
-                    serviceScope.launch { auraPrefs.setReverbPreset(preset.toInt()) }
-                }
-                "SET_VIRTUALIZER_LEVEL" -> {
-                    val level = args.getShort("level", 0)
-                    virtualizer?.setStrength(level)
-                    serviceScope.launch { auraPrefs.setVirtualizerLevel(level / 1000f) }
-                }
-                "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> {
-                    val level = args.getShort("level", 0)
-                    bassBoost?.setStrength(level)
-                    serviceScope.launch { auraPrefs.setBassLevel(level / 1000f) }
-                }
-                "RESET_EFFECTS" -> {
-                    bassBoost?.setStrength(0)
-                    virtualizer?.setStrength(0)
-                    for (band in 0 until eqBandCount) {
-                        equalizer?.setBandLevel(band.toShort(), 0)
+
+                "UPDATE_DSP_STATE" -> {
+                    if (args.containsKey("dsp_enabled")) {
+                        auraDspProcessor.dspEnabled = args.getBoolean("dsp_enabled", true)
                     }
-                    presetReverb?.preset = 0
+                    if (args.containsKey("preamp_db")) {
+                        auraDspProcessor.preampDb = args.getFloat("preamp_db", 0f)
+                    }
+                    if (args.containsKey("sub_bass")) {
+                        auraDspProcessor.setSubBass(args.getFloat("sub_bass", 0f))
+                    }
+                    if (args.containsKey("stereo_width")) {
+                        auraDspProcessor.stereoWidth = args.getFloat("stereo_width", 1.0f)
+                    }
+                    if (args.containsKey("stereo_balance")) {
+                        auraDspProcessor.stereoBalance = args.getFloat("stereo_balance", 0f)
+                    }
+                    if (args.containsKey("limiter_enabled")) {
+                        auraDspProcessor.limiterEnabled = args.getBoolean("limiter_enabled", true)
+                    }
+                    if (args.containsKey("reverb_mix")) {
+                        auraDspProcessor.reverbMix = args.getFloat("reverb_mix", 0f)
+                    }
+                    if (args.containsKey("reverb_room")) {
+                        auraDspProcessor.reverbRoomSize = args.getFloat("reverb_room", 0.55f)
+                    }
+                    if (args.containsKey("reverb_damp")) {
+                        auraDspProcessor.reverbDamping = args.getFloat("reverb_damp", 0.35f)
+                    }
+                    if (args.containsKey("echo_delay_ms")) {
+                        auraDspProcessor.echoDelayMs = args.getFloat("echo_delay_ms", 140f)
+                    }
+                    persistCurrentDspToPrefs()
+                }
+
+                "SET_EQ31_BAND" -> {
+                    val band = args.getInt("band", 0)
+                    val gainDb = args.getFloat("gain_db", 0f)
+                    auraDspProcessor.setBandGainDb(band, gainDb)
+                    activePresetIndex = -1 // Custom
+                    persistCurrentDspToPrefs()
+                }
+
+                "APPLY_EQ31_PRESET" -> {
+                    val presetIdx = args.getInt("preset_index", 0)
+                    val preset = DspCatalog.presets.getOrNull(presetIdx)
+                    if (preset != null) {
+                        activePresetIndex = presetIdx
+                        auraDspProcessor.setAllBandsDb(preset.gainsDb)
+                        persistCurrentDspToPrefs()
+                    }
+                }
+
+                "SET_BASS_LEVEL" -> {
+                    val level = args.getShort("level", 0) / 1000f
+                    auraDspProcessor.setSubBass(level)
+                    persistCurrentDspToPrefs()
+                }
+
+                "SET_VIRTUALIZER_LEVEL" -> {
+                    val level = args.getShort("level", 0) / 1000f
+                    auraDspProcessor.stereoWidth = 1.0f + level
+                    persistCurrentDspToPrefs()
+                }
+
+                "SET_REVERB_PRESET" -> {
+                    val preset = args.getShort("preset", 0).toInt()
+                    when (preset) {
+                        0 -> auraDspProcessor.reverbMix = 0f
+                        1 -> { auraDspProcessor.reverbMix = 0.22f; auraDspProcessor.reverbRoomSize = 0.35f }
+                        2 -> { auraDspProcessor.reverbMix = 0.42f; auraDspProcessor.reverbRoomSize = 0.65f }
+                        else -> { auraDspProcessor.reverbMix = 0.65f; auraDspProcessor.reverbRoomSize = 0.88f }
+                    }
+                    persistCurrentDspToPrefs()
+                }
+
+                "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
+
+                "SET_PREAMP" -> {
+                    val level = args.getShort("level", 0) / 1000f
+                    auraDspProcessor.setSubBass(level)
+                    persistCurrentDspToPrefs()
+                }
+
+                "RESET_EFFECTS" -> {
+                    activePresetIndex = 0
+                    auraDspProcessor.resetAll()
                     serviceScope.launch { auraPrefs.resetAllEffects() }
                 }
             }
@@ -431,7 +460,6 @@ class PlaybackService : MediaSessionService() {
         sleepTimerJob?.cancel()
         releaseLocks()
         audioFocusManager?.abandonFocus()
-        releaseAudioEffects()
         mediaSession?.run {
             player.release()
             release()
