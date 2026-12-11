@@ -8,6 +8,7 @@ import android.util.Rational
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -326,7 +327,12 @@ fun PlayerScreen(
             FullscreenVisualizerStage(
                 title = currentTitle,
                 artist = currentArtist,
-                artworkUri = (effectiveCover as? Uri) ?: currentArtwork,
+                artworkUri = when (effectiveCover) {
+    is Uri -> effectiveCover
+    is File -> Uri.fromFile(effectiveCover)
+    else -> currentArtwork
+},
+
                 isPlaying = isPlaying,
                 magnitudes = visualizerMagnitudes,
                 visStyle = visStyle,
