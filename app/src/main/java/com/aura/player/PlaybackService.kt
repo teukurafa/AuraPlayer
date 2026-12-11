@@ -4,10 +4,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -17,6 +20,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -53,11 +57,18 @@ class PlaybackService : MediaSessionService() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var audioFocusManager: AudioFocusManager? = null
 
     override fun onCreate() {
         super.onCreate()
         auraPrefs = AuraPrefs(this)
+
+        // Konfigurasi Notification Provider agar ikon & kontrol Lockscreen tampil rapi
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .build()
+            .apply {
+                setSmallIcon(R.drawable.ic_launcher_foreground)
+            }
+        setMediaNotificationProvider(notificationProvider)
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -66,14 +77,21 @@ class PlaybackService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(false) // Pastikan aliran PCM 16-bit stabil untuk 31-Band DSP
+                    .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(auraDspProcessor))
                     .build()
             }
         }
 
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        // Gunakan built-in AudioFocus dari ExoPlayer (handleAudioFocus = true) agar sinkron dengan MediaSession
         exoPlayer = ExoPlayer.Builder(this, renderersFactory)
+            .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -128,14 +146,14 @@ class PlaybackService : MediaSessionService() {
         })
 
         currentAudioSessionId = exoPlayer?.audioSessionId ?: 0
-        audioFocusManager = AudioFocusManager(this, exoPlayer!!)
-        audioFocusManager?.requestFocus()
 
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
-            this, 0, sessionActivityIntent,
+            this,
+            0,
+            sessionActivityIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -253,6 +271,7 @@ class PlaybackService : MediaSessionService() {
             }
             if (wifiLock == null) {
                 val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+                @Suppress("DEPRECATION")
                 wifiLock = wifiManager.createWifiLock(
                     WifiManager.WIFI_MODE_FULL_HIGH_PERF,
                     "AuraPlayer::PlaybackWifiLock"
@@ -309,12 +328,17 @@ class PlaybackService : MediaSessionService() {
                 .build()
         }
 
+        @Suppress("DEPRECATION")
         override fun onMediaButtonEvent(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaButtonIntent: Intent
         ): Boolean {
-            val keyEvent = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            } else {
+                mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+            }
             if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
                 when (keyEvent.keyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
@@ -390,7 +414,7 @@ class PlaybackService : MediaSessionService() {
                     val band = args.getInt("band", 0)
                     val gainDb = args.getFloat("gain_db", 0f)
                     auraDspProcessor.setBandGainDb(band, gainDb)
-                    activePresetIndex = -1 // Custom
+                    activePresetIndex = -1
                     persistCurrentDspToPrefs()
                 }
 
@@ -430,8 +454,8 @@ class PlaybackService : MediaSessionService() {
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
 
                 "SET_PREAMP" -> {
-                    val level = args.getShort("level", 0) / 1000f
-                    auraDspProcessor.setSubBass(level)
+                    val db = args.getFloat("preamp_db", (args.getShort("level", 0) / 1000f) * 12f)
+                    auraDspProcessor.preampDb = db.coerceIn(-12f, 12f)
                     persistCurrentDspToPrefs()
                 }
 
@@ -451,6 +475,10 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         persistFullQueueState()
+        val player = exoPlayer
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
         super.onTaskRemoved(rootIntent)
     }
 
@@ -459,7 +487,6 @@ class PlaybackService : MediaSessionService() {
         positionSaverJob?.cancel()
         sleepTimerJob?.cancel()
         releaseLocks()
-        audioFocusManager?.abandonFocus()
         mediaSession?.run {
             player.release()
             release()
