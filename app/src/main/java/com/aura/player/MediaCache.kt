@@ -10,7 +10,7 @@ object MediaCache {
     private const val KEY_CACHE_VERSION = "cache_version"
     private const val KEY_LAST_SCAN = "last_scan_time"
     private const val CURRENT_VERSION = 1
-    
+
     fun save(context: Context, mediaList: List<ScannedMedia>) {
         try {
             val jsonArray = JSONArray()
@@ -41,49 +41,49 @@ object MediaCache {
             e.printStackTrace()
         }
     }
-    
+
     fun load(context: Context): List<ScannedMedia>? {
-        try {
+        return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val version = prefs.getInt(KEY_CACHE_VERSION, 0)
             if (version != CURRENT_VERSION) return null
-            
+
             val json = prefs.getString(KEY_MEDIA_LIST, null) ?: return null
             val jsonArray = JSONArray(json)
-            val mediaList = mutableListOf<ScannedMedia>()
-            
+            val mediaList = ArrayList<ScannedMedia>(jsonArray.length())
+
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
                 mediaList.add(
                     ScannedMedia(
-                        id = obj.getLong("id"),
-                        title = obj.getString("title"),
-                        artist = obj.getString("artist"),
-                        album = obj.getString("album"),
-                        uri = obj.getString("uri"),
-                        path = obj.getString("path"),
-                        isVideo = obj.getBoolean("isVideo"),
-                        durationMs = obj.getLong("durationMs"),
-                        albumArtUri = if (obj.isNull("albumArtUri")) null else obj.getString("albumArtUri"),
-                        sizeBytes = obj.getLong("sizeBytes"),
-                        dateAdded = obj.getLong("dateAdded"),
-                        thumbnailPath = if (obj.isNull("thumbnailPath")) null else obj.getString("thumbnailPath")
+                        id = obj.optLong("id", 0L),
+                        title = obj.optString("title", "Unknown"),
+                        artist = obj.optString("artist", "Unknown Artist"),
+                        album = obj.optString("album", "Unknown Album"),
+                        uri = obj.optString("uri", ""),
+                        path = obj.optString("path", ""),
+                        isVideo = obj.optBoolean("isVideo", false),
+                        durationMs = obj.optLong("durationMs", 0L),
+                        albumArtUri = if (obj.isNull("albumArtUri")) null else obj.optString("albumArtUri", null),
+                        sizeBytes = obj.optLong("sizeBytes", 0L),
+                        dateAdded = obj.optLong("dateAdded", 0L),
+                        thumbnailPath = if (obj.isNull("thumbnailPath")) null else obj.optString("thumbnailPath", null)
                     )
                 )
             }
-            return mediaList
+            mediaList
         } catch (e: Exception) {
             e.printStackTrace()
-            return null
+            null
         }
     }
-    
+
     // KUNCI: Dapatkan timestamp scan terakhir
     fun getLastScanTime(context: Context): Long {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getLong(KEY_LAST_SCAN, 0L)
     }
-    
+
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().clear().apply()
