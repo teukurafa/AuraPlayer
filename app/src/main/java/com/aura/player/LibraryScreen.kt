@@ -42,6 +42,9 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,11 +71,7 @@ private data class MediaGroup(
 @Composable
 fun LibraryScreen(
     controller: MediaController?,
-    onBack: () -> Unit,
-    onOpenPlaylist: () -> Unit = {},
-    onOpenFavorites: () -> Unit = {},
-    onOpenHistory: () -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -80,8 +79,9 @@ fun LibraryScreen(
     val playlistRepo = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var allMediaList by remember { mutableStateOf(MediaCache.load(context) ?: emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
+    val cachedInitial = remember { MediaCache.load(context) ?: emptyList() }
+    var allMediaList by remember { mutableStateOf(cachedInitial) }
+    var isLoading by remember { mutableStateOf(cachedInitial.isEmpty()) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -141,21 +141,36 @@ fun LibraryScreen(
         }
     }
 
-    suspend fun refreshMediaBadges(list: List<ScannedMedia>) {
+    suspend fun refreshMediaBadgesFast(list: List<ScannedMedia>) {
         withContext(Dispatchers.IO) {
-            val lrcSet = mutableSetOf<String>()
-            val subSet = mutableSetOf<String>()
-            list.forEach { m ->
-                if (!m.isVideo) {
-                    val hasDb = runCatching { playlistRepo.getLyrics(m.uri) }.getOrNull()?.lrcText?.isNotBlank() == true
-                    val hasLocal = hasLocalLyricsFile(m.path)
-                    if (hasDb || hasLocal) lrcSet.add(m.uri)
-                } else {
-                    if (ExternalSubtitleLoader.hasExternalSubtitleNearby(m.path)) {
-                        subSet.add(m.uri)
+            val lrcPrefs = context.getSharedPreferences("aura_saved_lyrics", Context.MODE_PRIVATE)
+            val lrcSet = coroutineScope {
+                list.filter { !it.isVideo }
+                    .map { m ->
+                        async {
+                            val hasSaved = !lrcPrefs.getString(m.uri.hashCode().toString(), null).isNullOrBlank() ||
+                                !lrcPrefs.getString(m.uri, null).isNullOrBlank()
+                            val hasFile = fastHasLyricsCompanion(m.path)
+                            if (hasSaved || hasFile) m.uri else null
+                        }
                     }
-                }
+                    .awaitAll()
+                    .filterNotNull()
+                    .toSet()
             }
+
+            val subSet = coroutineScope {
+                list.filter { it.isVideo }
+                    .map { m ->
+                        async {
+                            if (ExternalSubtitleLoader.hasExternalSubtitleNearby(m.path)) m.uri else null
+                        }
+                    }
+                    .awaitAll()
+                    .filterNotNull()
+                    .toSet()
+            }
+
             withContext(Dispatchers.Main) {
                 mediaWithLyrics = lrcSet
                 mediaWithSubtitle = subSet
@@ -313,8 +328,8 @@ fun LibraryScreen(
         }
     }
 
-    fun performFullScan() {
-        isLoading = true
+    fun performManualScan() {
+        isRefreshing = true
         errorMessage = null
         scope.launch {
             try {
@@ -326,26 +341,24 @@ fun LibraryScreen(
                 )
                 allMediaList = scanned
                 MediaCache.save(context, scanned)
-                refreshMediaBadges(scanned)
+                refreshMediaBadgesFast(scanned)
+                snackbarHostState.showSnackbar("Pindai selesai: ${scanned.size} media")
             } catch (e: Exception) {
                 errorMessage = "Gagal memindai: ${e.message}"
             } finally {
                 isLoading = false
+                isRefreshing = false
             }
         }
     }
 
-    fun performIncrementalScan() {
-        isRefreshing = true
+    fun performFastSync() {
+        isRefreshing = allMediaList.isNotEmpty()
         val lastScanTime = MediaCache.getLastScanTime(context)
         scope.launch {
             try {
-                MediaCache.load(context)?.let { refreshedCache ->
-                    if (refreshedCache.isNotEmpty()) {
-                        allMediaList = refreshedCache
-                    }
-                }
-                if (lastScanTime > 0) {
+                refreshMediaBadgesFast(allMediaList)
+                if (lastScanTime > 0 && allMediaList.isNotEmpty()) {
                     val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
                     if (newMedia.isNotEmpty()) {
                         val existingUris = allMediaList.map { it.uri }.toSet()
@@ -354,12 +367,15 @@ fun LibraryScreen(
                             val updatedList = allMediaList + uniqueNew
                             allMediaList = updatedList
                             MediaCache.save(context, updatedList)
+                            refreshMediaBadgesFast(updatedList)
                         }
                     }
+                } else if (allMediaList.isEmpty()) {
+                    performManualScan()
                 }
-                refreshMediaBadges(allMediaList)
             } catch (_: Exception) {
             } finally {
+                isLoading = false
                 isRefreshing = false
             }
         }
@@ -369,7 +385,7 @@ fun LibraryScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) performFullScan() else errorMessage = "Izin akses media ditolak."
+        if (allGranted) performManualScan() else errorMessage = "Izin akses media ditolak."
     }
 
     val manualFilePicker = rememberLauncherForActivityResult(
@@ -419,12 +435,13 @@ fun LibraryScreen(
                 ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }
             if (allGranted) {
-                performFullScan()
+                performManualScan()
             } else {
+                isLoading = false
                 permissionLauncher.launch(permissions)
             }
         } else {
-            performIncrementalScan()
+            performFastSync()
         }
     }
 
@@ -468,13 +485,13 @@ fun LibraryScreen(
                     IconButton(onClick = { manualFilePicker.launch("*/*") }) {
                         Icon(Icons.Default.FolderOpen, "Pilih File Manual", tint = Color.White)
                     }
-                    IconButton(onClick = { performFullScan() }) {
-                        Icon(Icons.Default.Refresh, "Pindai Ulang", tint = Color.White)
+                    IconButton(onClick = { performManualScan() }) {
+                        Icon(Icons.Default.Refresh, "Scan Manual", tint = Color.White)
                     }
                     IconButton(onClick = { showFilterDialog = true }) {
                         Icon(
                             Icons.Default.FilterList,
-                            "Filter Durasi",
+                            "Sembunyikan < 1 Menit",
                             tint = if (hideShortMedia) MaterialTheme.colorScheme.primary else Color.White
                         )
                     }
@@ -502,18 +519,6 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                    }
-                    IconButton(onClick = onOpenPlaylist) {
-                        Icon(Icons.Filled.QueueMusic, "Playlist", tint = Color.White)
-                    }
-                    IconButton(onClick = onOpenFavorites) {
-                        Icon(Icons.Default.Favorite, "Favorit", tint = Color(0xFFFF6B6B))
-                    }
-                    IconButton(onClick = onOpenHistory) {
-                        Icon(Icons.Default.History, "Riwayat", tint = Color.White)
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, "Pengaturan", tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -786,13 +791,13 @@ fun LibraryScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Box(
                                             modifier = Modifier
-                                                .background(Color(0xFF1DB954).copy(alpha = 0.18f), RoundedCornerShape(4.dp))
-                                                .border(0.5.dp, Color(0xFF1DB954).copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                .background(Color(0xFF2196F3).copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                                                .border(0.7.dp, Color(0xFF64B5F6), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
                                         ) {
                                             Text(
                                                 text = "LRC",
-                                                color = Color(0xFF1DB954),
+                                                color = Color(0xFF64B5F6),
                                                 fontSize = 8.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -802,9 +807,9 @@ fun LibraryScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Box(
                                             modifier = Modifier
-                                                .background(Color(0xFF64B5F6).copy(alpha = 0.18f), RoundedCornerShape(4.dp))
-                                                .border(0.5.dp, Color(0xFF64B5F6).copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                .background(Color(0xFF64B5F6).copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                                                .border(0.7.dp, Color(0xFF64B5F6), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
                                         ) {
                                             Text(
                                                 text = "SUB",
@@ -907,7 +912,7 @@ fun LibraryScreen(
                                         HorizontalDivider(color = Color(0xFF3E3E3E))
                                         DropdownMenuItem(
                                             text = { Text("Edit Lirik (.LRC)", color = Color.White) },
-                                            leadingIcon = { Icon(Icons.Default.Subtitles, null, tint = Color(0xFF1DB954)) },
+                                            leadingIcon = { Icon(Icons.Default.Subtitles, null, tint = Color(0xFF64B5F6)) },
                                             onClick = {
                                                 editingLyricsMedia = media
                                                 expandedMenuId = null
@@ -985,7 +990,7 @@ fun LibraryScreen(
                             allMediaList = refreshedCache
                         }
                     }
-                    performIncrementalScan()
+                    performFastSync()
                 }
             }
         )
@@ -1003,7 +1008,7 @@ fun LibraryScreen(
                 editingLyricsMedia = null
                 scope.launch {
                     snackbarHostState.showSnackbar("Lirik disimpan untuk ${media.title}")
-                    refreshMediaBadges(allMediaList)
+                    refreshMediaBadgesFast(allMediaList)
                 }
             }
         )
@@ -1051,7 +1056,7 @@ fun LibraryScreen(
                                         null
                                     )
                                 }
-                                performFullScan()
+                                performManualScan()
                             } catch (e: Exception) {
                                 errorMessage = "Gagal menghapus: ${e.message}"
                             }
@@ -1070,7 +1075,7 @@ fun LibraryScreen(
     }
 }
 
-private fun hasLocalLyricsFile(audioPath: String): Boolean {
+private fun fastHasLyricsCompanion(audioPath: String): Boolean {
     if (audioPath.isBlank()) return false
     val audioFile = File(audioPath)
     val baseName = audioFile.nameWithoutExtension
