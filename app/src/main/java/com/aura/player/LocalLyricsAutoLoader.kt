@@ -17,7 +17,7 @@ object LocalLyricsAutoLoader {
     data class LoadedLyricsResult(
         val rawText: String,
         val lines: List<LyricLine>,
-        val sourceLabel: String, // "Database", "File .lrc", "Embedded Tag", "File .txt"
+        val sourceLabel: String, // "Tersimpan", "Auto .lrc", "Embedded Tag", "File .txt"
         val sourceFilePath: String? = null
     )
 
@@ -29,6 +29,23 @@ object LocalLyricsAutoLoader {
     fun saveLyricsOffsetMs(context: Context, mediaUri: String, offsetMs: Long) {
         val prefs = context.getSharedPreferences(OFFSET_PREFS, Context.MODE_PRIVATE)
         prefs.edit().putLong(mediaUri.hashCode().toString(), offsetMs).apply()
+    }
+
+    private fun persistLyricsToRepository(
+        repository: PlaylistRepository,
+        mediaUri: String,
+        title: String,
+        artist: String,
+        lrcText: String
+    ) {
+        runCatching {
+            repository.saveLyrics(
+                mediaUri = mediaUri,
+                title = title,
+                artist = artist,
+                lrcText = lrcText
+            )
+        }
     }
 
     /**
@@ -72,8 +89,13 @@ object LocalLyricsAutoLoader {
             if (raw.isNotBlank()) {
                 val parsed = parseAdvancedLrc(raw)
                 if (parsed.isNotEmpty()) {
-                    // Simpan otomatis ke database agar pemutaran berikutnya instan
-                    runCatching { repository.saveLyrics(mediaUri, raw) }
+                    persistLyricsToRepository(
+                        repository = repository,
+                        mediaUri = mediaUri,
+                        title = title,
+                        artist = artist,
+                        lrcText = raw
+                    )
                     return@withContext LoadedLyricsResult(
                         rawText = raw,
                         lines = parsed,
@@ -90,7 +112,13 @@ object LocalLyricsAutoLoader {
             if (!embeddedText.isNullOrBlank()) {
                 val parsed = parseAdvancedLrc(embeddedText)
                 if (parsed.isNotEmpty()) {
-                    runCatching { repository.saveLyrics(mediaUri, embeddedText) }
+                    persistLyricsToRepository(
+                        repository = repository,
+                        mediaUri = mediaUri,
+                        title = title,
+                        artist = artist,
+                        lrcText = embeddedText
+                    )
                     return@withContext LoadedLyricsResult(
                         rawText = embeddedText,
                         lines = parsed,
@@ -147,7 +175,13 @@ object LocalLyricsAutoLoader {
             val raw = readTextSmartEncoding(matchedFile)
             val parsed = parseAdvancedLrc(raw)
             if (parsed.isNotEmpty()) {
-                runCatching { repository.saveLyrics(mediaUri, raw) }
+                persistLyricsToRepository(
+                    repository = repository,
+                    mediaUri = mediaUri,
+                    title = title,
+                    artist = artist,
+                    lrcText = raw
+                )
                 return@withContext LoadedLyricsResult(
                     rawText = raw,
                     lines = parsed,
@@ -162,7 +196,13 @@ object LocalLyricsAutoLoader {
             if (!embeddedText.isNullOrBlank()) {
                 val parsed = parseAdvancedLrc(embeddedText)
                 if (parsed.isNotEmpty()) {
-                    runCatching { repository.saveLyrics(mediaUri, embeddedText) }
+                    persistLyricsToRepository(
+                        repository = repository,
+                        mediaUri = mediaUri,
+                        title = title,
+                        artist = artist,
+                        lrcText = embeddedText
+                    )
                     return@withContext LoadedLyricsResult(
                         rawText = embeddedText,
                         lines = parsed,
