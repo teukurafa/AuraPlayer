@@ -31,7 +31,7 @@ object LocalLyricsAutoLoader {
         prefs.edit().putLong(mediaUri.hashCode().toString(), offsetMs).apply()
     }
 
-    private fun persistLyricsToRepository(
+    private suspend fun persistLyricsToRepository(
         repository: PlaylistRepository,
         mediaUri: String,
         title: String,
