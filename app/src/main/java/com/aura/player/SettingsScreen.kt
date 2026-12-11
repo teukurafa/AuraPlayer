@@ -12,11 +12,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -25,14 +27,23 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onResetEffects: () -> Unit
 ) {
-    var sleepTimerMinutes by remember { mutableStateOf(0) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auraPrefs = remember { AuraPrefs(context) }
+
+    val savedSleepMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
     var showBatteryGuide by remember { mutableStateOf(false) }
-    
+
+    LaunchedEffect(savedSleepMinutes) {
+        sleepTimerMinutes = savedSleepMinutes
+    }
+
     if (showBatteryGuide) {
         BatteryGuideScreen(onBack = { showBatteryGuide = false })
         return
     }
-    
+
     val sleepOptions = listOf("Off", "15 menit", "30 menit", "45 menit", "60 menit", "90 menit")
     val sleepValues = listOf(0, 15, 30, 45, 60, 90)
     var expanded by remember { mutableStateOf(false) }
@@ -71,7 +82,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text("Musik otomatis berhenti setelah waktu tertentu.", fontSize = 12.sp, color = Color.Gray)
             Spacer(modifier = Modifier.height(12.dp))
-            
+
             ExposedDropdownMenuBox(
                 expanded = expanded,
                 onExpandedChange = { expanded = !expanded }
@@ -97,8 +108,10 @@ fun SettingsScreen(
                         DropdownMenuItem(
                             text = { Text(option) },
                             onClick = {
-                                sleepTimerMinutes = sleepValues[index]
-                                val args = Bundle().apply { putInt("minutes", sleepValues[index]) }
+                                val selected = sleepValues[index]
+                                sleepTimerMinutes = selected
+                                scope.launch { auraPrefs.setSleepTimerMinutes(selected) }
+                                val args = Bundle().apply { putInt("minutes", selected) }
                                 sendCommand("SET_SLEEP_TIMER", args)
                                 expanded = false
                             }
@@ -106,11 +119,11 @@ fun SettingsScreen(
                     }
                 }
             }
-            
+
             if (sleepTimerMinutes > 0) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "⏱ Timer aktif: ${sleepTimerMinutes} menit",
+                    "⏱ Timer aktif: $sleepTimerMinutes menit",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -123,7 +136,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text("Pastikan musik tidak terhenti di latar belakang.", fontSize = 12.sp, color = Color.Gray)
             Spacer(modifier = Modifier.height(12.dp))
-            
+
             Button(
                 onClick = { showBatteryGuide = true },
                 modifier = Modifier.fillMaxWidth(),
@@ -141,9 +154,12 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text("Kembalikan semua efek audio ke posisi netral.", fontSize = 12.sp, color = Color.Gray)
             Spacer(modifier = Modifier.height(12.dp))
-            
+
             Button(
-                onClick = onResetEffects,
+                onClick = {
+                    scope.launch { auraPrefs.resetAllEffects() }
+                    onResetEffects()
+                },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))
             ) {
@@ -155,7 +171,7 @@ fun SettingsScreen(
             // === TENTANG ===
             Text("Tentang AuraPlayer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(modifier = Modifier.height(12.dp))
-            
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF282828))
@@ -165,7 +181,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("Pemutar audio & video premium all-in-one.", fontSize = 12.sp, color = Color.Gray)
                     Spacer(modifier = Modifier.height(16.dp))
-                    
+
                     Text(text = "Created by", fontSize = 11.sp, color = Color.Gray)
                     Text(
                         text = "TEUKU FAUZI",
