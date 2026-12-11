@@ -172,13 +172,14 @@ fun SettingsScreen(
             Text("Tentang AuraPlayer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(modifier = Modifier.height(12.dp))
 
-            Card(
+                        Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF282828))
             ) {
                 Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("AuraPlayer v0.8.0", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("AuraPlayer v1.0.0", color = Color.White, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(4.dp))
+
                     Text("Pemutar audio & video premium all-in-one.", fontSize = 12.sp, color = Color.Gray)
                     Spacer(modifier = Modifier.height(16.dp))
 
