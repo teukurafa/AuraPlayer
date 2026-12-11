@@ -39,6 +39,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -128,7 +129,6 @@ fun LibraryScreen(
         }
     }
 
-    // Dasar media terfilter (memindai seluruh internal & eksternal secara otomatis)
     val baseFilteredList by remember(allMediaList, hideShortMedia, searchQuery, sortOption) {
         derivedStateOf {
             var res = allMediaList
@@ -227,16 +227,25 @@ fun LibraryScreen(
         }
     }
 
-    fun buildMediaItemFromScanned(m: ScannedMedia): MediaItem {
+    suspend fun buildMediaItemWithLatestCover(m: ScannedMedia): MediaItem {
+        val override = TagEditor.getSavedOverride(context, m.path, m.uri)
+        val resolvedArtworkUri: Uri? = when {
+            !override?.coverFilePath.isNullOrBlank() && File(override!!.coverFilePath!!).exists() ->
+                Uri.fromFile(File(override.coverFilePath!!))
+            !override?.coverUri.isNullOrBlank() -> Uri.parse(override!!.coverUri)
+            !m.albumArtUri.isNullOrBlank() -> Uri.parse(m.albumArtUri)
+            else -> null
+        }
+
         return MediaItem.Builder()
             .setMediaId(m.uri)
             .setUri(m.uri)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle(m.title)
-                    .setArtist(m.artist)
-                    .setAlbumTitle(m.album)
-                    .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
+                    .setTitle(override?.title?.takeIf { it.isNotBlank() } ?: m.title)
+                    .setArtist(override?.artist?.takeIf { it.isNotBlank() } ?: m.artist)
+                    .setAlbumTitle(override?.album?.takeIf { it.isNotBlank() } ?: m.album)
+                    .setArtworkUri(resolvedArtworkUri)
                     .build()
             )
             .build()
@@ -244,15 +253,17 @@ fun LibraryScreen(
 
     fun playMediaList(list: List<ScannedMedia>, startIndex: Int, shuffle: Boolean = false) {
         if (list.isEmpty()) return
-        val items = list.map { buildMediaItemFromScanned(it) }
-        controller?.shuffleModeEnabled = shuffle
-        controller?.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
-        controller?.prepare()
-        controller?.play()
-        val chosen = list.getOrNull(startIndex)
-        if (chosen != null) {
-            scope.launch { playlistRepo.addToHistory(chosen) }
-            if (chosen.isVideo) onBack()
+        scope.launch {
+            val items = list.map { buildMediaItemWithLatestCover(it) }
+            controller?.shuffleModeEnabled = shuffle
+            controller?.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
+            controller?.prepare()
+            controller?.play()
+            val chosen = list.getOrNull(startIndex)
+            if (chosen != null) {
+                playlistRepo.addToHistory(chosen)
+                if (chosen.isVideo) onBack()
+            }
         }
     }
 
@@ -282,6 +293,12 @@ fun LibraryScreen(
         val lastScanTime = MediaCache.getLastScanTime(context)
         scope.launch {
             try {
+                // Muat perubahan tag/cover terbaru dari cache terlebih dahulu
+                MediaCache.load(context)?.let { refreshedCache ->
+                    if (refreshedCache.isNotEmpty()) {
+                        allMediaList = refreshedCache
+                    }
+                }
                 if (lastScanTime > 0) {
                     val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
                     if (newMedia.isNotEmpty()) {
@@ -446,7 +463,6 @@ fun LibraryScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
 
-            // Search Bar Modern
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -474,7 +490,6 @@ fun LibraryScreen(
                 singleLine = true
             )
 
-            // Tab Navigasi Modern ala Poweramp / Lune (sembunyikan saat masuk ke dalam grup Folder/Album/Artis)
             if (activeGroup == null) {
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab.ordinal,
@@ -509,7 +524,6 @@ fun LibraryScreen(
                 }
             }
 
-            // Bilah Info & Tombol Aksi Cepat (Putar Semua / Acak Semua)
             val isGroupView = activeGroup == null && (
                 selectedTab == LibraryTab.FOLDER ||
                 selectedTab == LibraryTab.ALBUM ||
@@ -580,7 +594,6 @@ fun LibraryScreen(
                 }
             }
 
-            // Konten Utama Pustaka
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -715,50 +728,12 @@ fun LibraryScreen(
                                 .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box {
-                                AsyncImage(
-                                    model = if (media.isVideo && media.thumbnailPath != null)
-                                        File(media.thumbnailPath)
-                                    else media.albumArtUri,
-                                    contentDescription = null,
-                                    placeholder = painterResource(id = R.drawable.default_cover),
-                                    error = painterResource(id = R.drawable.default_cover),
-                                    fallback = painterResource(id = R.drawable.default_cover),
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF242424)),
-                                    contentScale = ContentScale.Crop
-                                )
-
-                                // Lencana Video jika item berupa Video
-                                if (media.isVideo && !isThisPlaying) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(3.dp)
-                                            .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                    ) {
-                                        Text("VIDEO", color = Color(0xFF1DB954), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                if (isThisPlaying) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(56.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.Black.copy(alpha = 0.45f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        AnimatedEqualizer(
-                                            modifier = Modifier.size(24.dp),
-                                            isPlaying = isCurrentlyPlaying
-                                        )
-                                    }
-                                }
-                            }
+                            MediaCoverThumbnail(
+                                media = media,
+                                isThisPlaying = isThisPlaying,
+                                isCurrentlyPlaying = isCurrentlyPlaying,
+                                refreshKey = allMediaList.size
+                            )
 
                             Spacer(modifier = Modifier.width(12.dp))
 
@@ -806,17 +781,17 @@ fun LibraryScreen(
                                         onClick = {
                                             val ctrl = controller
                                             if (ctrl != null) {
-                                                val item = buildMediaItemFromScanned(media)
-                                                if (ctrl.mediaItemCount == 0) {
-                                                    ctrl.setMediaItem(item)
-                                                    ctrl.prepare()
-                                                    ctrl.play()
-                                                } else {
-                                                    val insertIdx = (ctrl.currentMediaItemIndex + 1)
-                                                        .coerceIn(0, ctrl.mediaItemCount)
-                                                    ctrl.addMediaItem(insertIdx, item)
-                                                }
                                                 scope.launch {
+                                                    val item = buildMediaItemWithLatestCover(media)
+                                                    if (ctrl.mediaItemCount == 0) {
+                                                        ctrl.setMediaItem(item)
+                                                        ctrl.prepare()
+                                                        ctrl.play()
+                                                    } else {
+                                                        val insertIdx = (ctrl.currentMediaItemIndex + 1)
+                                                            .coerceIn(0, ctrl.mediaItemCount)
+                                                        ctrl.addMediaItem(insertIdx, item)
+                                                    }
                                                     snackbarHostState.showSnackbar("Disisipkan berikutnya: ${media.title}")
                                                 }
                                             }
@@ -829,14 +804,14 @@ fun LibraryScreen(
                                         onClick = {
                                             val ctrl = controller
                                             if (ctrl != null) {
-                                                val item = buildMediaItemFromScanned(media)
-                                                if (ctrl.mediaItemCount == 0) {
-                                                    ctrl.setMediaItem(item)
-                                                    ctrl.prepare()
-                                                } else {
-                                                    ctrl.addMediaItem(item)
-                                                }
                                                 scope.launch {
+                                                    val item = buildMediaItemWithLatestCover(media)
+                                                    if (ctrl.mediaItemCount == 0) {
+                                                        ctrl.setMediaItem(item)
+                                                        ctrl.prepare()
+                                                    } else {
+                                                        ctrl.addMediaItem(item)
+                                                    }
                                                     snackbarHostState.showSnackbar("Ditambahkan ke antrean: ${media.title}")
                                                 }
                                             }
@@ -919,7 +894,7 @@ fun LibraryScreen(
         )
     }
 
-        editingMedia?.let { media ->
+    editingMedia?.let { media ->
         EditTagDialog(
             media = media,
             controller = controller,
@@ -928,13 +903,17 @@ fun LibraryScreen(
                 editingMedia = null
                 scope.launch {
                     snackbarHostState.showSnackbar(msg)
-                    kotlinx.coroutines.delay(400)
+                    delay(300)
+                    MediaCache.load(context)?.let { refreshedCache ->
+                        if (refreshedCache.isNotEmpty()) {
+                            allMediaList = refreshedCache
+                        }
+                    }
                     performIncrementalScan()
                 }
             }
         )
     }
-
 
     addingToPlaylistMedia?.let { media ->
         AddToPlaylistDialog(
@@ -983,6 +962,78 @@ fun LibraryScreen(
                 TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
             }
         )
+    }
+}
+
+@Composable
+private fun MediaCoverThumbnail(
+    media: ScannedMedia,
+    isThisPlaying: Boolean,
+    isCurrentlyPlaying: Boolean,
+    refreshKey: Int
+) {
+    val context = LocalContext.current
+    var resolvedModel by remember(media.id, media.albumArtUri, refreshKey) {
+        mutableStateOf<Any?>(
+            if (media.isVideo && media.thumbnailPath != null) File(media.thumbnailPath)
+            else media.albumArtUri
+        )
+    }
+
+    LaunchedEffect(media.id, media.path, media.uri, media.albumArtUri, refreshKey) {
+        val fallback = if (media.isVideo && media.thumbnailPath != null) {
+            Uri.fromFile(File(media.thumbnailPath))
+        } else {
+            media.albumArtUri?.let { Uri.parse(it) }
+        }
+        resolvedModel = TagEditor.resolveCoverModel(
+            context = context,
+            filePath = media.path,
+            mediaUri = media.uri,
+            fallbackUri = fallback
+        )
+    }
+
+    Box {
+        AsyncImage(
+            model = resolvedModel,
+            contentDescription = null,
+            placeholder = painterResource(id = R.drawable.default_cover),
+            error = painterResource(id = R.drawable.default_cover),
+            fallback = painterResource(id = R.drawable.default_cover),
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF242424)),
+            contentScale = ContentScale.Crop
+        )
+
+        if (media.isVideo && !isThisPlaying) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text("VIDEO", color = Color(0xFF1DB954), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (isThisPlaying) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedEqualizer(
+                    modifier = Modifier.size(24.dp),
+                    isPlaying = isCurrentlyPlaying
+                )
+            }
+        }
     }
 }
 
