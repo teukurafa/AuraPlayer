@@ -1,25 +1,19 @@
 package com.aura.player
 
-import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
+import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,201 +23,273 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.session.MediaController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditTagDialog(
     media: ScannedMedia,
+    controller: MediaController? = null,
     onDismiss: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: (message: String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    
+    val accentGreen = Color(0xFF1DB954)
+
     var title by remember { mutableStateOf(media.title) }
     var artist by remember { mutableStateOf(media.artist) }
     var album by remember { mutableStateOf(media.album) }
+    var albumArtist by remember { mutableStateOf("") }
     var year by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("") }
-    var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var trackNumber by remember { mutableStateOf("") }
+    var discNumber by remember { mutableStateOf("") }
+    var composer by remember { mutableStateOf("") }
+    var comment by remember { mutableStateOf("") }
+
+    var existingCoverBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pickedCoverBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var removeCover by remember { mutableStateOf(false) }
+
+    var isLoadingTags by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    
-    var hasAllFilesPermission by remember { mutableStateOf(false) }
-    
-    LaunchedEffect(Unit) {
-        hasAllFilesPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else true
-        
-        val tags = TagEditor.readTags(media.path)
-        if (tags != null) {
-            title = tags.title.ifBlank { media.title }
-            artist = tags.artist.ifBlank { media.artist }
-            album = tags.album.ifBlank { media.album }
-            year = tags.year
-            genre = tags.genre
-        }
-        coverBitmap = TagEditor.readCoverArt(media.path)
-    }
-    
-    fun openPermissionSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                intent.data = Uri.parse("package:${context.packageName}")
-                context.startActivity(intent)
-            } catch (e: Exception) {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-            }
-        }
-    }
-    
-    val imagePicker = rememberLauncherForActivityResult(
+    var statusError by remember { mutableStateOf<String?>(null) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        uri?.let {
-            try {
-                coverBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
-                } else {
-                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        if (uri != null) {
+            scope.launch {
+                val decoded = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            BitmapFactory.decodeStream(stream)
+                        }
+                    }.getOrNull()
                 }
-            } catch (e: Exception) {
-                errorMessage = "Gagal memuat gambar: ${e.message}"
+                if (decoded != null) {
+                    pickedCoverBitmap = decoded
+                    removeCover = false
+                    statusError = null
+                } else {
+                    statusError = "Gagal memuat gambar sampul dari galeri."
+                }
             }
         }
     }
-    
+
+    LaunchedEffect(media.path, media.uri) {
+        isLoadingTags = true
+        val info = TagEditor.readTags(
+            filePath = media.path,
+            context = context,
+            mediaUri = media.uri
+        )
+        title = info.title.ifBlank { media.title }
+        artist = info.artist.ifBlank { media.artist }
+        album = info.album.ifBlank { media.album }
+        albumArtist = info.albumArtist
+        year = info.year
+        genre = info.genre
+        trackNumber = info.trackNumber
+        discNumber = info.discNumber
+        composer = info.composer
+        comment = info.comment
+
+        val cover = TagEditor.readCoverArt(
+            filePath = media.path,
+            context = context,
+            mediaUri = media.uri
+        )
+        existingCoverBitmap = cover
+        isLoadingTags = false
+    }
+
+    val previewBitmap = when {
+        removeCover -> null
+        pickedCoverBitmap != null -> pickedCoverBitmap
+        else -> existingCoverBitmap
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF282828),
-        title = { Text("Edit Tag & Cover", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        containerColor = Color(0xFF1A1C20),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (!hasAllFilesPermission) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF3D2817))
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Warning, null, tint = Color(0xFFFFAA00))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Izin Diperlukan", color = Color(0xFFFFAA00), fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text("Untuk menyimpan tag ke file, AuraPlayer butuh izin 'Akses Semua File'.", fontSize = 12.sp, color = Color.White)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = { openPermissionSettings() },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFAA00))
-                            ) {
-                                Text("Buka Pengaturan Izin", color = Color.Black)
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                
+                Icon(Icons.Default.EditNote, contentDescription = null, tint = accentGreen)
+                Text(
+                    text = "Tag & Cover Studio",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+            }
+        },
+        text = {
+            if (isLoadingTags) {
                 Box(
                     modifier = Modifier
-                        .size(160.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.DarkGray)
-                        .clickable { imagePicker.launch("image/*") },
+                        .fillMaxWidth()
+                        .height(180.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (coverBitmap != null) {
-                        Image(
-                            bitmap = coverBitmap!!.asImageBitmap(),
-                            contentDescription = "Cover",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Image, null, tint = Color.Gray, modifier = Modifier.size(48.dp))
-                            Text("Ketuk untuk ganti", color = Color.Gray, fontSize = 11.sp)
+                    CircularProgressIndicator(color = accentGreen)
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Bagian Gambar Album / Sampul
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF121417))
+                            .border(1.dp, Color(0xFF2B2F36), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF24272E)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (previewBitmap != null) {
+                                Image(
+                                    bitmap = previewBitmap.asImageBitmap(),
+                                    contentDescription = "Pratinjau Cover",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(id = R.drawable.default_cover),
+                                    contentDescription = "Default Cover",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gambar Album / Sampul",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = when {
+                                    removeCover -> "Akan dihapus saat disimpan"
+                                    pickedCoverBitmap != null -> "Gambar baru siap disimpan"
+                                    existingCoverBitmap != null -> "Sampul tersedia"
+                                    else -> "Menggunakan sampul bawaan"
+                                },
+                                color = if (removeCover) Color(0xFFFF6B6B) else Color.Gray,
+                                fontSize = 11.sp
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { imagePickerLauncher.launch("image/*") },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Image, null, tint = accentGreen, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Ganti", color = Color.White, fontSize = 11.sp)
+                                }
+
+                                if (previewBitmap != null || existingCoverBitmap != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            pickedCoverBitmap = null
+                                            removeCover = true
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Icon(Icons.Default.DeleteOutline, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text("Hapus", color = Color(0xFFFF6B6B), fontSize = 11.sp)
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                OutlinedTextField(
-                    value = title, onValueChange = { title = it },
-                    label = { Text("Judul") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Gray
-                    )
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = artist, onValueChange = { artist = it },
-                    label = { Text("Artis") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Gray
-                    )
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = album, onValueChange = { album = it },
-                    label = { Text("Album") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Gray
-                    )
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = year, onValueChange = { year = it },
-                    label = { Text("Tahun") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Gray
-                    )
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = genre, onValueChange = { genre = it },
-                    label = { Text("Genre") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Gray
-                    )
-                )
-                
-                if (errorMessage != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(errorMessage!!, color = Color.Red, fontSize = 12.sp)
+
+                    TagField(label = "Judul", value = title, onValueChange = { title = it }, accentGreen = accentGreen)
+                    TagField(label = "Artis", value = artist, onValueChange = { artist = it }, accentGreen = accentGreen)
+                    TagField(label = "Album", value = album, onValueChange = { album = it }, accentGreen = accentGreen)
+                    TagField(label = "Artis Album", value = albumArtist, onValueChange = { albumArtist = it }, accentGreen = accentGreen)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TagField(
+                            label = "Tahun",
+                            value = year,
+                            onValueChange = { year = it },
+                            accentGreen = accentGreen,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TagField(
+                            label = "Genre",
+                            value = genre,
+                            onValueChange = { genre = it },
+                            accentGreen = accentGreen,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TagField(
+                            label = "No. Trek",
+                            value = trackNumber,
+                            onValueChange = { trackNumber = it },
+                            accentGreen = accentGreen,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TagField(
+                            label = "No. Disk",
+                            value = discNumber,
+                            onValueChange = { discNumber = it },
+                            accentGreen = accentGreen,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    TagField(label = "Komposer", value = composer, onValueChange = { composer = it }, accentGreen = accentGreen)
+                    TagField(label = "Komentar / Catatan", value = comment, onValueChange = { comment = it }, accentGreen = accentGreen)
+
+                    statusError?.let { err ->
+                        Text(err, color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
+                enabled = !isSaving && !isLoadingTags,
                 onClick = {
                     isSaving = true
-                    errorMessage = null
+                    statusError = null
                     scope.launch {
                         val result = TagEditor.writeTags(
                             context = context,
@@ -232,32 +298,76 @@ fun EditTagDialog(
                             title = title,
                             artist = artist,
                             album = album,
+                            albumArtist = albumArtist,
                             year = year,
                             genre = genre,
-                            coverBitmap = coverBitmap
+                            trackNumber = trackNumber,
+                            discNumber = discNumber,
+                            composer = composer,
+                            comment = comment,
+                            coverBitmap = pickedCoverBitmap,
+                            removeCover = removeCover,
+                            mediaUri = media.uri,
+                            controller = controller
                         )
                         isSaving = false
-                        if (result.isSuccess) {
-                            val message = result.getOrNull()
-                            if (message != null && message != "Berhasil disimpan!") {
-                                errorMessage = "⚠️ $message"
-                                kotlinx.coroutines.delay(3000)
-                            }
-                            onSaved()
-                        } else {
-                            errorMessage = result.exceptionOrNull()?.message ?: "Gagal menyimpan"
-                        }
+                        result.fold(
+                            onSuccess = { msg -> onSaved(msg) },
+                            onFailure = { err -> statusError = err.message ?: "Gagal menyimpan tag." }
+                        )
                     }
                 },
-                enabled = !isSaving,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentGreen,
+                    contentColor = Color.Black
+                )
             ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black)
-                else Text("Simpan", color = Color.Black)
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = Color.Black,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Menyimpan...", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                } else {
+                    Text("Simpan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
+            TextButton(
+                enabled = !isSaving,
+                onClick = onDismiss
+            ) {
+                Text("Batal", color = Color.Gray)
+            }
         }
+    )
+}
+
+@Composable
+private fun TagField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    accentGreen: Color,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, fontSize = 11.sp) },
+        singleLine = true,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedBorderColor = accentGreen,
+            unfocusedBorderColor = Color(0xFF343840),
+            focusedLabelColor = accentGreen,
+            unfocusedLabelColor = Color.Gray
+        )
     )
 }
