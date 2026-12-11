@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +32,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
+import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -47,6 +49,9 @@ fun QueueSheet(
 ) {
     if (controller == null) return
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auraPrefs = remember { AuraPrefs(context) }
     val haptic = LocalHapticFeedback.current
     val accentGreen = Color(0xFF1DB954)
 
@@ -56,7 +61,6 @@ fun QueueSheet(
     var shuffleMode by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
 
-    // Pelacak gestur drag agar controller.moveMediaItem hanya dipanggil sekali saat dilepas
     var isDraggingAny by remember { mutableStateOf(false) }
     var dragStartIndex by remember { mutableIntStateOf(-1) }
     var dragLastIndex by remember { mutableIntStateOf(-1) }
@@ -116,7 +120,6 @@ fun QueueSheet(
 
     val listState = rememberLazyListState()
 
-    // Otomatis gulir ke lagu yang sedang diputar saat sheet pertama kali dibuka
     LaunchedEffect(Unit) {
         val target = controller.currentMediaItemIndex
         if (target > 1 && target < controller.mediaItemCount) {
@@ -130,13 +133,11 @@ fun QueueSheet(
         }
         dragLastIndex = to.index
 
-        // Ubah urutan di list lokal saja selama jari bergerak (mulus tanpa flicker)
         val updatedList = queueEntries.toMutableList()
         if (from.index in updatedList.indices && to.index in updatedList.indices) {
             updatedList.add(to.index, updatedList.removeAt(from.index))
             queueEntries = updatedList
 
-            // Sesuaikan penanda lagu aktif secara lokal agar warna hijau ikut tertib
             if (currentIndex == from.index) {
                 currentIndex = to.index
             } else if (from.index < currentIndex && to.index >= currentIndex) {
@@ -159,7 +160,7 @@ fun QueueSheet(
                 .fillMaxHeight(0.85f)
                 .padding(horizontal = 16.dp)
         ) {
-            // Header Antrean
+            // Header Antrean + Kontrol Mode Selaras dengan Layar Player
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,7 +168,10 @@ fun QueueSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, "Tutup", tint = Color.White)
                     }
@@ -187,72 +191,64 @@ fun QueueSheet(
                     }
                 }
 
-                var showModeMenu by remember { mutableStateOf(false) }
-                Box {
+                // Tombol Acak & Ulangi terpisah dan identik dengan Layar Player
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Tombol Acak (Shuffle)
+                    IconButton(
+                        onClick = {
+                            val nextShuffle = !shuffleMode
+                            shuffleMode = nextShuffle
+                            controller.shuffleModeEnabled = nextShuffle
+                            scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = "Acak",
+                            tint = if (shuffleMode) accentGreen else Color.Gray,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    // Tombol Ulangi (Mati -> Ulang Semua -> Ulang 1)
                     TextButton(
-                        onClick = { showModeMenu = true },
+                        onClick = {
+                            val nextRepeat = when (repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                            repeatMode = nextRepeat
+                            controller.repeatMode = nextRepeat
+                            scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
+                        },
                         colors = ButtonDefaults.textButtonColors(
                             containerColor = Color(0xFF1E1E1E),
-                            contentColor = Color.White
+                            contentColor = if (repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.White
                         ),
                         shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        val (text, icon) = when {
-                            shuffleMode -> "Acak" to Icons.Default.Shuffle
-                            repeatMode == Player.REPEAT_MODE_ONE -> "Ulangi 1" to Icons.Default.RepeatOne
-                            repeatMode == Player.REPEAT_MODE_ALL -> "Ulangi" to Icons.Default.Repeat
-                            else -> "Normal" to Icons.Default.FormatListNumbered
+                        val (label, icon) = when (repeatMode) {
+                            Player.REPEAT_MODE_ONE -> "Ulangi 1" to Icons.Default.RepeatOne
+                            Player.REPEAT_MODE_ALL -> "Ulang Semua" to Icons.Default.Repeat
+                            else -> "Normal" to Icons.Default.Repeat
                         }
                         Icon(
                             imageVector = icon,
-                            contentDescription = null,
-                            tint = if (shuffleMode || repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.White,
+                            contentDescription = label,
+                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.Gray,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                    DropdownMenu(
-                        expanded = showModeMenu,
-                        onDismissRequest = { showModeMenu = false },
-                        modifier = Modifier.background(Color(0xFF242424))
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Acak", color = Color.White) },
-                            leadingIcon = { Icon(Icons.Default.Shuffle, null, tint = Color.White) },
-                            onClick = {
-                                controller.shuffleModeEnabled = true
-                                controller.repeatMode = Player.REPEAT_MODE_OFF
-                                showModeMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Ulangi Satu", color = Color.White) },
-                            leadingIcon = { Icon(Icons.Default.RepeatOne, null, tint = Color.White) },
-                            onClick = {
-                                controller.shuffleModeEnabled = false
-                                controller.repeatMode = Player.REPEAT_MODE_ONE
-                                showModeMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Ulangi Semua", color = Color.White) },
-                            leadingIcon = { Icon(Icons.Default.Repeat, null, tint = Color.White) },
-                            onClick = {
-                                controller.shuffleModeEnabled = false
-                                controller.repeatMode = Player.REPEAT_MODE_ALL
-                                showModeMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Berhenti (Tanpa Otomatis)", color = Color.White) },
-                            leadingIcon = { Icon(Icons.Default.Pause, null, tint = Color.White) },
-                            onClick = {
-                                controller.shuffleModeEnabled = false
-                                controller.repeatMode = Player.REPEAT_MODE_OFF
-                                showModeMenu = false
-                            }
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.White
                         )
                     }
                 }
@@ -319,7 +315,6 @@ fun QueueSheet(
                                 .padding(start = 4.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // 1. Tombol Drag Handle (Kiri)
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
@@ -352,7 +347,6 @@ fun QueueSheet(
                                 )
                             }
 
-                            // 2. Nomor Urut Antrean
                             Text(
                                 text = "${index + 1}",
                                 color = if (isCurrent) accentGreen else Color.Gray,
@@ -361,7 +355,6 @@ fun QueueSheet(
                                 modifier = Modifier.width(26.dp)
                             )
 
-                            // 3. Judul Lagu & Nama Artis
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -387,7 +380,6 @@ fun QueueSheet(
                                 )
                             }
 
-                            // 4. Ujung Kanan: Visualizer Acak (jika sedang diputar) atau Tombol Hapus
                             if (isCurrent) {
                                 Box(
                                     modifier = Modifier
