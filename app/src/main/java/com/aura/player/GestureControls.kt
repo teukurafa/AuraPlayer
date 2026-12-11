@@ -2,7 +2,6 @@ package com.aura.player
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +24,9 @@ fun GestureOverlay(
     onZoomChange: (Float) -> Unit,
     onGestureStart: (GestureMode) -> Unit = {},
     onGestureEnd: (GestureMode) -> Unit = {},
+    onDoubleTapLeft: () -> Unit = {},
+    onDoubleTapRight: () -> Unit = {},
+    isLocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val currentOnBrightness = rememberUpdatedState(onBrightnessChange)
@@ -34,11 +36,17 @@ fun GestureOverlay(
     val currentOnZoom = rememberUpdatedState(onZoomChange)
     val currentOnGestureStart = rememberUpdatedState(onGestureStart)
     val currentOnGestureEnd = rememberUpdatedState(onGestureEnd)
+    val currentOnDoubleTapLeft = rememberUpdatedState(onDoubleTapLeft)
+    val currentOnDoubleTapRight = rememberUpdatedState(onDoubleTapRight)
+    val currentIsLocked = rememberUpdatedState(isLocked)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {
+                var lastTapTime = 0L
+                var lastTapX = 0f
+
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val downTime = System.currentTimeMillis()
@@ -48,27 +56,47 @@ fun GestureOverlay(
                     val screenHeight = size.height.toFloat()
                     val startX = down.position.x
                     var isTap = true
-                    var initialZoomSet = false
-                    
+
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        
+
                         if (!change.pressed) {
-                            if (isTap && System.currentTimeMillis() - downTime < 200) {
-                                currentOnTap.value()
-                            } else if (mode != GestureMode.NONE) {
+                            val now = System.currentTimeMillis()
+                            if (isTap && now - downTime < 220) {
+                                if (!currentIsLocked.value &&
+                                    now - lastTapTime < 300 &&
+                                    abs(startX - lastTapX) < screenWidth * 0.25f
+                                ) {
+                                    // Double tap terdeteksi
+                                    lastTapTime = 0L
+                                    if (startX < screenWidth / 2f) {
+                                        currentOnDoubleTapLeft.value()
+                                    } else {
+                                        currentOnDoubleTapRight.value()
+                                    }
+                                } else {
+                                    lastTapTime = now
+                                    lastTapX = startX
+                                    currentOnTap.value()
+                                }
+                            } else if (mode != GestureMode.NONE && !currentIsLocked.value) {
                                 currentOnGestureEnd.value(mode)
                             }
                             break
                         }
-                        
+
+                        if (currentIsLocked.value) {
+                            change.consume()
+                            continue
+                        }
+
                         val delta = change.position - lastPosition
                         lastPosition = change.position
-                        
+
                         if (abs(delta.x) > 5f || abs(delta.y) > 5f) isTap = false
-                        
-                        if (mode == GestureMode.NONE && (abs(delta.x) > 3f || abs(delta.y) > 3f)) {
+
+                        if (mode == GestureMode.NONE && (abs(delta.x) > 4f || abs(delta.y) > 4f)) {
                             mode = if (abs(delta.x) > abs(delta.y)) {
                                 GestureMode.SEEK
                             } else {
@@ -76,7 +104,7 @@ fun GestureOverlay(
                             }
                             currentOnGestureStart.value(mode)
                         }
-                        
+
                         when (mode) {
                             GestureMode.BRIGHTNESS -> {
                                 val deltaPercent = -delta.y / screenHeight * 1.5f
@@ -92,22 +120,20 @@ fun GestureOverlay(
                             }
                             else -> {}
                         }
-                        
+
                         change.consume()
                     }
                 }
             }
-            // Pinch zoom terpisah — lebih mulus
+            // Pinch zoom terpisah (nonaktif jika layar dikunci)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var lastZoomAccum = 1f
                     while (true) {
                         val event = awaitPointerEvent()
-                        if (event.changes.size >= 2) {
+                        if (!currentIsLocked.value && event.changes.size >= 2) {
                             val zoom = event.calculateZoom()
                             if (zoom != 1f) {
-                                // Kirim delta zoom relatif (bukan akumulasi)
                                 currentOnZoom.value(zoom)
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
