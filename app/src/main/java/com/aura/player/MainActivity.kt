@@ -17,6 +17,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +45,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -128,12 +139,64 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var currentScreen by remember { mutableStateOf("player") }
 
+    // State global untuk Floating Mini-Player Bar di layar non-player
+    var miniTitle by remember { mutableStateOf("") }
+    var miniArtist by remember { mutableStateOf("") }
+    var miniArtwork by remember { mutableStateOf<Uri?>(null) }
+    var miniIsPlaying by remember { mutableStateOf(false) }
+    var miniHasMedia by remember { mutableStateOf(false) }
+    var miniProgress by remember { mutableFloatStateOf(0f) }
+
     DisposableEffect(Unit) {
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, sessionToken).buildAsync()
         controllerFuture = future
         future.addListener({ controller = future.get() }, MoreExecutors.directExecutor())
         onDispose { controllerFuture?.let { MediaController.releaseFuture(it) } }
+    }
+
+    // Sinkronisasi state Mini-Player dengan MediaController
+    DisposableEffect(controller) {
+        val ctrl = controller
+        fun syncMiniPlayer() {
+            if (ctrl == null) return
+            val item = ctrl.currentMediaItem
+            if (item != null) {
+                miniHasMedia = true
+                miniTitle = item.mediaMetadata.title?.toString() ?: "Media Tanpa Judul"
+                miniArtist = item.mediaMetadata.artist?.toString() ?: "AuraPlayer"
+                miniArtwork = item.mediaMetadata.artworkUri
+                miniIsPlaying = ctrl.isPlaying
+                val dur = ctrl.duration.coerceAtLeast(1L)
+                miniProgress = (ctrl.currentPosition.toFloat() / dur).coerceIn(0f, 1f)
+            } else {
+                miniHasMedia = false
+            }
+        }
+
+        syncMiniPlayer()
+
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = syncMiniPlayer()
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                miniIsPlaying = isPlaying
+            }
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) = syncMiniPlayer()
+        }
+        ctrl?.addListener(listener)
+        onDispose { ctrl?.removeListener(listener) }
+    }
+
+    // Perbarui garis progres Mini-Player saat layar selain player terbuka
+    LaunchedEffect(currentScreen, miniIsPlaying, controller) {
+        while (currentScreen != "player" && miniIsPlaying) {
+            val ctrl = controller
+            if (ctrl != null) {
+                val dur = ctrl.duration.coerceAtLeast(1L)
+                miniProgress = (ctrl.currentPosition.toFloat() / dur).coerceIn(0f, 1f)
+            }
+            delay(500L)
+        }
     }
 
     LaunchedEffect(controller) {
@@ -161,30 +224,178 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
         currentScreen = "player"
     }
 
-    when (currentScreen) {
-        "settings" -> SettingsScreen(
-            controller = controller,
-            onBack = { currentScreen = "player" },
-            onResetEffects = {
-                val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
-                controller?.sendCustomCommand(cmd, Bundle.EMPTY)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Transisi Layar Halus (AnimatedContent)
+        AnimatedContent(
+            targetState = currentScreen,
+            transitionSpec = {
+                if (targetState == "player") {
+                    (slideInHorizontally(animationSpec = tween(260)) { -it / 3 } + fadeIn(tween(260)))
+                        .togetherWith(slideOutHorizontally(animationSpec = tween(260)) { it / 3 } + fadeOut(tween(200)))
+                } else {
+                    (slideInHorizontally(animationSpec = tween(260)) { it / 3 } + fadeIn(tween(260)))
+                        .togetherWith(slideOutHorizontally(animationSpec = tween(260)) { -it / 3 } + fadeOut(tween(200)))
+                }
+            },
+            label = "screen_transition",
+            modifier = Modifier.fillMaxSize()
+        ) { screen ->
+            when (screen) {
+                "settings" -> SettingsScreen(
+                    controller = controller,
+                    onBack = { currentScreen = "player" },
+                    onResetEffects = {
+                        val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
+                        controller?.sendCustomCommand(cmd, Bundle.EMPTY)
+                    }
+                )
+                "library" -> LibraryScreen(controller = controller, onBack = { currentScreen = "player" })
+                "playlist" -> PlaylistScreen(controller = controller, onBack = { currentScreen = "player" })
+                "favorites" -> FavoritesScreen(controller = controller, onBack = { currentScreen = "player" })
+                "history" -> HistoryScreen(controller = controller, onBack = { currentScreen = "player" })
+                "bookmarks" -> BookmarksScreen(controller = controller, onBack = { currentScreen = "player" })
+                else -> PlayerScreen(
+                    controller = controller,
+                    activity = activity,
+                    onOpenSettings = { currentScreen = "settings" },
+                    onOpenLibrary = { currentScreen = "library" },
+                    onOpenPlaylist = { currentScreen = "playlist" },
+                    onOpenFavorites = { currentScreen = "favorites" },
+                    onOpenHistory = { currentScreen = "history" },
+                    onOpenBookmarks = { currentScreen = "bookmarks" }
+                )
             }
+        }
+
+        // Persistent Floating Mini-Player Bar saat berada di luar layar Player
+        AnimatedVisibility(
+            visible = currentScreen != "player" && currentScreen != "settings" && miniHasMedia,
+            enter = slideInVertically(animationSpec = tween(250)) { it } + fadeIn(tween(250)),
+            exit = slideOutVertically(animationSpec = tween(200)) { it } + fadeOut(tween(200)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            FloatingMiniPlayerBar(
+                title = miniTitle,
+                artist = miniArtist,
+                artworkUri = miniArtwork,
+                isPlaying = miniIsPlaying,
+                progress = miniProgress,
+                onBarClick = { currentScreen = "player" },
+                onPlayPauseClick = {
+                    val ctrl = controller ?: return@FloatingMiniPlayerBar
+                    if (ctrl.isPlaying) ctrl.pause() else ctrl.play()
+                },
+                onNextClick = {
+                    controller?.seekToNextMediaItem()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingMiniPlayerBar(
+    title: String,
+    artist: String,
+    artworkUri: Uri?,
+    isPlaying: Boolean,
+    progress: Float,
+    onBarClick: () -> Unit,
+    onPlayPauseClick: () -> Unit,
+    onNextClick: () -> Unit
+) {
+    val accentGreen = Color(0xFF1DB954)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(12.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1E1E1E))
+            .border(1.dp, Color(0xFF323232), RoundedCornerShape(14.dp))
+            .clickable(onClick = onBarClick)
+    ) {
+        // Garis progres tipis di bagian atas Mini-Player
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp),
+            color = accentGreen,
+            trackColor = Color(0xFF333333)
         )
-        "library" -> LibraryScreen(controller = controller, onBack = { currentScreen = "player" })
-        "playlist" -> PlaylistScreen(controller = controller, onBack = { currentScreen = "player" })
-        "favorites" -> FavoritesScreen(controller = controller, onBack = { currentScreen = "player" })
-        "history" -> HistoryScreen(controller = controller, onBack = { currentScreen = "player" })
-        "bookmarks" -> BookmarksScreen(controller = controller, onBack = { currentScreen = "player" })
-        else -> PlayerScreen(
-            controller = controller,
-            activity = activity,
-            onOpenSettings = { currentScreen = "settings" },
-            onOpenLibrary = { currentScreen = "library" },
-            onOpenPlaylist = { currentScreen = "playlist" },
-            onOpenFavorites = { currentScreen = "favorites" },
-            onOpenHistory = { currentScreen = "history" },
-            onOpenBookmarks = { currentScreen = "bookmarks" }
-        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = artworkUri,
+                contentDescription = "Mini Cover",
+                placeholder = painterResource(id = R.drawable.default_cover),
+                error = painterResource(id = R.drawable.default_cover),
+                fallback = painterResource(id = R.drawable.default_cover),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF282828))
+            )
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = artist,
+                    color = Color.Gray,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            AnimatedEqualizer(
+                isPlaying = isPlaying,
+                color = accentGreen,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+
+            IconButton(
+                onClick = onPlayPauseClick,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play/Pause",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onNextClick,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SkipNext,
+                    contentDescription = "Berikutnya",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
     }
 }
 
@@ -216,7 +427,6 @@ fun PlayerScreen(
     var isVideo by remember { mutableStateOf(false) }
     var hasMedia by remember { mutableStateOf(false) }
 
-    // Setelan yang selalu sinkron dengan AuraPrefs & MediaController
     var isAudioOnly by remember { mutableStateOf(false) }
     var isShuffleOn by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
@@ -307,7 +517,6 @@ fun PlayerScreen(
         }
     }
 
-    // Atur Immersive System Bars saat masuk/keluar Fullscreen
     LaunchedEffect(isFullscreen) {
         val window = activity?.window ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -463,9 +672,6 @@ fun PlayerScreen(
         controller?.sendCustomCommand(cmd, Bundle().apply { putShort(key, value) })
     }
 
-    // =========================================================================
-    // MODE LAYAR PENUH VIDEO (LENGKAP DENGAN SEEKBAR, TIMESTAMP, LOCK, RASIO, DLL)
-    // =========================================================================
     if (isFullscreen && isVideo && controller != null) {
         var brightness by remember { mutableFloatStateOf(1f) }
         var volume by remember { mutableFloatStateOf(0.5f) }
@@ -524,7 +730,6 @@ fun PlayerScreen(
         }
 
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            // 1. Render Video atau Tampilan Audio-Only Hemat Baterai
             if (!isAudioOnly) {
                 AndroidView(
                     factory = { ctx ->
@@ -547,7 +752,6 @@ fun PlayerScreen(
                     }
                 )
             } else {
-                // Mode Audio-Only Aktif: Layar video diganti mode audio hemat baterai
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -583,7 +787,6 @@ fun PlayerScreen(
                 }
             }
 
-            // 2. Overlay Lirik / Subtitle di bagian bawah video
             if (currentLyric != null && !isAudioOnly) {
                 Box(
                     modifier = Modifier
@@ -603,7 +806,6 @@ fun PlayerScreen(
                 }
             }
 
-            // 3. Lapisan Gestur Layar Penuh (Kecerahan, Volume, Seek, Zoom, Double Tap)
             GestureOverlay(
                 isLocked = isScreenLocked,
                 onBrightnessChange = { delta ->
@@ -689,7 +891,6 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // 4. Indikator Tengah (Brightness, Volume, Seek Preview, Aspect Ratio, Double Tap)
             if (activeGesture == GestureMode.BRIGHTNESS) {
                 Box(
                     modifier = Modifier
@@ -772,7 +973,6 @@ fun PlayerScreen(
                 }
             }
 
-            // 5. Mode Layar Terkunci (Hanya Tampilkan Tombol Buka Kunci)
             if (isScreenLocked) {
                 if (showUnlockButton) {
                     FilledTonalButton(
@@ -796,9 +996,6 @@ fun PlayerScreen(
                     }
                 }
             } else if (showControls) {
-                // =============================================================
-                // BAR ATAS (GRADIENT GELAP + JUDUL + TOMBOL CEPAT SEPERTI REFERENSI)
-                // =============================================================
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -831,7 +1028,6 @@ fun PlayerScreen(
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
 
-                        // Indikator Sleep Timer jika aktif (seperti referensi pojok kanan atas)
                         if (sleepTimerMinutes > 0) {
                             Row(
                                 modifier = Modifier
@@ -847,7 +1043,6 @@ fun PlayerScreen(
                             }
                         }
 
-                        // Bookmark Cepat di Fullscreen
                         IconButton(onClick = {
                             val uri = controller.currentMediaItem?.localConfiguration?.uri?.toString() ?: return@IconButton
                             val pos = controller.currentPosition
@@ -860,12 +1055,10 @@ fun PlayerScreen(
                             Icon(Icons.Default.BookmarkAdd, "Bookmark", tint = Color.White)
                         }
 
-                        // Buka Antrean (QueueSheet) di Fullscreen
                         IconButton(onClick = { showQueueSheet = true }) {
                             Icon(Icons.Filled.QueueMusic, "Antrean", tint = Color.White)
                         }
 
-                        // Picture-in-Picture
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             IconButton(onClick = { enterPipMode() }) {
                                 Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White)
@@ -873,7 +1066,6 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Baris Pill Aksi Cepat (A-B Repeat, Kecepatan, Audio-Only, Lirik, Equalizer)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -882,7 +1074,6 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Pill A-B Repeat
                         FullscreenQuickPill(
                             icon = Icons.Default.Repeat,
                             label = when {
@@ -895,9 +1086,7 @@ fun PlayerScreen(
                             onClick = {
                                 val pos = controller.currentPosition
                                 when {
-                                    pointA == null -> {
-                                        pointA = pos
-                                    }
+                                    pointA == null -> pointA = pos
                                     pointB == null && pos > pointA!! -> {
                                         pointB = pos
                                         abRepeatEnabled = true
@@ -912,7 +1101,6 @@ fun PlayerScreen(
                             }
                         )
 
-                        // Pill Kecepatan Putar
                         FullscreenQuickPill(
                             icon = Icons.Default.Speed,
                             label = "${playbackSpeed}x",
@@ -924,7 +1112,6 @@ fun PlayerScreen(
                             }
                         )
 
-                        // Pill Mode Audio-Only
                         FullscreenQuickPill(
                             icon = Icons.Default.Headphones,
                             label = if (isAudioOnly) "Audio-Only ON" else "Audio-Only",
@@ -937,20 +1124,16 @@ fun PlayerScreen(
                             }
                         )
 
-                        // Pill Lirik / Subtitle
                         FullscreenQuickPill(
                             icon = Icons.Default.Subtitles,
                             label = "Subtitle/Lirik",
                             isActive = lyricLines.isNotEmpty(),
                             onClick = {
-                                if (currentMediaUri != null) {
-                                    showLyricsEditor = true
-                                }
+                                if (currentMediaUri != null) showLyricsEditor = true
                                 lastInteractionTime = System.currentTimeMillis()
                             }
                         )
 
-                        // Pill Equalizer & Audio Effects
                         FullscreenQuickPill(
                             icon = Icons.Default.Equalizer,
                             label = "Efek Audio",
@@ -963,9 +1146,6 @@ fun PlayerScreen(
                     }
                 }
 
-                // =============================================================
-                // BAR BAWAH (SEEKBAR + TIMESTAMP KIRI/KANAN + LOCK + KONTROL + RASIO)
-                // =============================================================
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -977,7 +1157,6 @@ fun PlayerScreen(
                         )
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    // Baris 1: Angka Timestamp Berjalan — Garis Seekbar Slider — Total Durasi
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -1017,13 +1196,11 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Baris 2: Lock (Kiri) | Kontrol Pemutar (Tengah) | Rasio Layar & Rotasi (Kanan)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Kiri: Tombol Kunci Layar (Gembok)
                         IconButton(onClick = {
                             isScreenLocked = true
                             showControls = false
@@ -1033,7 +1210,6 @@ fun PlayerScreen(
                             Icon(Icons.Default.Lock, "Kunci Layar", tint = Color.White, modifier = Modifier.size(24.dp))
                         }
 
-                        // Tengah: Mundur 10d, Prev, Play/Pause, Next, Maju 10d
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1092,7 +1268,6 @@ fun PlayerScreen(
                             }
                         }
 
-                        // Kanan: Pengubah Rasio Layar & Rotasi Orientasi
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
                                 resizeModeState = when (resizeModeState) {
@@ -1130,7 +1305,6 @@ fun PlayerScreen(
                 }
             }
 
-            // Panel Kecepatan Transparan (bisa dibuka langsung di Fullscreen)
             if (showSpeedPanel) {
                 Box(
                     modifier = Modifier
@@ -1222,9 +1396,6 @@ fun PlayerScreen(
             }
         }
     } else {
-        // =====================================================================
-        // MODE POTRET / PEMUTAR UTAMA (AUDIO & VIDEO PREVIEW)
-        // =====================================================================
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -1497,9 +1668,6 @@ fun PlayerScreen(
         }
     }
 
-    // =========================================================================
-    // BOTTOM SHEETS & DIALOGS (BISA DIBUKA DARI LAYAR POTRET MAUPUN FULLSCREEN)
-    // =========================================================================
     if (showEffectSheet) {
         ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp).verticalScroll(rememberScrollState())) {
