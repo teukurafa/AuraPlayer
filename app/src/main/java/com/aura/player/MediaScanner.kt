@@ -1,11 +1,14 @@
 package com.aura.player
 
 import android.content.Context
+import android.database.Cursor
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class ScannedMedia(
     val id: Long,
@@ -39,39 +42,10 @@ object MediaScanner {
                 MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.SIZE,
                 MediaStore.Audio.Media.DATE_ADDED
             )
-            val cursor = context.contentResolver.query(
+            context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, null, null, null
-            )
-            cursor?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val dataCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
-                val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-                val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
-                val dateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
-
-                while (c.moveToNext()) {
-                    val id = c.getLong(idCol)
-                    val title = c.getString(titleCol) ?: "Unknown"
-                    val path = c.getString(dataCol) ?: ""
-                    val duration = c.getLong(durationCol)
-                    val artist = c.getString(artistCol) ?: "Unknown Artist"
-                    val album = c.getString(albumCol) ?: "Unknown Album"
-                    val albumId = c.getLong(albumIdCol)
-                    val size = c.getLong(sizeCol)
-                    val dateAdded = c.getLong(dateCol) * 1000L
-                    
-                    if (duration < minDurationMs) continue
-                    if (storageType == "Internal" && !path.contains("/emulated/0/")) continue
-                    if (storageType == "Eksternal" && path.contains("/emulated/0/")) continue
-
-                    val contentUri = "content://media/external/audio/media/$id"
-                    val albumArtUri = if (albumId > 0) "content://media/external/audio/albumart/$albumId" else null
-                    mediaList.add(ScannedMedia(id, title, artist, album, contentUri, path, false, duration, albumArtUri, size, dateAdded))
-                }
+            )?.use { c ->
+                mediaList.addAll(parseAudioCursor(c, minDurationMs, storageType))
             }
         }
 
@@ -81,46 +55,10 @@ object MediaScanner {
                 MediaStore.Video.Media.DATA, MediaStore.Video.Media.DURATION,
                 MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED
             )
-            val cursor = context.contentResolver.query(
+            context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI, projection, null, null, null
-            )
-            cursor?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                val titleCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
-                val dataCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
-                val durationCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-                val sizeCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
-                val dateCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-
-                while (c.moveToNext()) {
-                    val id = c.getLong(idCol)
-                    val title = c.getString(titleCol) ?: "Unknown"
-                    val path = c.getString(dataCol) ?: ""
-                    val duration = c.getLong(durationCol)
-                    val size = c.getLong(sizeCol)
-                    val dateAdded = c.getLong(dateCol) * 1000L
-                    
-                    if (duration < minDurationMs) continue
-                    if (storageType == "Internal" && !path.contains("/emulated/0/")) continue
-                    if (storageType == "Eksternal" && path.contains("/emulated/0/")) continue
-
-                    val contentUri = "content://media/external/video/media/$id"
-                    
-                    var thumbnailPath: String? = null
-                    try {
-                        val thumbUri = Uri.parse(contentUri)
-                        val bitmap = context.contentResolver.loadThumbnail(thumbUri, Size(256, 256), null)
-                        val file = java.io.File(context.cacheDir, "thumb_vid_$id.jpg")
-                        file.outputStream().use { out ->
-                            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
-                        }
-                        thumbnailPath = file.absolutePath
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                    
-                    mediaList.add(ScannedMedia(id, title, "Video", "Video Library", contentUri, path, true, duration, null, size, dateAdded, thumbnailPath))
-                }
+            )?.use { c ->
+                mediaList.addAll(parseVideoCursor(context, c, minDurationMs, storageType))
             }
         }
 
@@ -138,7 +76,6 @@ object MediaScanner {
         val mediaList = mutableListOf<ScannedMedia>()
         val lastScanSeconds = lastScanTimeMs / 1000L
 
-        // Scan audio baru
         val audioProjection = arrayOf(
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DURATION,
@@ -146,79 +83,146 @@ object MediaScanner {
             MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_ADDED
         )
-        val audioCursor = context.contentResolver.query(
+        context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             audioProjection,
             "${MediaStore.Audio.Media.DATE_ADDED} > ?",
             arrayOf(lastScanSeconds.toString()),
             null
-        )
-        audioCursor?.use { c ->
-            val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val dataCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
-            val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
-            val dateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
-
-            while (c.moveToNext()) {
-                val id = c.getLong(idCol)
-                val title = c.getString(titleCol) ?: "Unknown"
-                val path = c.getString(dataCol) ?: ""
-                val duration = c.getLong(durationCol)
-                val artist = c.getString(artistCol) ?: "Unknown Artist"
-                val album = c.getString(albumCol) ?: "Unknown Album"
-                val albumId = c.getLong(albumIdCol)
-                val size = c.getLong(sizeCol)
-                val dateAdded = c.getLong(dateCol) * 1000L
-                
-                if (duration < 60000L) continue
-
-                val contentUri = "content://media/external/audio/media/$id"
-                val albumArtUri = if (albumId > 0) "content://media/external/audio/albumart/$albumId" else null
-                mediaList.add(ScannedMedia(id, title, artist, album, contentUri, path, false, duration, albumArtUri, size, dateAdded))
-            }
+        )?.use { c ->
+            mediaList.addAll(parseAudioCursor(c, 60000L, "Semua"))
         }
 
-        // Scan video baru
         val videoProjection = arrayOf(
             MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE,
             MediaStore.Video.Media.DATA, MediaStore.Video.Media.DURATION,
             MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED
         )
-        val videoCursor = context.contentResolver.query(
+        context.contentResolver.query(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             videoProjection,
             "${MediaStore.Video.Media.DATE_ADDED} > ?",
             arrayOf(lastScanSeconds.toString()),
             null
-        )
-        videoCursor?.use { c ->
-            val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-            val titleCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
-            val dataCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
-            val durationCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-            val sizeCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
-            val dateCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-
-            while (c.moveToNext()) {
-                val id = c.getLong(idCol)
-                val title = c.getString(titleCol) ?: "Unknown"
-                val path = c.getString(dataCol) ?: ""
-                val duration = c.getLong(durationCol)
-                val size = c.getLong(sizeCol)
-                val dateAdded = c.getLong(dateCol) * 1000L
-                
-                if (duration < 60000L) continue
-
-                val contentUri = "content://media/external/video/media/$id"
-                mediaList.add(ScannedMedia(id, title, "Video", "Video Library", contentUri, path, true, duration, null, size, dateAdded, null))
-            }
+        )?.use { c ->
+            mediaList.addAll(parseVideoCursor(context, c, 60000L, "Semua"))
         }
 
         mediaList
+    }
+
+    private fun parseAudioCursor(
+        c: Cursor,
+        minDurationMs: Long,
+        storageType: String
+    ): List<ScannedMedia> {
+        val out = mutableListOf<ScannedMedia>()
+        val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val dataCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+        val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+        val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+        val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+        val dateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+
+        while (c.moveToNext()) {
+            val id = c.getLong(idCol)
+            val title = c.getString(titleCol) ?: "Unknown"
+            val path = c.getString(dataCol) ?: ""
+            val duration = c.getLong(durationCol)
+            val artist = c.getString(artistCol) ?: "Unknown Artist"
+            val album = c.getString(albumCol) ?: "Unknown Album"
+            val albumId = c.getLong(albumIdCol)
+            val size = c.getLong(sizeCol)
+            val dateAdded = c.getLong(dateCol) * 1000L
+
+            if (duration < minDurationMs) continue
+            if (storageType == "Internal" && !path.contains("/emulated/0/")) continue
+            if (storageType == "Eksternal" && path.contains("/emulated/0/")) continue
+
+            val contentUri = "content://media/external/audio/media/$id"
+            val albumArtUri = if (albumId > 0) "content://media/external/audio/albumart/$albumId" else null
+            out.add(
+                ScannedMedia(
+                    id = id,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    uri = contentUri,
+                    path = path,
+                    isVideo = false,
+                    durationMs = duration,
+                    albumArtUri = albumArtUri,
+                    sizeBytes = size,
+                    dateAdded = dateAdded
+                )
+            )
+        }
+        return out
+    }
+
+    private fun parseVideoCursor(
+        context: Context,
+        c: Cursor,
+        minDurationMs: Long,
+        storageType: String
+    ): List<ScannedMedia> {
+        val out = mutableListOf<ScannedMedia>()
+        val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+        val titleCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+        val dataCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
+        val durationCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+        val sizeCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+        val dateCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+
+        while (c.moveToNext()) {
+            val id = c.getLong(idCol)
+            val title = c.getString(titleCol) ?: "Unknown"
+            val path = c.getString(dataCol) ?: ""
+            val duration = c.getLong(durationCol)
+            val size = c.getLong(sizeCol)
+            val dateAdded = c.getLong(dateCol) * 1000L
+
+            if (duration < minDurationMs) continue
+            if (storageType == "Internal" && !path.contains("/emulated/0/")) continue
+            if (storageType == "Eksternal" && path.contains("/emulated/0/")) continue
+
+            val contentUri = "content://media/external/video/media/$id"
+            val cacheFile = File(context.cacheDir, "thumb_vid_$id.jpg")
+            val thumbnailPath: String? = if (cacheFile.exists() && cacheFile.length() > 0L) {
+                cacheFile.absolutePath
+            } else {
+                try {
+                    val thumbUri = Uri.parse(contentUri)
+                    val bitmap = context.contentResolver.loadThumbnail(thumbUri, Size(256, 256), null)
+                    cacheFile.outputStream().use { outStream ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, outStream)
+                    }
+                    cacheFile.absolutePath
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            out.add(
+                ScannedMedia(
+                    id = id,
+                    title = title,
+                    artist = "Video",
+                    album = "Video Library",
+                    uri = contentUri,
+                    path = path,
+                    isVideo = true,
+                    durationMs = duration,
+                    albumArtUri = null,
+                    sizeBytes = size,
+                    dateAdded = dateAdded,
+                    thumbnailPath = thumbnailPath
+                )
+            )
+        }
+        return out
     }
 }
