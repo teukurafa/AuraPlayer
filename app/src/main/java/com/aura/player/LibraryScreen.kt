@@ -1,13 +1,16 @@
 package com.aura.player
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -390,12 +393,29 @@ fun LibraryScreen(
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
+        val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
         if (allGranted) performManualScan() else errorMessage = "Izin akses media ditolak."
     }
+
+    val deleteRequestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            scope.launch {
+                snackbarHostState.showSnackbar("File berhasil dihapus permanen")
+                performManualScan()
+            }
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Penghapusan dibatalkan")
+            }
+        }
+        deletingMedia = null
+    }
+
 
     val manualFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -1058,7 +1078,7 @@ fun LibraryScreen(
         )
     }
 
-    deletingMedia?.let { media ->
+        deletingMedia?.let { media ->
         AlertDialog(
             onDismissRequest = { deletingMedia = null },
             containerColor = Color(0xFF282828),
@@ -1077,26 +1097,38 @@ fun LibraryScreen(
                     onClick = {
                         scope.launch {
                             try {
-                                val file = File(media.path)
-                                if (file.exists()) {
-                                    file.delete()
-                                }
-                                runCatching {
-                                    context.contentResolver.delete(Uri.parse(media.uri), null, null)
-                                }
-                                if (media.path.isNotBlank()) {
-                                    MediaScannerConnection.scanFile(
-                                        context,
-                                        arrayOf(media.path),
-                                        null,
-                                        null
+                                val targetUri = Uri.parse(media.uri)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && media.uri.startsWith("content://")) {
+                                    val pendingIntent = MediaStore.createDeleteRequest(
+                                        context.contentResolver,
+                                        listOf(targetUri)
                                     )
+                                    deleteRequestLauncher.launch(
+                                        IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                                    )
+                                } else {
+                                    val file = File(media.path)
+                                    if (file.exists()) {
+                                        file.delete()
+                                    }
+                                    runCatching {
+                                        context.contentResolver.delete(targetUri, null, null)
+                                    }
+                                    if (media.path.isNotBlank()) {
+                                        MediaScannerConnection.scanFile(
+                                            context,
+                                            arrayOf(media.path),
+                                            null,
+                                            null
+                                        )
+                                    }
+                                    performManualScan()
+                                    deletingMedia = null
                                 }
-                                performManualScan()
                             } catch (e: Exception) {
                                 errorMessage = "Gagal menghapus: ${e.message}"
+                                deletingMedia = null
                             }
-                            deletingMedia = null
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
@@ -1109,7 +1141,7 @@ fun LibraryScreen(
             }
         )
     }
-}
+
 
 private fun fastHasLyricsCompanion(audioPath: String): Boolean {
     if (audioPath.isBlank()) return false
