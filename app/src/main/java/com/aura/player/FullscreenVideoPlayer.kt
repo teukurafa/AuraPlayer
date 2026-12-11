@@ -90,13 +90,24 @@ fun FullscreenVideoPlayer(
     var volumeAccum by remember { mutableFloatStateOf(0f) }
     val volumeStep = 0.02f
 
-    LaunchedEffect(brightness) {
+        LaunchedEffect(brightness) {
         activity?.window?.let { window ->
             val params = window.attributes
             params.screenBrightness = brightness.coerceIn(0.01f, 1f)
             window.attributes = params
         }
     }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.window?.let { window ->
+                val params = window.attributes
+                params.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = params
+            }
+        }
+    }
+
 
     LaunchedEffect(lastInteractionTime, isScreenLocked) {
         delay(3200)
