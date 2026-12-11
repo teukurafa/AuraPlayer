@@ -11,6 +11,8 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -111,6 +113,11 @@ fun PlayerScreen(
     var lyricSourceLabel by remember { mutableStateOf<String?>(null) }
     var lyricsOffsetMs by remember { mutableLongStateOf(0L) }
 
+    // State Subtitle Eksternal (.srt / .vtt) & Sync Offset
+    var subtitleCues by remember { mutableStateOf<List<SubtitleCue>>(emptyList()) }
+    var subtitleSourceLabel by remember { mutableStateOf<String?>(null) }
+    var subtitleOffsetMs by remember { mutableLongStateOf(0L) }
+
     var isFullscreen by remember { mutableStateOf(false) }
     var pointA by remember { mutableStateOf<Long?>(null) }
     var pointB by remember { mutableStateOf<Long?>(null) }
@@ -118,6 +125,28 @@ fun PlayerScreen(
 
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val subtitlePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { pickedUri: Uri? ->
+        val mediaUri = currentMediaUri
+        if (pickedUri != null && !mediaUri.isNullOrBlank()) {
+            scope.launch {
+                val loaded = ExternalSubtitleLoader.loadSubtitleFromUri(
+                    context = context,
+                    mediaUri = mediaUri,
+                    subtitleUri = pickedUri
+                )
+                if (loaded != null) {
+                    subtitleCues = loaded.cues
+                    subtitleSourceLabel = loaded.sourceLabel
+                    snackbarHostState.showSnackbar("Subtitle dimuat (${loaded.cues.size} baris)")
+                } else {
+                    snackbarHostState.showSnackbar("Berkas subtitle .srt/.vtt tidak valid atau kosong")
+                }
+            }
+        }
+    }
 
     // Mesin Spektrum Audio Real-Time
     val visualizerMagnitudes by rememberAudioVisualizerState(
@@ -175,6 +204,30 @@ fun PlayerScreen(
         }
     }
 
+    suspend fun reloadSubtitleAuto() {
+        val uri = currentMediaUri
+        if (uri.isNullOrBlank() || !isVideo) {
+            subtitleCues = emptyList()
+            subtitleSourceLabel = null
+            subtitleOffsetMs = 0L
+            return
+        }
+        subtitleOffsetMs = ExternalSubtitleLoader.getSubtitleOffsetMs(context, uri)
+        val loaded = ExternalSubtitleLoader.loadSubtitleForVideo(
+            context = context,
+            mediaUri = uri,
+            rawFilePath = currentFilePath,
+            videoTitle = currentTitle
+        )
+        if (loaded != null) {
+            subtitleCues = loaded.cues
+            subtitleSourceLabel = loaded.sourceLabel
+        } else {
+            subtitleCues = emptyList()
+            subtitleSourceLabel = null
+        }
+    }
+
     LaunchedEffect(Unit) {
         val snapshot = auraPrefs.getSnapshot()
         playbackSpeed = snapshot.playbackSpeed
@@ -201,6 +254,11 @@ fun PlayerScreen(
     val currentLyricIndex = lyricLines.indexOfLast { it.timestampMs <= syncedPositionMs }
     val currentLyric = lyricLines.getOrNull(currentLyricIndex)
     val nextLyric = lyricLines.getOrNull(currentLyricIndex + 1)
+
+    val syncedSubtitlePosMs = (currentPosition + subtitleOffsetMs).coerceAtLeast(0L)
+    val activeSubtitleCue = subtitleCues.firstOrNull { cue ->
+        syncedSubtitlePosMs in cue.startMs..cue.endMs
+    }
 
     fun syncStateFromController(ctrl: MediaController?) {
         if (ctrl == null) return
@@ -252,6 +310,10 @@ fun PlayerScreen(
 
     LaunchedEffect(currentMediaUri, currentFilePath, currentTitle, currentArtist) {
         reloadLyricsAuto(forceExternal = false)
+    }
+
+    LaunchedEffect(currentMediaUri, currentFilePath, currentTitle, isVideo) {
+        reloadSubtitleAuto()
     }
 
     LaunchedEffect(isFullscreen, showFullscreenVisualizer) {
@@ -332,7 +394,7 @@ fun PlayerScreen(
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             currentPosition = controller?.currentPosition ?: 0L
-            delay(300L)
+            delay(200L)
         }
         if (!isPlaying) {
             controller?.currentMediaItem?.localConfiguration?.uri?.toString()?.let { uri ->
@@ -391,6 +453,22 @@ fun PlayerScreen(
                 currentMediaUri = currentMediaUri,
                 currentLyric = currentLyric,
                 hasLyrics = lyricLines.isNotEmpty(),
+                activeSubtitleText = activeSubtitleCue?.text,
+                subtitleSourceLabel = subtitleSourceLabel,
+                subtitleOffsetMs = subtitleOffsetMs,
+                onCycleSubtitleOffset = {
+                    val uri = currentMediaUri ?: return@onCycleSubtitleOffset
+                    val nextOffset = when (subtitleOffsetMs) {
+                        0L -> 500L
+                        500L -> 1000L
+                        1000L -> -500L
+                        -500L -> -1000L
+                        else -> 0L
+                    }
+                    subtitleOffsetMs = nextOffset
+                    ExternalSubtitleLoader.saveSubtitleOffsetMs(context, uri, nextOffset)
+                },
+                onPickSubtitleFile = { subtitlePickerLauncher.launch("*/*") },
                 isPlaying = isPlaying,
                 currentPosition = currentPosition,
                 duration = duration,
@@ -533,6 +611,27 @@ fun PlayerScreen(
                                         Text("Mode Audio-Only Aktif", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
+
+                                if (!isAudioOnly && activeSubtitleCue != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 44.dp, start = 12.dp, end = 12.dp)
+                                            .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = activeSubtitleCue.text,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
                                     IconButton(
                                         onClick = {
@@ -694,28 +793,61 @@ fun PlayerScreen(
                     }
 
                     if (isVideo) {
-                        FilterChip(
-                            selected = isAudioOnly,
-                            onClick = {
-                                val nextAudioOnly = !isAudioOnly
-                                isAudioOnly = nextAudioOnly
-                                scope.launch { auraPrefs.setAudioOnlyMode(nextAudioOnly) }
-                            },
-                            label = {
-                                Text(
-                                    if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
-                                    color = if (isAudioOnly) Color.Black else Color.White,
-                                    fontSize = 11.sp
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = isAudioOnly,
+                                onClick = {
+                                    val nextAudioOnly = !isAudioOnly
+                                    isAudioOnly = nextAudioOnly
+                                    scope.launch { auraPrefs.setAudioOnlyMode(nextAudioOnly) }
+                                },
+                                label = {
+                                    Text(
+                                        if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only",
+                                        color = if (isAudioOnly) Color.Black else Color.White,
+                                        fontSize = 11.sp
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Headphones, null, tint = if (isAudioOnly) Color.Black else Color.Gray, modifier = Modifier.size(16.dp))
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    containerColor = Color(0xFF282828)
                                 )
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Default.Headphones, null, tint = if (isAudioOnly) Color.Black else Color.Gray, modifier = Modifier.size(16.dp))
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                containerColor = Color(0xFF282828)
                             )
-                        )
+
+                            FilterChip(
+                                selected = subtitleCues.isNotEmpty(),
+                                onClick = { subtitlePickerLauncher.launch("*/*") },
+                                label = {
+                                    Text(
+                                        text = if (subtitleCues.isNotEmpty()) {
+                                            "Sub: ${subtitleSourceLabel ?: "Aktif"} (${String.format("%+d", subtitleOffsetMs)}ms)"
+                                        } else {
+                                            "Pilih .SRT/.VTT"
+                                        },
+                                        color = if (subtitleCues.isNotEmpty()) Color.Black else Color.White,
+                                        fontSize = 11.sp
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Subtitles,
+                                        null,
+                                        tint = if (subtitleCues.isNotEmpty()) Color.Black else Color.Gray,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF1DB954),
+                                    containerColor = Color(0xFF282828)
+                                )
+                            )
+                        }
                     }
 
                     Column(modifier = Modifier.fillMaxWidth()) {
