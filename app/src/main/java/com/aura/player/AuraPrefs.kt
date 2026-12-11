@@ -42,11 +42,24 @@ object PrefKeys {
     val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
 
     // Pengaturan Visualizer Profesional
-    val VIS_STYLE = intPreferencesKey("vis_style")             // 0=Spectrum, 1=MirrorWave, 2=CircularHalo, 3=Nebula, 4=SilkWave, 5=Off
-    val VIS_PLACEMENT = intPreferencesKey("vis_placement")     // 0=Both(Cover+Seekbar), 1=CoverOverlayOnly, 2=SeekbarOnly, 3=Off
-    val VIS_INTENSITY = floatPreferencesKey("vis_intensity")   // Opasitas overlay (0.15f .. 1.0f)
-    val VIS_SENSITIVITY = floatPreferencesKey("vis_sensitivity") // Penguatan tinggi gelombang (0.5f .. 2.5f)
-    val VIS_THEME = intPreferencesKey("vis_theme")             // 0=Emerald, 1=Cyberpunk, 2=GoldLuxury, 3=SunsetFire, 4=IceCyan, 5=Rainbow
+    val VIS_STYLE = intPreferencesKey("vis_style")
+    val VIS_PLACEMENT = intPreferencesKey("vis_placement")
+    val VIS_INTENSITY = floatPreferencesKey("vis_intensity")
+    val VIS_SENSITIVITY = floatPreferencesKey("vis_sensitivity")
+    val VIS_THEME = intPreferencesKey("vis_theme")
+
+    // Pengaturan Mesin DSP 31-Band & Studio Reverb
+    val DSP_ENABLED = booleanPreferencesKey("dsp_enabled")
+    val DSP_PREAMP_DB = floatPreferencesKey("dsp_preamp_db")
+    val DSP_SUB_BASS = floatPreferencesKey("dsp_sub_bass")
+    val DSP_STEREO_WIDTH = floatPreferencesKey("dsp_stereo_width")
+    val DSP_STEREO_BALANCE = floatPreferencesKey("dsp_stereo_balance")
+    val DSP_LIMITER_ENABLED = booleanPreferencesKey("dsp_limiter_enabled")
+    val DSP_REVERB_MIX = floatPreferencesKey("dsp_reverb_mix")
+    val DSP_REVERB_ROOM = floatPreferencesKey("dsp_reverb_room")
+    val DSP_REVERB_DAMP = floatPreferencesKey("dsp_reverb_damp")
+    val DSP_ECHO_DELAY_MS = floatPreferencesKey("dsp_echo_delay_ms")
+    val DSP_EQ31_JSON = stringPreferencesKey("dsp_eq31_json")
 }
 
 data class SavedPlaybackSnapshot(
@@ -65,7 +78,20 @@ data class SavedPlaybackSnapshot(
     val visPlacement: Int = 0,
     val visIntensity: Float = 0.72f,
     val visSensitivity: Float = 1.25f,
-    val visTheme: Int = 0
+    val visTheme: Int = 0,
+    // DSP 31-Band Snapshot
+    val dspEnabled: Boolean = true,
+    val eqPreset: Int = 0,
+    val preampDb: Float = 0f,
+    val subBassBoost: Float = 0f,
+    val stereoWidth: Float = 1.0f,
+    val stereoBalance: Float = 0f,
+    val limiterEnabled: Boolean = true,
+    val reverbMix: Float = 0f,
+    val reverbRoomSize: Float = 0.55f,
+    val reverbDamping: Float = 0.35f,
+    val echoDelayMs: Float = 140f,
+    val eq31BandsDb: List<Float> = List(31) { 0f }
 )
 
 class AuraPrefs(private val context: Context) {
@@ -96,11 +122,17 @@ class AuraPrefs(private val context: Context) {
     }
 
     suspend fun setBassLevel(v: Float) {
-        context.dataStore.edit { it[PrefKeys.BASS_LEVEL] = v }
+        context.dataStore.edit {
+            it[PrefKeys.BASS_LEVEL] = v
+            it[PrefKeys.DSP_SUB_BASS] = v
+        }
     }
 
     suspend fun setVirtualizerLevel(v: Float) {
-        context.dataStore.edit { it[PrefKeys.VIRTUALIZER_LEVEL] = v }
+        context.dataStore.edit {
+            it[PrefKeys.VIRTUALIZER_LEVEL] = v
+            it[PrefKeys.DSP_STEREO_WIDTH] = 1.0f + v
+        }
     }
 
     suspend fun setEqPreset(v: Int) {
@@ -159,7 +191,43 @@ class AuraPrefs(private val context: Context) {
         }
     }
 
+    suspend fun saveFullDspState(
+        dspEnabled: Boolean,
+        eqPreset: Int,
+        preampDb: Float,
+        subBassBoost: Float,
+        stereoWidth: Float,
+        stereoBalance: Float,
+        limiterEnabled: Boolean,
+        reverbMix: Float,
+        reverbRoomSize: Float,
+        reverbDamping: Float,
+        echoDelayMs: Float,
+        eq31BandsDb: List<Float>
+    ) {
+        val arr = JSONArray()
+        for (i in 0 until 31) {
+            arr.put(eq31BandsDb.getOrElse(i) { 0f }.toDouble())
+        }
+        context.dataStore.edit { prefs ->
+            prefs[PrefKeys.DSP_ENABLED] = dspEnabled
+            prefs[PrefKeys.EQ_PRESET] = eqPreset
+            prefs[PrefKeys.DSP_PREAMP_DB] = preampDb.coerceIn(-12f, 12f)
+            prefs[PrefKeys.DSP_SUB_BASS] = subBassBoost.coerceIn(0f, 1f)
+            prefs[PrefKeys.BASS_LEVEL] = subBassBoost.coerceIn(0f, 1f)
+            prefs[PrefKeys.DSP_STEREO_WIDTH] = stereoWidth.coerceIn(0.5f, 2.0f)
+            prefs[PrefKeys.DSP_STEREO_BALANCE] = stereoBalance.coerceIn(-1f, 1f)
+            prefs[PrefKeys.DSP_LIMITER_ENABLED] = limiterEnabled
+            prefs[PrefKeys.DSP_REVERB_MIX] = reverbMix.coerceIn(0f, 1f)
+            prefs[PrefKeys.DSP_REVERB_ROOM] = reverbRoomSize.coerceIn(0.1f, 0.98f)
+            prefs[PrefKeys.DSP_REVERB_DAMP] = reverbDamping.coerceIn(0.05f, 0.9f)
+            prefs[PrefKeys.DSP_ECHO_DELAY_MS] = echoDelayMs.coerceIn(30f, 450f)
+            prefs[PrefKeys.DSP_EQ31_JSON] = arr.toString()
+        }
+    }
+
     suspend fun resetAllEffects() {
+        val flatArr = JSONArray().apply { repeat(31) { put(0.0) } }
         context.dataStore.edit { prefs ->
             prefs[PrefKeys.BASS_LEVEL] = 0f
             prefs[PrefKeys.VIRTUALIZER_LEVEL] = 0f
@@ -170,6 +238,18 @@ class AuraPrefs(private val context: Context) {
             prefs[PrefKeys.EQ_BAND_3] = 0.5f
             prefs[PrefKeys.EQ_BAND_4] = 0.5f
             prefs[PrefKeys.REVERB_PRESET] = 0
+
+            prefs[PrefKeys.DSP_ENABLED] = true
+            prefs[PrefKeys.DSP_PREAMP_DB] = 0f
+            prefs[PrefKeys.DSP_SUB_BASS] = 0f
+            prefs[PrefKeys.DSP_STEREO_WIDTH] = 1.0f
+            prefs[PrefKeys.DSP_STEREO_BALANCE] = 0f
+            prefs[PrefKeys.DSP_LIMITER_ENABLED] = true
+            prefs[PrefKeys.DSP_REVERB_MIX] = 0f
+            prefs[PrefKeys.DSP_REVERB_ROOM] = 0.55f
+            prefs[PrefKeys.DSP_REVERB_DAMP] = 0.35f
+            prefs[PrefKeys.DSP_ECHO_DELAY_MS] = 140f
+            prefs[PrefKeys.DSP_EQ31_JSON] = flatArr.toString()
         }
     }
 
@@ -246,6 +326,19 @@ class AuraPrefs(private val context: Context) {
             e.printStackTrace()
         }
 
+        val parsed31Bands = MutableList(31) { 0f }
+        try {
+            val eqJson = prefs[PrefKeys.DSP_EQ31_JSON]
+            if (!eqJson.isNullOrBlank()) {
+                val arr = JSONArray(eqJson)
+                for (i in 0 until minOf(31, arr.length())) {
+                    parsed31Bands[i] = arr.optDouble(i, 0.0).toFloat().coerceIn(-15f, 15f)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
         return SavedPlaybackSnapshot(
             bassLevel = prefs[PrefKeys.BASS_LEVEL] ?: 0f,
             virtualizerLevel = prefs[PrefKeys.VIRTUALIZER_LEVEL] ?: 0f,
@@ -268,7 +361,19 @@ class AuraPrefs(private val context: Context) {
             visPlacement = prefs[PrefKeys.VIS_PLACEMENT] ?: 0,
             visIntensity = prefs[PrefKeys.VIS_INTENSITY] ?: 0.72f,
             visSensitivity = prefs[PrefKeys.VIS_SENSITIVITY] ?: 1.25f,
-            visTheme = prefs[PrefKeys.VIS_THEME] ?: 0
+            visTheme = prefs[PrefKeys.VIS_THEME] ?: 0,
+            dspEnabled = prefs[PrefKeys.DSP_ENABLED] ?: true,
+            eqPreset = prefs[PrefKeys.EQ_PRESET] ?: 0,
+            preampDb = prefs[PrefKeys.DSP_PREAMP_DB] ?: 0f,
+            subBassBoost = prefs[PrefKeys.DSP_SUB_BASS] ?: 0f,
+            stereoWidth = prefs[PrefKeys.DSP_STEREO_WIDTH] ?: 1.0f,
+            stereoBalance = prefs[PrefKeys.DSP_STEREO_BALANCE] ?: 0f,
+            limiterEnabled = prefs[PrefKeys.DSP_LIMITER_ENABLED] ?: true,
+            reverbMix = prefs[PrefKeys.DSP_REVERB_MIX] ?: 0f,
+            reverbRoomSize = prefs[PrefKeys.DSP_REVERB_ROOM] ?: 0.55f,
+            reverbDamping = prefs[PrefKeys.DSP_REVERB_DAMP] ?: 0.35f,
+            echoDelayMs = prefs[PrefKeys.DSP_ECHO_DELAY_MS] ?: 140f,
+            eq31BandsDb = parsed31Bands
         )
     }
 }
