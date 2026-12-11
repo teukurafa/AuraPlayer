@@ -919,19 +919,22 @@ fun LibraryScreen(
         )
     }
 
-    editingMedia?.let { media ->
+        editingMedia?.let { media ->
         EditTagDialog(
             media = media,
+            controller = controller,
             onDismiss = { editingMedia = null },
-            onSaved = {
+            onSaved = { msg ->
                 editingMedia = null
                 scope.launch {
-                    kotlinx.coroutines.delay(500)
-                    performFullScan()
+                    snackbarHostState.showSnackbar(msg)
+                    kotlinx.coroutines.delay(400)
+                    performIncrementalScan()
                 }
             }
         )
     }
+
 
     addingToPlaylistMedia?.let { media ->
         AddToPlaylistDialog(
