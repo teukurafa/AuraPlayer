@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
@@ -106,26 +107,99 @@ object TagEditor {
         }
     }
 
-    /**
-     * Mengambil gambar sampul prioritas:
-     * 1. Sampul tertanam permanen di dalam berkas audio (ID3v2 APIC / tag audio / MediaMetadataRetriever)
-     * 2. File sampul cadangan/override jika berkas fisik belum bisa ditulisi sistem
-     * 3. fallbackUri dari MediaMetadata / pustaka
-     */
+    suspend fun resolveActualFilePath(
+        context: Context,
+        mediaUri: String?,
+        rawFilePath: String?,
+        title: String? = null
+    ): String? = withContext(Dispatchers.IO) {
+        if (!rawFilePath.isNullOrBlank()) {
+            val f = File(rawFilePath)
+            if (f.exists() && f.isFile) return@withContext f.absolutePath
+        }
+
+        val cached = runCatching { MediaCache.load(context) }.getOrNull().orEmpty()
+        if (!mediaUri.isNullOrBlank()) {
+            val byUri = cached.firstOrNull {
+                it.uri == mediaUri || mediaUri.endsWith("/${it.id}")
+            }
+            if (byUri != null && byUri.path.isNotBlank() && File(byUri.path).exists()) {
+                return@withContext byUri.path
+            }
+        }
+
+        if (!title.isNullOrBlank() && title != "Media Tanpa Judul") {
+            val byTitle = cached.firstOrNull {
+                it.title.equals(title.trim(), ignoreCase = true) && File(it.path).exists()
+            }
+            if (byTitle != null) return@withContext byTitle.path
+        }
+
+        if (!mediaUri.isNullOrBlank()) {
+            runCatching {
+                val uri = Uri.parse(mediaUri)
+                val projection = arrayOf(MediaStore.MediaColumns.DATA)
+                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                        if (idx >= 0) {
+                            val dataPath = cursor.getString(idx)
+                            if (!dataPath.isNullOrBlank() && File(dataPath).exists()) {
+                                return@withContext dataPath
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        null
+    }
+
+    suspend fun loadCoverBitmapForPlayer(
+        context: Context,
+        mediaUri: String?,
+        rawFilePath: String?,
+        title: String? = null
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val realPath = resolveActualFilePath(
+            context = context,
+            mediaUri = mediaUri,
+            rawFilePath = rawFilePath,
+            title = title
+        )
+
+        if (!realPath.isNullOrBlank()) {
+            val embedded = readEmbeddedArtwork(realPath)
+            if (embedded != null) return@withContext embedded.bitmap
+        }
+
+        val overrideInfo = getSavedOverride(context, realPath ?: rawFilePath.orEmpty(), mediaUri)
+        if (!overrideInfo?.coverFilePath.isNullOrBlank()) {
+            val f = File(overrideInfo!!.coverFilePath!!)
+            if (f.exists()) {
+                BitmapFactory.decodeFile(f.absolutePath)?.let { return@withContext it }
+            }
+        }
+
+        null
+    }
+
     suspend fun resolveCoverModel(
         context: Context,
         filePath: String,
         mediaUri: String?,
         fallbackUri: Uri?
     ): Any? = withContext(Dispatchers.IO) {
-        if (filePath.isNotBlank() && File(filePath).exists()) {
-            val embedded = readEmbeddedArtwork(filePath)
+        val realPath = resolveActualFilePath(context, mediaUri, filePath, null) ?: filePath
+        if (realPath.isNotBlank() && File(realPath).exists()) {
+            val embedded = readEmbeddedArtwork(realPath)
             if (embedded != null) {
                 return@withContext embedded.bitmap
             }
         }
 
-        val overrideInfo = getSavedOverride(context, filePath, mediaUri)
+        val overrideInfo = getSavedOverride(context, realPath, mediaUri)
         if (overrideInfo != null) {
             if (!overrideInfo.coverFilePath.isNullOrBlank()) {
                 val f = File(overrideInfo.coverFilePath)
@@ -145,7 +219,6 @@ object TagEditor {
         val file = File(filePath)
         if (!file.exists() || !file.isFile) return null
 
-        // 1. Untuk MP3, baca frame APIC langsung via mp3agic terlebih dahulu
         if (file.extension.equals("mp3", ignoreCase = true)) {
             runCatching {
                 val mp3File = Mp3File(file)
@@ -159,7 +232,6 @@ object TagEditor {
             }
         }
 
-        // 2. Baca via jaudiotagger (FLAC, M4A/MP4, OGG, WAV, maupun MP3)
         runCatching {
             val audioFile = AudioFileIO.read(file)
             val artwork = audioFile.tag?.firstArtwork
@@ -170,7 +242,6 @@ object TagEditor {
             }
         }
 
-        // 3. Fallback via MediaMetadataRetriever bawaan sistem Android
         runCatching {
             val retriever = MediaMetadataRetriever()
             try {
@@ -262,7 +333,6 @@ object TagEditor {
         val fallbackTitle = file.nameWithoutExtension.ifBlank { "Media" }
 
         if (file.exists() && file.isFile) {
-            // Prioritas baca langsung dari berkas fisik (agar selalu akurat lintas install ulang & player lain)
             if (file.extension.equals("mp3", ignoreCase = true)) {
                 runCatching {
                     val mp3File = Mp3File(file)
@@ -378,14 +448,12 @@ object TagEditor {
                 return Result.failure(Exception("Berkas sementara MP3 kosong"))
             }
 
-            // Verifikasi berkas sementara sebelum mengganti berkas asli
             val verifiedTemp = Mp3File(tempFile)
             val tempHasCover = verifiedTemp.hasId3v2Tag() && verifiedTemp.id3v2Tag.albumImage != null
             if (coverBitmap != null && !removeCover && !tempHasCover) {
                 return Result.failure(Exception("Verifikasi frame APIC gagal"))
             }
 
-            // Ganti berkas asli secara aman
             val replaced = if (file.delete() && tempFile.renameTo(file)) {
                 true
             } else {
@@ -548,10 +616,8 @@ object TagEditor {
             var effectiveCoverUri: String? = null
 
             if (permanentFileWritten && file.exists()) {
-                // Bersihkan override lokal lama karena tag & sampul sudah melekat permanen di berkas fisik
                 clearOverride(context, filePath, mediaUri)
 
-                // Pindai ulang berkas oleh MediaScanner agar sistem Android & player lain membaca perubahan
                 var scanFinished = false
                 MediaScannerConnection.scanFile(
                     context,
@@ -565,7 +631,6 @@ object TagEditor {
                     waited += 150L
                 }
 
-                // Tulis salinan sampul ke cache gambar jika ada sampul tertanam baru agar URI artworkUri langsung valid
                 val embeddedAfterWrite = readEmbeddedArtwork(file.absolutePath)
                 if (embeddedAfterWrite != null && !removeCover) {
                     val cacheCover = File(context.cacheDir, "player_art_${file.absolutePath.hashCode()}.jpg")
@@ -577,7 +642,6 @@ object TagEditor {
 
                 clearCoilCacheFor(context, mediaUri, filePath, effectiveCoverUri)
             } else {
-                // Cadangan bila berkas fisik tidak bisa ditulisi langsung oleh sistem
                 val tagInfo = TagInfo(
                     title = cleanTitle,
                     artist = cleanArtist,
