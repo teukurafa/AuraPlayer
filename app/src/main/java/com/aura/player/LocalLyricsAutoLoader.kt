@@ -48,6 +48,40 @@ object LocalLyricsAutoLoader {
         }
     }
 
+    private fun resolveAudioFilePath(
+        context: Context,
+        mediaUri: String,
+        filePath: String?,
+        title: String
+    ): String? {
+        if (!filePath.isNullOrBlank()) {
+            val direct = File(filePath)
+            if (direct.exists() && direct.parentFile != null) {
+                return filePath
+            }
+        }
+
+        val cachedList = runCatching { MediaCache.load(context) }.getOrNull().orEmpty()
+        val byUri = cachedList.firstOrNull {
+            it.uri == mediaUri || mediaUri.endsWith("/${it.id}")
+        }
+        if (byUri != null && byUri.path.isNotBlank()) {
+            return byUri.path
+        }
+
+        val cleanTitle = title.trim()
+        if (cleanTitle.isNotBlank() && cleanTitle != "Media Tanpa Judul") {
+            val byTitle = cachedList.firstOrNull {
+                it.title.equals(cleanTitle, ignoreCase = true)
+            }
+            if (byTitle != null && byTitle.path.isNotBlank()) {
+                return byTitle.path
+            }
+        }
+
+        return filePath
+    }
+
     /**
      * Mencari dan memuat lirik secara otomatis dari:
      * 1. Database lokal (PlaylistRepository)
@@ -63,6 +97,13 @@ object LocalLyricsAutoLoader {
         artist: String,
         repository: PlaylistRepository
     ): LoadedLyricsResult? = withContext(Dispatchers.IO) {
+        val resolvedPath = resolveAudioFilePath(
+            context = context,
+            mediaUri = mediaUri,
+            filePath = filePath,
+            title = title
+        )
+
         // 1. Cek lirik yang sudah tersimpan di database lokal aplikasi
         val savedDb = runCatching { repository.getLyrics(mediaUri) }.getOrNull()
         if (savedDb != null && savedDb.lrcText.isNotBlank()) {
@@ -72,14 +113,14 @@ object LocalLyricsAutoLoader {
                     rawText = savedDb.lrcText,
                     lines = parsed,
                     sourceLabel = "Tersimpan",
-                    sourceFilePath = null
+                    sourceFilePath = resolvedPath
                 )
             }
         }
 
         // 2. Cari berkas .lrc lokal di folder lagu & folder lirik standar
         val matchedLrcFile = findMatchingLocalFile(
-            filePath = filePath,
+            filePath = resolvedPath,
             title = title,
             artist = artist,
             extensions = listOf("lrc")
@@ -107,8 +148,8 @@ object LocalLyricsAutoLoader {
         }
 
         // 3. Baca lirik tertanam (Embedded Lyrics) di dalam file audio
-        if (!filePath.isNullOrBlank()) {
-            val embeddedText = readEmbeddedLyrics(filePath)
+        if (!resolvedPath.isNullOrBlank()) {
+            val embeddedText = readEmbeddedLyrics(resolvedPath)
             if (!embeddedText.isNullOrBlank()) {
                 val parsed = parseAdvancedLrc(embeddedText)
                 if (parsed.isNotEmpty()) {
@@ -123,7 +164,7 @@ object LocalLyricsAutoLoader {
                         rawText = embeddedText,
                         lines = parsed,
                         sourceLabel = "Embedded Tag",
-                        sourceFilePath = filePath
+                        sourceFilePath = resolvedPath
                     )
                 }
             }
@@ -131,7 +172,7 @@ object LocalLyricsAutoLoader {
 
         // 4. Fallback: cari file .txt dengan nama sama di folder yang sama
         val matchedTxtFile = findMatchingLocalFile(
-            filePath = filePath,
+            filePath = resolvedPath,
             title = title,
             artist = artist,
             extensions = listOf("txt")
@@ -165,8 +206,15 @@ object LocalLyricsAutoLoader {
         artist: String,
         repository: PlaylistRepository
     ): LoadedLyricsResult? = withContext(Dispatchers.IO) {
-        val matchedFile = findMatchingLocalFile(
+        val resolvedPath = resolveAudioFilePath(
+            context = context,
+            mediaUri = mediaUri,
             filePath = filePath,
+            title = title
+        )
+
+        val matchedFile = findMatchingLocalFile(
+            filePath = resolvedPath,
             title = title,
             artist = artist,
             extensions = listOf("lrc", "txt")
@@ -191,8 +239,8 @@ object LocalLyricsAutoLoader {
             }
         }
 
-        if (!filePath.isNullOrBlank()) {
-            val embeddedText = readEmbeddedLyrics(filePath)
+        if (!resolvedPath.isNullOrBlank()) {
+            val embeddedText = readEmbeddedLyrics(resolvedPath)
             if (!embeddedText.isNullOrBlank()) {
                 val parsed = parseAdvancedLrc(embeddedText)
                 if (parsed.isNotEmpty()) {
@@ -207,7 +255,7 @@ object LocalLyricsAutoLoader {
                         rawText = embeddedText,
                         lines = parsed,
                         sourceLabel = "Embedded Tag",
-                        sourceFilePath = filePath
+                        sourceFilePath = resolvedPath
                     )
                 }
             }
@@ -277,7 +325,6 @@ object LocalLyricsAutoLoader {
             if (cleanTitle.isNotBlank()) add(cleanTitle)
         }.distinct()
 
-        // 1. Cek kecocokan nama file langsung di folder kandidat
         for (dir in candidateDirs) {
             for (name in exactNames) {
                 for (ext in extensions) {
@@ -289,7 +336,6 @@ object LocalLyricsAutoLoader {
             }
         }
 
-        // 2. Cek kecocokan case-insensitive di dalam folder induk lagu
         val primaryDir = audioFile?.parentFile
         if (primaryDir != null && primaryDir.exists() && primaryDir.isDirectory) {
             val filesInDir = primaryDir.listFiles().orEmpty()
@@ -311,14 +357,12 @@ object LocalLyricsAutoLoader {
         val file = File(filePath)
         if (!file.exists()) return null
 
-        // 1. Coba baca via jaudiotagger (MP3, FLAC, M4A, OGG)
         runCatching {
             val audioFile = AudioFileIO.read(file)
             val lyrics = audioFile.tag?.getFirst(FieldKey.LYRICS)
             if (!lyrics.isNullOrBlank()) return lyrics.trim()
         }
 
-        // 2. Fallback khusus MP3 ID3v2 via mp3agic
         if (file.extension.equals("mp3", ignoreCase = true)) {
             runCatching {
                 val mp3File = Mp3File(file)
@@ -348,10 +392,6 @@ object LocalLyricsAutoLoader {
         }
     }
 
-    /**
-     * Parser LRC tingkat lanjut: mendukung multi-timestamp [00:12.34][01:20.00],
-     * tag [offset:+/-ms], dan teks lirik polos tanpa timestamp.
-     */
     fun parseAdvancedLrc(rawText: String): List<LyricLine> {
         if (rawText.isBlank()) return emptyList()
 
@@ -370,7 +410,6 @@ object LocalLyricsAutoLoader {
             val trimmed = rawLine.trim()
             if (trimmed.isEmpty()) return@forEach
 
-            // Abaikan tag metadata LRC seperti [ar:...], [ti:...], [al:...], [by:...]
             if (trimmed.matches(Regex("""^\[(ar|ti|al|au|by|length|re|ve|offset):.*]$""", RegexOption.IGNORE_CASE))) {
                 return@forEach
             }
@@ -403,7 +442,6 @@ object LocalLyricsAutoLoader {
             return timedLines.sortedBy { it.timestampMs }
         }
 
-        // Jika teks lirik tidak memiliki timestamp, tampilkan berurutan tiap 3.5 detik
         return plainLines.mapIndexed { index, line ->
             LyricLine(timestampMs = index * 3500L, text = line)
         }
