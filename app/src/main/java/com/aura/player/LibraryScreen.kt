@@ -4,18 +4,22 @@ import android.Manifest
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,7 +27,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +41,23 @@ import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
+
+private enum class LibraryTab(val title: String) {
+    SEMUA("Semua"),
+    AUDIO("Audio"),
+    VIDEO("Video"),
+    FOLDER("Folder"),
+    ALBUM("Album"),
+    ARTIS("Artis")
+}
+
+private data class MediaGroup(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUri: String?,
+    val items: List<ScannedMedia>
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,17 +72,18 @@ fun LibraryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var allMediaList by remember { mutableStateOf(MediaCache.load(context) ?: emptyList()) }
-    var filteredList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    var filterType by remember { mutableStateOf(prefs.getString("filter_type", "Semua") ?: "Semua") }
-    var filterStorage by remember { mutableStateOf(prefs.getString("filter_storage", "Semua") ?: "Semua") }
+    var selectedTab by remember { mutableStateOf(LibraryTab.SEMUA) }
+    var activeGroup by remember { mutableStateOf<MediaGroup?>(null) }
+
     var hideShortMedia by remember { mutableStateOf(prefs.getBoolean("hide_short", true)) }
     var searchQuery by remember { mutableStateOf("") }
     var sortOption by remember { mutableStateOf(prefs.getString("sort_option", "Judul A-Z") ?: "Judul A-Z") }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showFilterDialog by remember { mutableStateOf(false) }
 
     var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var deletingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
@@ -77,53 +101,129 @@ fun LibraryScreen(
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
 
+    BackHandler(enabled = activeGroup != null) {
+        activeGroup = null
+    }
+
     fun savePrefs() {
         prefs.edit()
-            .putString("filter_type", filterType)
-            .putString("filter_storage", filterStorage)
             .putBoolean("hide_short", hideShortMedia)
             .putString("sort_option", sortOption)
             .apply()
     }
 
-    fun applyFilterAndSort() {
-        var result = allMediaList
-
-        result = when (filterType) {
-            "Audio" -> result.filter { !it.isVideo }
-            "Video" -> result.filter { it.isVideo }
-            else -> result
+    fun sortMediaList(list: List<ScannedMedia>): List<ScannedMedia> {
+        return when (sortOption) {
+            "Judul A-Z" -> list.sortedBy { it.title.lowercase() }
+            "Judul Z-A" -> list.sortedByDescending { it.title.lowercase() }
+            "Artis A-Z" -> list.sortedBy { it.artist.lowercase() }
+            "Artis Z-A" -> list.sortedByDescending { it.artist.lowercase() }
+            "Terbaru Dulu" -> list.sortedByDescending { it.dateAdded }
+            "Terlama Dulu" -> list.sortedBy { it.dateAdded }
+            "Durasi Terpanjang" -> list.sortedByDescending { it.durationMs }
+            "Durasi Terpendek" -> list.sortedBy { it.durationMs }
+            "Ukuran Terbesar" -> list.sortedByDescending { it.sizeBytes }
+            "Ukuran Terkecil" -> list.sortedBy { it.sizeBytes }
+            else -> list
         }
+    }
 
-        result = when (filterStorage) {
-            "Internal" -> result.filter { it.path.contains("/emulated/0/") }
-            "Eksternal" -> result.filter { !it.path.contains("/emulated/0/") }
-            else -> result
+    // Dasar media terfilter (memindai seluruh internal & eksternal secara otomatis)
+    val baseFilteredList by remember(allMediaList, hideShortMedia, searchQuery, sortOption) {
+        derivedStateOf {
+            var res = allMediaList
+            if (hideShortMedia) {
+                res = res.filter { it.durationMs >= 60000L }
+            }
+            if (searchQuery.isNotBlank()) {
+                res = res.filter {
+                    it.title.contains(searchQuery, ignoreCase = true) ||
+                            it.artist.contains(searchQuery, ignoreCase = true) ||
+                            it.album.contains(searchQuery, ignoreCase = true) ||
+                            it.path.contains(searchQuery, ignoreCase = true)
+                }
+            }
+            sortMediaList(res)
         }
+    }
 
-        if (hideShortMedia) {
-            result = result.filter { it.durationMs >= 60000L }
-        }
-
-        if (searchQuery.isNotBlank()) {
-            result = result.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                it.artist.contains(searchQuery, ignoreCase = true)
+    val displayedMediaItems by remember(baseFilteredList, selectedTab, activeGroup) {
+        derivedStateOf {
+            if (activeGroup != null) {
+                sortMediaList(activeGroup!!.items.filter { item ->
+                    searchQuery.isBlank() ||
+                            item.title.contains(searchQuery, ignoreCase = true) ||
+                            item.artist.contains(searchQuery, ignoreCase = true)
+                })
+            } else {
+                when (selectedTab) {
+                    LibraryTab.SEMUA -> baseFilteredList
+                    LibraryTab.AUDIO -> baseFilteredList.filter { !it.isVideo }
+                    LibraryTab.VIDEO -> baseFilteredList.filter { it.isVideo }
+                    else -> emptyList()
+                }
             }
         }
+    }
 
-        filteredList = when (sortOption) {
-            "Judul A-Z" -> result.sortedBy { it.title.lowercase() }
-            "Judul Z-A" -> result.sortedByDescending { it.title.lowercase() }
-            "Artis A-Z" -> result.sortedBy { it.artist.lowercase() }
-            "Artis Z-A" -> result.sortedByDescending { it.artist.lowercase() }
-            "Terbaru Dulu" -> result.sortedByDescending { it.dateAdded }
-            "Terlama Dulu" -> result.sortedBy { it.dateAdded }
-            "Durasi Terpanjang" -> result.sortedByDescending { it.durationMs }
-            "Durasi Terpendek" -> result.sortedBy { it.durationMs }
-            "Ukuran Terbesar" -> result.sortedByDescending { it.sizeBytes }
-            "Ukuran Terkecil" -> result.sortedBy { it.sizeBytes }
-            else -> result
+    val folderGroups by remember(baseFilteredList) {
+        derivedStateOf {
+            baseFilteredList
+                .groupBy { media ->
+                    File(media.path).parent ?: "Penyimpanan Utama"
+                }
+                .map { (folderPath, items) ->
+                    val folderName = File(folderPath).name.ifBlank { "Root Storage" }
+                    val shortParent = folderPath
+                        .replace("/storage/emulated/0", "Internal")
+                        .substringBeforeLast("/", "")
+                    MediaGroup(
+                        key = folderPath,
+                        title = folderName,
+                        subtitle = "${items.size} file • ${shortParent.ifBlank { "Utama" }}",
+                        artworkUri = items.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                        items = items
+                    )
+                }
+                .sortedBy { it.title.lowercase() }
+        }
+    }
+
+    val albumGroups by remember(baseFilteredList) {
+        derivedStateOf {
+            baseFilteredList
+                .filter { !it.isVideo }
+                .groupBy { it.album.ifBlank { "Album Tidak Diketahui" } }
+                .map { (albumName, items) ->
+                    val artistName = items.firstOrNull()?.artist ?: "Unknown Artist"
+                    MediaGroup(
+                        key = "album_$albumName",
+                        title = albumName,
+                        subtitle = "$artistName • ${items.size} lagu",
+                        artworkUri = items.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                        items = items
+                    )
+                }
+                .sortedBy { it.title.lowercase() }
+        }
+    }
+
+    val artistGroups by remember(baseFilteredList) {
+        derivedStateOf {
+            baseFilteredList
+                .filter { !it.isVideo }
+                .groupBy { it.artist.ifBlank { "Artis Tidak Diketahui" } }
+                .map { (artistName, items) ->
+                    val albumCount = items.map { it.album }.distinct().size
+                    MediaGroup(
+                        key = "artist_$artistName",
+                        title = artistName,
+                        subtitle = "$albumCount album • ${items.size} lagu",
+                        artworkUri = items.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                        items = items
+                    )
+                }
+                .sortedBy { it.title.lowercase() }
         }
     }
 
@@ -142,6 +242,20 @@ fun LibraryScreen(
             .build()
     }
 
+    fun playMediaList(list: List<ScannedMedia>, startIndex: Int, shuffle: Boolean = false) {
+        if (list.isEmpty()) return
+        val items = list.map { buildMediaItemFromScanned(it) }
+        controller?.shuffleModeEnabled = shuffle
+        controller?.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
+        controller?.prepare()
+        controller?.play()
+        val chosen = list.getOrNull(startIndex)
+        if (chosen != null) {
+            scope.launch { playlistRepo.addToHistory(chosen) }
+            if (chosen.isVideo) onBack()
+        }
+    }
+
     fun performFullScan() {
         isLoading = true
         errorMessage = null
@@ -155,7 +269,6 @@ fun LibraryScreen(
                 )
                 allMediaList = scanned
                 MediaCache.save(context, scanned)
-                applyFilterAndSort()
             } catch (e: Exception) {
                 errorMessage = "Gagal memindai: ${e.message}"
             } finally {
@@ -172,14 +285,16 @@ fun LibraryScreen(
                 if (lastScanTime > 0) {
                     val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
                     if (newMedia.isNotEmpty()) {
-                        val updatedList = allMediaList + newMedia
-                        allMediaList = updatedList
-                        MediaCache.save(context, updatedList)
-                        applyFilterAndSort()
+                        val existingUris = allMediaList.map { it.uri }.toSet()
+                        val uniqueNew = newMedia.filterNot { it.uri in existingUris }
+                        if (uniqueNew.isNotEmpty()) {
+                            val updatedList = allMediaList + uniqueNew
+                            allMediaList = updatedList
+                            MediaCache.save(context, updatedList)
+                        }
                     }
                 }
-            } catch (e: Exception) {
-                // Abaikan error incremental
+            } catch (_: Exception) {
             } finally {
                 isRefreshing = false
             }
@@ -190,7 +305,7 @@ fun LibraryScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) performFullScan() else errorMessage = "Izin ditolak."
+        if (allGranted) performFullScan() else errorMessage = "Izin akses media ditolak."
     }
 
     val manualFilePicker = rememberLauncherForActivityResult(
@@ -245,25 +360,43 @@ fun LibraryScreen(
                 permissionLauncher.launch(permissions)
             }
         } else {
-            applyFilterAndSort()
             performIncrementalScan()
         }
     }
 
-    LaunchedEffect(filterType, filterStorage, hideShortMedia, sortOption) {
+    LaunchedEffect(hideShortMedia, sortOption) {
         savePrefs()
-        applyFilterAndSort()
     }
-
-    LaunchedEffect(searchQuery, sortOption) { applyFilterAndSort() }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Pustaka Media", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text(
+                            text = activeGroup?.title ?: "Pustaka Media",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (activeGroup != null) {
+                            Text(
+                                text = activeGroup!!.subtitle,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = {
+                        if (activeGroup != null) {
+                            activeGroup = null
+                        } else {
+                            onBack()
+                        }
+                    }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
                     }
                 },
@@ -272,11 +405,14 @@ fun LibraryScreen(
                         Icon(Icons.Default.FolderOpen, "Pilih File Manual", tint = Color.White)
                     }
                     IconButton(onClick = { performFullScan() }) {
-                        Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
+                        Icon(Icons.Default.Refresh, "Pindai Ulang", tint = Color.White)
+                    }
+                    IconButton(onClick = { showFilterDialog = true }) {
+                        Icon(Icons.Default.FilterList, "Filter Durasi", tint = if (hideShortMedia) MaterialTheme.colorScheme.primary else Color.White)
                     }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.Default.Sort, "Sort", tint = Color.White)
+                            Icon(Icons.Default.Sort, "Urutkan", tint = Color.White)
                         }
                         DropdownMenu(
                             expanded = showSortMenu,
@@ -286,7 +422,10 @@ fun LibraryScreen(
                             sortOptions.forEach { option ->
                                 DropdownMenuItem(
                                     text = {
-                                        Text(option, color = if (sortOption == option) MaterialTheme.colorScheme.primary else Color.White)
+                                        Text(
+                                            option,
+                                            color = if (sortOption == option) MaterialTheme.colorScheme.primary else Color.White
+                                        )
                                     },
                                     onClick = {
                                         sortOption = option
@@ -297,79 +436,102 @@ fun LibraryScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    titleContentColor = Color.White
+                )
             )
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
 
+            // Search Bar Modern
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Cari judul atau artis...", color = Color.Gray) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                placeholder = { Text("Cari lagu, video, folder, album, artis...", color = Color.Gray, fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Gray) },
                 trailingIcon = {
-                    if (searchQuery.isNotBlank()) IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, null, tint = Color.Gray)
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, null, tint = Color.Gray)
+                        }
                     }
                 },
+                shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
+                    focusedContainerColor = Color(0xFF1C1C1C),
+                    unfocusedContainerColor = Color(0xFF1C1C1C),
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = Color(0xFF282828)
+                    unfocusedBorderColor = Color(0xFF2C2C2C)
                 ),
                 singleLine = true
             )
 
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Semua", "Audio", "Video").forEach { mode ->
-                        FilterChip(
-                            selected = filterType == mode,
-                            onClick = { filterType = mode },
-                            label = { Text(mode, color = if (filterType == mode) Color.Black else Color.White, fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                containerColor = Color(0xFF282828)
+            // Tab Navigasi Modern ala Poweramp / Lune (sembunyikan saat masuk ke dalam grup Folder/Album/Artis)
+            if (activeGroup == null) {
+                ScrollableTabRow(
+                    selectedTabIndex = selectedTab.ordinal,
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    edgePadding = 16.dp,
+                    indicator = { tabPositions ->
+                        if (selectedTab.ordinal < tabPositions.size) {
+                            TabRowDefaults.SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab.ordinal]),
+                                color = MaterialTheme.colorScheme.primary
                             )
+                        }
+                    },
+                    divider = { HorizontalDivider(color = Color(0xFF282828)) }
+                ) {
+                    LibraryTab.entries.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        Tab(
+                            selected = isSelected,
+                            onClick = { selectedTab = tab },
+                            text = {
+                                Text(
+                                    text = tab.title,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.sp
+                                )
+                            }
                         )
                     }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Semua", "Internal", "Eksternal").forEach { mode ->
-                        FilterChip(
-                            selected = filterStorage == mode,
-                            onClick = { filterStorage = mode },
-                            label = { Text(mode, color = if (filterStorage == mode) Color.Black else Color.White, fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                containerColor = Color(0xFF282828)
-                            )
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = hideShortMedia,
-                        onCheckedChange = { hideShortMedia = it },
-                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                    )
-                    Text("Sembunyikan media < 1 menit", color = Color.White, fontSize = 11.sp)
                 }
             }
 
-            HorizontalDivider(color = Color(0xFF282828), thickness = 1.dp)
+            // Bilah Info & Tombol Aksi Cepat (Putar Semua / Acak Semua)
+            val isGroupView = activeGroup == null && (
+                selectedTab == LibraryTab.FOLDER ||
+                selectedTab == LibraryTab.ALBUM ||
+                selectedTab == LibraryTab.ARTIS
+            )
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${filteredList.size} media", color = Color.Gray, fontSize = 12.sp)
+                    val countLabel = when {
+                        activeGroup != null -> "${displayedMediaItems.size} item"
+                        selectedTab == LibraryTab.FOLDER -> "${folderGroups.size} folder"
+                        selectedTab == LibraryTab.ALBUM -> "${albumGroups.size} album"
+                        selectedTab == LibraryTab.ARTIS -> "${artistGroups.size} artis"
+                        else -> "${displayedMediaItems.size} media"
+                    }
+                    Text(countLabel, color = Color.Gray, fontSize = 12.sp)
                     if (isRefreshing) {
                         Spacer(modifier = Modifier.width(8.dp))
                         CircularProgressIndicator(
@@ -377,67 +539,178 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 1.5.dp
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Memeriksa file baru...", color = Color.Gray, fontSize = 10.sp)
                     }
                 }
-                Text("Sortir: $sortOption", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+
+                if (!isGroupView && displayedMediaItems.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = { playMediaList(displayedMediaItems, 0, shuffle = false) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Putar Semua", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                val randomStart = (0 until displayedMediaItems.size).random()
+                                playMediaList(displayedMediaItems, randomStart, shuffle = true)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color(0xFF282828),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Acak", fontSize = 11.sp)
+                        }
+                    }
+                } else {
+                    Text("Urut: $sortOption", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                }
             }
 
+            // Konten Utama Pustaka
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Memindai media...", color = Color.Gray, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("Memindai seluruh penyimpanan HP...", color = Color.Gray, fontSize = 12.sp)
                     }
                 }
             } else if (errorMessage != null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(Icons.Default.Warning, null, tint = Color.Red, modifier = Modifier.size(64.dp))
+                        Icon(Icons.Default.Warning, null, tint = Color.Red, modifier = Modifier.size(56.dp))
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage!!, color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(errorMessage!!, color = Color.White, textAlign = TextAlign.Center)
                     }
                 }
-            } else if (filteredList.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Folder, null, tint = Color.Gray, modifier = Modifier.size(64.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(if (searchQuery.isNotBlank()) "Tidak ada hasil" else "Tidak ada media", color = Color.Gray)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { manualFilePicker.launch("*/*") }) {
-                            Text("Pilih File Manual")
+            } else if (isGroupView) {
+                val groups = when (selectedTab) {
+                    LibraryTab.FOLDER -> folderGroups
+                    LibraryTab.ALBUM -> albumGroups
+                    LibraryTab.ARTIS -> artistGroups
+                    else -> emptyList()
+                }
+
+                if (groups.isEmpty()) {
+                    EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 88.dp)
+                    ) {
+                        items(groups, key = { it.key }) { group ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { activeGroup = group }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(
+                                            if (selectedTab == LibraryTab.ARTIS) CircleShape
+                                            else RoundedCornerShape(12.dp)
+                                        )
+                                        .background(Color(0xFF252525))
+                                        .border(
+                                            1.dp,
+                                            Color(0xFF353535),
+                                            if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (group.artworkUri != null && selectedTab != LibraryTab.FOLDER) {
+                                        AsyncImage(
+                                            model = group.artworkUri,
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        val icon = when (selectedTab) {
+                                            LibraryTab.FOLDER -> Icons.Default.Folder
+                                            LibraryTab.ALBUM -> Icons.Default.Album
+                                            else -> Icons.Default.Person
+                                        }
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = group.title,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = group.subtitle,
+                                        color = Color.Gray,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                IconButton(onClick = { playMediaList(group.items, 0, shuffle = false) }) {
+                                    Icon(
+                                        Icons.Default.PlayCircleFilled,
+                                        contentDescription = "Putar Grup",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
                         }
                     }
                 }
+            } else if (displayedMediaItems.isEmpty()) {
+                EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 84.dp)
+                    contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
-                    items(filteredList, key = { it.id }) { media ->
+                    items(displayedMediaItems, key = { it.id }) { media ->
                         val isThisPlaying = currentPlayingUri == media.uri
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                    if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                                     else Color.Transparent
                                 )
                                 .clickable {
-                                    val index = filteredList.indexOf(media)
-                                    val items = filteredList.map { m -> buildMediaItemFromScanned(m) }
-                                    controller?.setMediaItems(items, index, 0)
-                                    controller?.prepare()
-                                    controller?.play()
-                                    scope.launch { playlistRepo.addToHistory(media) }
-
-                                    if (media.isVideo) {
-                                        onBack()
-                                    }
+                                    val idx = displayedMediaItems.indexOf(media)
+                                    playMediaList(displayedMediaItems, idx, shuffle = false)
                                 }
                                 .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -448,15 +721,35 @@ fun LibraryScreen(
                                         File(media.thumbnailPath)
                                     else media.albumArtUri,
                                     contentDescription = null,
-                                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
+                                    placeholder = painterResource(id = R.drawable.default_cover),
+                                    error = painterResource(id = R.drawable.default_cover),
+                                    fallback = painterResource(id = R.drawable.default_cover),
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF242424)),
                                     contentScale = ContentScale.Crop
                                 )
+
+                                // Lencana Video jika item berupa Video
+                                if (media.isVideo && !isThisPlaying) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(3.dp)
+                                            .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text("VIDEO", color = Color(0xFF1DB954), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
                                 if (isThisPlaying) {
                                     Box(
                                         modifier = Modifier
                                             .size(56.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.Black.copy(alpha = 0.4f)),
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.Black.copy(alpha = 0.45f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         AnimatedEqualizer(
@@ -466,13 +759,16 @@ fun LibraryScreen(
                                     }
                                 }
                             }
+
                             Spacer(modifier = Modifier.width(12.dp))
+
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        media.title,
+                                        text = media.title,
                                         color = if (isThisPlaying) MaterialTheme.colorScheme.primary else Color.White,
                                         fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -485,9 +781,13 @@ fun LibraryScreen(
                                         )
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    "${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}",
-                                    color = Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    text = "${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}",
+                                    color = Color.Gray,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -500,7 +800,6 @@ fun LibraryScreen(
                                     onDismissRequest = { expandedMenuId = null },
                                     modifier = Modifier.background(Color(0xFF282828))
                                 ) {
-                                    // Sisipkan tepat setelah lagu yang sedang diputar
                                     DropdownMenuItem(
                                         text = { Text("Putar Berikutnya", color = Color.White) },
                                         leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = Color.White) },
@@ -518,13 +817,12 @@ fun LibraryScreen(
                                                     ctrl.addMediaItem(insertIdx, item)
                                                 }
                                                 scope.launch {
-                                                    snackbarHostState.showSnackbar("Disisipkan untuk diputar berikutnya: ${media.title}")
+                                                    snackbarHostState.showSnackbar("Disisipkan berikutnya: ${media.title}")
                                                 }
                                             }
                                             expandedMenuId = null
                                         }
                                     )
-                                    // Tambahkan ke ujung bawah antrean
                                     DropdownMenuItem(
                                         text = { Text("Tambahkan ke Antrean", color = Color.White) },
                                         leadingIcon = { Icon(Icons.Default.PlaylistAdd, null, tint = Color.White) },
@@ -585,11 +883,40 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        HorizontalDivider(color = Color(0xFF282828), thickness = 1.dp)
+                        HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
                     }
                 }
             }
         }
+    }
+
+    if (showFilterDialog) {
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false },
+            containerColor = Color(0xFF242424),
+            title = { Text("Filter Pustaka", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { hideShortMedia = !hideShortMedia },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = hideShortMedia,
+                        onCheckedChange = { hideShortMedia = it },
+                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sembunyikan audio/video pendek (< 1 menit)", color = Color.White, fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFilterDialog = false }) {
+                    Text("Selesai", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     editingMedia?.let { media ->
@@ -653,6 +980,31 @@ fun LibraryScreen(
                 TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
             }
         )
+    }
+}
+
+@Composable
+private fun EmptyLibraryPlaceholder(
+    searchQuery: String,
+    onManualPick: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Default.LibraryMusic, null, tint = Color.Gray, modifier = Modifier.size(60.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (searchQuery.isNotBlank()) "Tidak ada hasil untuk \"$searchQuery\"" else "Belum ada media ditemukan",
+                color = Color.Gray,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = onManualPick,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Text("Pilih File Manual", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
