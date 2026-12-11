@@ -191,20 +191,11 @@ object MediaScanner {
 
             val contentUri = "content://media/external/video/media/$id"
             val cacheFile = File(context.cacheDir, "thumb_vid_$id.jpg")
-            val thumbnailPath: String? = if (cacheFile.exists() && cacheFile.length() > 0L) {
-                cacheFile.absolutePath
-            } else {
-                try {
-                    val thumbUri = Uri.parse(contentUri)
-                    val bitmap = context.contentResolver.loadThumbnail(thumbUri, Size(256, 256), null)
-                    cacheFile.outputStream().use { outStream ->
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, outStream)
-                    }
-                    cacheFile.absolutePath
-                } catch (_: Exception) {
-                    null
-                }
-            }
+val thumbnailPath: String? = if (cacheFile.exists() && cacheFile.length() > 0L) {
+    cacheFile.absolutePath
+} else {
+    null
+}
 
             out.add(
                 ScannedMedia(
