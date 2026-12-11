@@ -1,0 +1,864 @@
+package com.aura.player
+
+import android.app.PictureInPictureParams
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+enum class PlayerCoverState { EMPTY, VIDEO, AUDIO_WITH_COVER, AUDIO_NO_COVER }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerScreen(
+    controller: MediaController?,
+    activity: ComponentActivity?,
+    onOpenSettings: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenPlaylist: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenBookmarks: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auraPrefs = remember { AuraPrefs(context) }
+
+    var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
+    var currentArtist by remember { mutableStateOf("AuraPlayer") }
+    var currentArtwork by remember { mutableStateOf<Uri?>(null) }
+    var currentMediaUri by remember { mutableStateOf<String?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var currentPosition by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var isVideo by remember { mutableStateOf(false) }
+    var hasMedia by remember { mutableStateOf(false) }
+
+    var isAudioOnly by remember { mutableStateOf(false) }
+    var isShuffleOn by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var bassLevel by remember { mutableFloatStateOf(0f) }
+    var virtualizerLevel by remember { mutableFloatStateOf(0f) }
+    var reverbPreset by remember { mutableIntStateOf(0) }
+    var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
+    val sleepTimerMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
+
+    // State Konfigurasi Visualizer Pro
+    var visStyle by remember { mutableIntStateOf(0) }
+    var visPlacement by remember { mutableIntStateOf(0) }
+    var visIntensity by remember { mutableFloatStateOf(0.72f) }
+    var visSensitivity by remember { mutableFloatStateOf(1.25f) }
+    var visTheme by remember { mutableIntStateOf(0) }
+    var showVisualizerSettings by remember { mutableStateOf(false) }
+    var showFullscreenVisualizer by remember { mutableStateOf(false) }
+
+    var showEffectSheet by remember { mutableStateOf(false) }
+    var showLyricsEditor by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+
+    var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var pointA by remember { mutableStateOf<Long?>(null) }
+    var pointB by remember { mutableStateOf<Long?>(null) }
+    var abRepeatEnabled by remember { mutableStateOf(false) }
+
+    val repository = remember { PlaylistRepository(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // Mesin Spektrum Audio Real-Time
+    val visualizerMagnitudes by rememberAudioVisualizerState(
+        controller = controller,
+        isPlaying = isPlaying,
+        sensitivity = visSensitivity,
+        barCount = 48
+    )
+
+    LaunchedEffect(Unit) {
+        val snapshot = auraPrefs.getSnapshot()
+        bassLevel = snapshot.bassLevel
+        virtualizerLevel = snapshot.virtualizerLevel
+        reverbPreset = snapshot.reverbPreset
+        eqBands = snapshot.eqBands
+        playbackSpeed = snapshot.playbackSpeed
+        isAudioOnly = snapshot.audioOnlyMode
+        isShuffleOn = snapshot.shuffleEnabled
+        repeatMode = snapshot.repeatMode
+        visStyle = snapshot.visStyle
+        visPlacement = snapshot.visPlacement
+        visIntensity = snapshot.visIntensity
+        visSensitivity = snapshot.visSensitivity
+        visTheme = snapshot.visTheme
+    }
+
+    val coverState = when {
+        !hasMedia -> PlayerCoverState.EMPTY
+        isVideo -> PlayerCoverState.VIDEO
+        currentArtwork != null -> PlayerCoverState.AUDIO_WITH_COVER
+        else -> PlayerCoverState.AUDIO_NO_COVER
+    }
+
+    val currentLyricIndex = lyricLines.indexOfLast { it.timestampMs <= currentPosition }
+    val currentLyric = lyricLines.getOrNull(currentLyricIndex)
+    val nextLyric = lyricLines.getOrNull(currentLyricIndex + 1)
+
+    fun syncStateFromController(ctrl: MediaController?) {
+        if (ctrl == null) return
+        isPlaying = ctrl.isPlaying
+        currentPosition = ctrl.currentPosition
+        duration = ctrl.duration.coerceAtLeast(0L)
+        isShuffleOn = ctrl.shuffleModeEnabled
+        repeatMode = ctrl.repeatMode
+        playbackSpeed = ctrl.playbackParameters.speed
+
+        val item = ctrl.currentMediaItem
+        if (item != null) {
+            hasMedia = true
+            val meta = item.mediaMetadata
+            currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
+            currentArtist = meta.artist?.toString() ?: "Unknown Artist"
+            currentArtwork = meta.artworkUri
+            currentMediaUri = item.localConfiguration?.uri?.toString()
+        } else {
+            hasMedia = false
+            currentTitle = "Tekan Pustaka"
+            currentArtist = "AuraPlayer"
+            currentArtwork = null
+            currentMediaUri = null
+        }
+        isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+    }
+
+    LaunchedEffect(controller) {
+        if (controller != null) syncStateFromController(controller)
+    }
+
+    LaunchedEffect(currentMediaUri) {
+        if (currentMediaUri != null) {
+            val lyrics = repository.getLyrics(currentMediaUri!!)
+            lyricLines = if (lyrics != null) LrcParser.parse(lyrics.lrcText) else emptyList()
+        } else {
+            lyricLines = emptyList()
+        }
+    }
+
+    LaunchedEffect(isFullscreen, showFullscreenVisualizer) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val hideBars = isFullscreen || showFullscreenVisualizer
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val insetsController = window.insetsController
+            if (hideBars) {
+                insetsController?.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                insetsController?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (hideBars) {
+                (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION)
+            } else {
+                View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
+    }
+
+    BackHandler(enabled = isFullscreen || showFullscreenVisualizer) {
+        if (showFullscreenVisualizer) {
+            showFullscreenVisualizer = false
+        } else {
+            isFullscreen = false
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    fun enterPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
+            runCatching {
+                val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+                activity.enterPictureInPictureMode(params)
+            }
+        }
+    }
+
+    DisposableEffect(controller) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onShuffleModeEnabledChanged(enabled: Boolean) { isShuffleOn = enabled }
+            override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
+            override fun onPlaybackParametersChanged(params: PlaybackParameters) { playbackSpeed = params.speed }
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) { syncStateFromController(controller) }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                syncStateFromController(controller)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) syncStateFromController(controller)
+            }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                isVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+            }
+        }
+        controller?.addListener(listener)
+        syncStateFromController(controller)
+        onDispose { controller?.removeListener(listener) }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) syncStateFromController(controller)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            currentPosition = controller?.currentPosition ?: 0L
+            delay(400L)
+        }
+        if (!isPlaying) {
+            controller?.currentMediaItem?.localConfiguration?.uri?.toString()?.let { uri ->
+                val pos = controller?.currentPosition ?: 0L
+                if (pos > 0) scope.launch { repository.saveResumePosition(uri, pos) }
+            }
+        }
+    }
+
+    LaunchedEffect(isPlaying, isVideo, isAudioOnly) {
+        activity?.window?.let { window ->
+            if (isPlaying && isVideo && !isAudioOnly) {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    LaunchedEffect(abRepeatEnabled, pointA, pointB, isPlaying) {
+        while (isPlaying && abRepeatEnabled && pointA != null && pointB != null) {
+            val pos = controller?.currentPosition ?: 0L
+            if (pointB!! > pointA!! && pos >= pointB!!) controller?.seekTo(pointA!!)
+            delay(100L)
+        }
+    }
+
+    fun sendCommand(action: String, key: String, value: Short) {
+        val cmd = SessionCommand(action, Bundle.EMPTY)
+        controller?.sendCustomCommand(cmd, Bundle().apply { putShort(key, value) })
+    }
+
+    when {
+        showFullscreenVisualizer -> {
+            FullscreenVisualizerStage(
+                title = currentTitle,
+                artist = currentArtist,
+                artworkUri = currentArtwork,
+                isPlaying = isPlaying,
+                magnitudes = visualizerMagnitudes,
+                visStyle = visStyle,
+                visTheme = visTheme,
+                visSensitivity = visSensitivity,
+                onPlayPause = {
+                    if (controller?.isPlaying == true) controller.pause() else controller?.play()
+                },
+                onPrev = { controller?.seekToPreviousMediaItem() },
+                onNext = { controller?.seekToNextMediaItem() },
+                onOpenSettings = { showVisualizerSettings = true },
+                onClose = { showFullscreenVisualizer = false }
+            )
+        }
+
+        isFullscreen && isVideo && controller != null -> {
+            FullscreenVideoPlayer(
+                controller = controller,
+                activity = activity,
+                auraPrefs = auraPrefs,
+                repository = repository,
+                currentTitle = currentTitle,
+                currentMediaUri = currentMediaUri,
+                currentLyric = currentLyric,
+                hasLyrics = lyricLines.isNotEmpty(),
+                isPlaying = isPlaying,
+                currentPosition = currentPosition,
+                duration = duration,
+                isAudioOnly = isAudioOnly,
+                playbackSpeed = playbackSpeed,
+                sleepTimerMinutes = sleepTimerMinutes,
+                pointA = pointA,
+                pointB = pointB,
+                abRepeatEnabled = abRepeatEnabled,
+                hasActiveEffects = bassLevel > 0f || virtualizerLevel > 0f || reverbPreset > 0 || eqBands.any { it != 0.5f },
+                onPositionChange = { currentPosition = it },
+                onToggleAudioOnly = { next ->
+                    isAudioOnly = next
+                    scope.launch { auraPrefs.setAudioOnlyMode(next) }
+                },
+                onSpeedChange = { playbackSpeed = it },
+                onAbRepeatUpdate = { a, b, enabled ->
+                    pointA = a
+                    pointB = b
+                    abRepeatEnabled = enabled
+                },
+                onOpenLyrics = { showLyricsEditor = true },
+                onOpenEffects = { showEffectSheet = true },
+                onOpenQueue = { showQueueSheet = true },
+                onEnterPip = { enterPipMode() },
+                onExitFullscreen = {
+                    isFullscreen = false
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            )
+        }
+
+        else -> {
+            val palette = VisualizerCatalog.getPalette(visTheme)
+            val showCoverVisualizer = visStyle != 5 && (visPlacement == 0 || visPlacement == 1)
+            val showWaveformSeekbar = visStyle != 5 && (visPlacement == 0 || visPlacement == 2)
+
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    TopAppBar(
+                        title = { Text("AuraPlayer", fontWeight = FontWeight.Bold) },
+                        actions = {
+                            if (isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                IconButton(onClick = { enterPipMode() }) {
+                                    Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White)
+                                }
+                            }
+                            IconButton(onClick = { showVisualizerSettings = true }) {
+                                Icon(
+                                    Icons.Default.GraphicEq,
+                                    "Visualizer",
+                                    tint = if (visStyle != 5) palette.primary else Color.Gray
+                                )
+                            }
+                            IconButton(onClick = {
+                                val nextShuffle = !isShuffleOn
+                                isShuffleOn = nextShuffle
+                                controller?.shuffleModeEnabled = nextShuffle
+                                scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
+                            }) {
+                                Icon(
+                                    Icons.Default.Shuffle,
+                                    "Shuffle",
+                                    tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray
+                                )
+                            }
+                            IconButton(onClick = {
+                                val nextRepeat = when (repeatMode) {
+                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                    else -> Player.REPEAT_MODE_OFF
+                                }
+                                repeatMode = nextRepeat
+                                controller?.repeatMode = nextRepeat
+                                scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
+                            }) {
+                                Icon(
+                                    if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                    "Repeat",
+                                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray
+                                )
+                            }
+                            IconButton(onClick = { if (currentMediaUri != null) showLyricsEditor = true }) {
+                                Icon(
+                                    Icons.Default.Subtitles,
+                                    "Lirik",
+                                    tint = if (lyricLines.isNotEmpty()) MaterialTheme.colorScheme.primary else Color.White
+                                )
+                            }
+                            IconButton(onClick = { showEffectSheet = true }) {
+                                Icon(Icons.Default.Equalizer, "Efek", tint = Color.White)
+                            }
+                            IconButton(onClick = onOpenSettings) {
+                                Icon(Icons.Default.Settings, "Settings", tint = Color.White)
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                    )
+                },
+                containerColor = MaterialTheme.colorScheme.background
+            ) { padding ->
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    // Kotak Sampul Album / Video + Overlay Visualizer Mewah
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.88f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF191414))
+                            .border(1.dp, Color(0xFF2E2E2E), RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (coverState) {
+                            PlayerCoverState.VIDEO -> {
+                                if (!isAudioOnly) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            PlayerView(ctx).apply {
+                                                player = controller
+                                                useController = false
+                                                keepScreenOn = true
+                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                        update = { view -> view.player = controller; view.keepScreenOn = true }
+                                    )
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Default.Headphones, null, tint = Color(0xFF1DB954), modifier = Modifier.size(56.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text("Mode Audio-Only Aktif", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                                    IconButton(
+                                        onClick = {
+                                            isFullscreen = true
+                                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        },
+                                        modifier = Modifier.padding(8.dp)
+                                    ) {
+                                        Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(32.dp))
+                                    }
+                                }
+                            }
+                            PlayerCoverState.AUDIO_WITH_COVER -> {
+                                AsyncImage(
+                                    model = currentArtwork,
+                                    contentDescription = "Cover",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                    placeholder = painterResource(id = R.drawable.default_cover),
+                                    error = painterResource(id = R.drawable.default_cover),
+                                    fallback = painterResource(id = R.drawable.default_cover)
+                                )
+                            }
+                            else -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.default_cover),
+                                    contentDescription = "Default Cover",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+
+                        // Overlay Visualizer di Kotak Sampul Album
+                        if (showCoverVisualizer && (coverState != PlayerCoverState.VIDEO || isAudioOnly)) {
+                            AuraVisualizerCanvas(
+                                magnitudes = visualizerMagnitudes,
+                                style = visStyle,
+                                themeIndex = visTheme,
+                                intensity = visIntensity,
+                                isOverlay = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        // Tombol Cepat Buka Layar Penuh Visualizer Mandiri
+                        if (coverState != PlayerCoverState.VIDEO || isAudioOnly) {
+                            IconButton(
+                                onClick = { showFullscreenVisualizer = true },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.52f))
+                            ) {
+                                Icon(
+                                    Icons.Default.OpenInFull,
+                                    contentDescription = "Panggung Visualizer",
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        if (currentLyric != null && coverState != PlayerCoverState.VIDEO) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = currentLyric.text,
+                                        color = palette.primary,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (nextLyric != null) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = nextLyric.text,
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            fontSize = 13.sp,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Judul, Artis, dan Kecepatan Putar
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            currentTitle,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            "Kecepatan: ${playbackSpeed}x",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable {
+                                val nextSpeed = when (playbackSpeed) {
+                                    1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
+                                }
+                                playbackSpeed = nextSpeed
+                                controller?.setPlaybackSpeed(nextSpeed)
+                                scope.launch { auraPrefs.setPlaybackSpeed(nextSpeed) }
+                            }
+                        )
+                    }
+
+                    if (isVideo) {
+                        FilterChip(
+                            selected = isAudioOnly,
+                            onClick = {
+                                val nextAudioOnly = !isAudioOnly
+                                isAudioOnly = nextAudioOnly
+                                scope.launch { auraPrefs.setAudioOnlyMode(nextAudioOnly) }
+                            },
+                            label = {
+                                Text(
+                                    if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif",
+                                    color = if (isAudioOnly) Color.Black else Color.White,
+                                    fontSize = 11.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.Headphones, null, tint = if (isAudioOnly) Color.Black else Color.Gray, modifier = Modifier.size(16.dp))
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                containerColor = Color(0xFF282828)
+                            )
+                        )
+                    }
+
+                    // Seekbar Spektrum Poweramp ATAU Slider Standar
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val progressFraction = if (duration > 0) currentPosition.toFloat() / duration else 0f
+                        if (showWaveformSeekbar) {
+                            PowerampWaveformSeekbar(
+                                progress = progressFraction,
+                                magnitudes = visualizerMagnitudes,
+                                themeIndex = visTheme,
+                                onSeek = { fraction ->
+                                    val newPos = (fraction * duration).toLong()
+                                    controller?.seekTo(newPos)
+                                    currentPosition = newPos
+                                }
+                            )
+                        } else {
+                            Slider(
+                                value = progressFraction,
+                                onValueChange = {
+                                    val newPos = (it * duration).toLong()
+                                    controller?.seekTo(newPos)
+                                    currentPosition = newPos
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(formatTime(currentPosition), color = Color.Gray, fontSize = 12.sp)
+                            Text(formatTime(duration), color = Color.Gray, fontSize = 12.sp)
+                        }
+                    }
+
+                    // Baris A-B Repeat, Bookmark, & Antrean
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = pointA != null,
+                            onClick = {
+                                pointA = controller?.currentPosition
+                                if (pointB != null && pointB!! <= pointA!!) pointB = null
+                            },
+                            label = { Text("A: ${pointA?.let { formatTime(it) } ?: "--:--"}", color = if (pointA != null) Color.Black else Color.White, fontSize = 10.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF1DB954), containerColor = Color(0xFF282828))
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        FilterChip(
+                            selected = pointB != null,
+                            onClick = {
+                                val pos = controller?.currentPosition ?: 0L
+                                if (pointA != null && pos > pointA!!) pointB = pos
+                            },
+                            label = { Text("B: ${pointB?.let { formatTime(it) } ?: "--:--"}", color = if (pointB != null) Color.Black else Color.White, fontSize = 10.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF1DB954), containerColor = Color(0xFF282828))
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        FilterChip(
+                            selected = abRepeatEnabled,
+                            onClick = { abRepeatEnabled = !abRepeatEnabled },
+                            label = { Text(if (abRepeatEnabled) "AB ON" else "AB OFF", color = if (abRepeatEnabled) Color.Black else Color.White, fontSize = 10.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFFFFAA00), containerColor = Color(0xFF282828))
+                        )
+                        IconButton(onClick = {
+                            val uri = controller?.currentMediaItem?.localConfiguration?.uri?.toString() ?: return@IconButton
+                            val pos = controller?.currentPosition ?: 0L
+                            val title = controller?.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Bookmark"
+                            scope.launch {
+                                repository.addBookmark(uri, title, pos, "Bookmark di ${formatTime(pos)}")
+                                snackbarHostState.showSnackbar("Bookmark tersimpan di ${formatTime(pos)}")
+                            }
+                        }) { Icon(Icons.Default.BookmarkAdd, "Bookmark", tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        IconButton(onClick = onOpenBookmarks) {
+                            Icon(Icons.Default.Bookmarks, "Daftar Bookmark", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = { pointA = null; pointB = null; abRepeatEnabled = false }) {
+                            Icon(Icons.Default.Refresh, "Reset AB", tint = Color.Gray, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = { showQueueSheet = true }) {
+                            Icon(Icons.Filled.QueueMusic, "Antrean", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+
+                    // Kontrol Pemutaran Utama
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            val newPos = ((controller?.currentPosition ?: 0L) - 10000L).coerceAtLeast(0L)
+                            controller?.seekTo(newPos)
+                        }) { Icon(Icons.Default.Replay10, "Mundur 10s", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                        IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+                            Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                        Box(
+                            modifier = Modifier.size(70.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IconButton(onClick = {
+                                val actuallyPlaying = controller?.isPlaying ?: isPlaying
+                                if (actuallyPlaying) controller?.pause() else controller?.play()
+                                isPlaying = !actuallyPlaying
+                            }) {
+                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pause", tint = Color.Black, modifier = Modifier.size(38.dp))
+                            }
+                        }
+                        IconButton(onClick = { controller?.seekToNextMediaItem() }) {
+                            Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                        IconButton(onClick = {
+                            val newPos = ((controller?.currentPosition ?: 0L) + 10000L).coerceAtMost(duration)
+                            controller?.seekTo(newPos)
+                        }) { Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                    }
+
+                    // Tombol Navigasi Bawah
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                            Icon(Icons.Default.LibraryMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Pustaka", color = Color.White, fontSize = 11.sp)
+                        }
+                        Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                            Icon(Icons.Filled.QueueMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Playlist", color = Color.White, fontSize = 11.sp)
+                        }
+                        Button(onClick = onOpenFavorites, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                            Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Favorit", color = Color.White, fontSize = 11.sp)
+                        }
+                        Button(onClick = onOpenHistory, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
+                            Icon(Icons.Default.History, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Riwayat", color = Color.White, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showVisualizerSettings) {
+        VisualizerSettingsSheet(
+            currentStyle = visStyle,
+            currentPlacement = visPlacement,
+            currentIntensity = visIntensity,
+            currentSensitivity = visSensitivity,
+            currentTheme = visTheme,
+            onUpdate = { style, placement, intensity, sensitivity, theme ->
+                visStyle = style
+                visPlacement = placement
+                visIntensity = intensity
+                visSensitivity = sensitivity
+                visTheme = theme
+                scope.launch {
+                    auraPrefs.setVisualizerConfig(style, placement, intensity, sensitivity, theme)
+                }
+            },
+            onOpenFullscreenStage = { showFullscreenVisualizer = true },
+            onDismiss = { showVisualizerSettings = false }
+        )
+    }
+
+    if (showEffectSheet) {
+        ModalBottomSheet(onDismissRequest = { showEffectSheet = false }, containerColor = Color(0xFF282828)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(24.dp).verticalScroll(rememberScrollState())) {
+                Text("Audio Effects", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Spacer(modifier = Modifier.height(20.dp))
+                Text("5-Band Equalizer", color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    val bandLabels = listOf("60", "230", "910", "3.6k", "14k")
+                    for (i in 0 until 5) {
+                        VerticalEqSlider(
+                            label = bandLabels[i],
+                            value = eqBands[i],
+                            onValueChange = { newValue ->
+                                eqBands = eqBands.toMutableList().also { it[i] = newValue }
+                                val gainDb = ((newValue - 0.5f) * 24).toInt().toShort()
+                                val args = Bundle().apply { putShort("band", i.toShort()); putShort("level", (gainDb * 100).toShort()) }
+                                controller?.sendCustomCommand(SessionCommand("SET_EQ_BAND", Bundle.EMPTY), args)
+                            }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("Bass Boost", color = Color.White, fontWeight = FontWeight.Medium)
+                Slider(value = bassLevel, onValueChange = { bassLevel = it; sendCommand("SET_BASS_LEVEL", "level", (it * 1000).toInt().toShort()) })
+                Text("Virtualizer 3D", color = Color.White, fontWeight = FontWeight.Medium)
+                Slider(value = virtualizerLevel, onValueChange = { virtualizerLevel = it; sendCommand("SET_VIRTUALIZER_LEVEL", "level", (it * 1000).toInt().toShort()) })
+                Text("Efek Gema (Echo)", color = Color.White, fontWeight = FontWeight.Medium)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf("Mati" to 0, "Kecil" to 1, "Sedang" to 2, "Aula" to 4).forEach { (name, index) ->
+                        FilterChip(selected = reverbPreset == index, onClick = { reverbPreset = index; sendCommand("SET_REVERB_PRESET", "preset", index.toShort()) }, label = { Text(name, color = Color.White) })
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        controller?.sendCustomCommand(SessionCommand("RESET_EFFECTS", Bundle.EMPTY), Bundle.EMPTY)
+                        eqBands = listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
+                        bassLevel = 0f
+                        virtualizerLevel = 0f
+                        reverbPreset = 0
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                ) { Text("Reset Semua Efek", color = Color.White) }
+                Spacer(modifier = Modifier.height(40.dp))
+            }
+        }
+    }
+
+    if (showQueueSheet) {
+        QueueSheet(controller = controller, onDismiss = { showQueueSheet = false })
+    }
+
+    if (showLyricsEditor && currentMediaUri != null) {
+        LyricsEditorDialog(
+            mediaUri = currentMediaUri!!,
+            title = currentTitle,
+            artist = currentArtist,
+            controller = controller,
+            repository = repository,
+            onDismiss = { showLyricsEditor = false },
+            onSaved = {
+                showLyricsEditor = false
+                scope.launch {
+                    val lyrics = repository.getLyrics(currentMediaUri!!)
+                    lyricLines = if (lyrics != null) LrcParser.parse(lyrics.lrcText) else emptyList()
+                }
+            }
+        )
+    }
+}
