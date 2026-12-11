@@ -11,7 +11,10 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -23,34 +26,43 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
 
     private val TAG = "PlaybackService"
-    
+
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
-    
+    private lateinit var auraPrefs: AuraPrefs
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
     private var presetReverb: PresetReverb? = null
     private var virtualizer: Virtualizer? = null
-    
+
     private var eqBandCount = 5
     private var eqMinLevel = -1500
     private var eqMaxLevel = 1500
 
     private var sleepTimerJob: Job? = null
+    private var positionSaverJob: Job? = null
+    private var isRestoringState = false
+
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var audioFocusManager: AudioFocusManager? = null
 
     override fun onCreate() {
         super.onCreate()
-        
+        auraPrefs = AuraPrefs(this)
+
         exoPlayer = ExoPlayer.Builder(this)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -62,11 +74,49 @@ class PlaybackService : MediaSessionService() {
                     initAudioEffects(audioSessionId)
                 }
             }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) acquireLocks() else releaseLocks()
+                if (isPlaying) {
+                    acquireLocks()
+                    startPeriodicPositionSaver()
+                } else {
+                    releaseLocks()
+                    positionSaverJob?.cancel()
+                    persistCurrentPositionOnly()
+                }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (!isRestoringState) {
+                    persistFullQueueState()
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (!isRestoringState) {
+                    persistCurrentPositionOnly()
+                }
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                if (!isRestoringState) {
+                    serviceScope.launch { auraPrefs.setShuffleEnabled(shuffleModeEnabled) }
+                }
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                if (!isRestoringState) {
+                    serviceScope.launch { auraPrefs.setRepeatMode(repeatMode) }
+                }
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                if (!isRestoringState) {
+                    serviceScope.launch { auraPrefs.setPlaybackSpeed(playbackParameters.speed) }
+                }
             }
         })
-        
+
         audioFocusManager = AudioFocusManager(this, exoPlayer!!)
         audioFocusManager?.requestFocus()
 
@@ -82,6 +132,70 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(pendingIntent)
             .setCallback(MySessionCallback())
             .build()
+
+        // Pulihkan seluruh state terakhir (Queue, posisi detik, shuffle, repeat, speed)
+        restoreSavedPlaybackState()
+    }
+
+    private fun restoreSavedPlaybackState() {
+        serviceScope.launch {
+            val player = exoPlayer ?: return@launch
+            isRestoringState = true
+            try {
+                val snapshot = auraPrefs.getSnapshot()
+
+                player.shuffleModeEnabled = snapshot.shuffleEnabled
+                player.repeatMode = snapshot.repeatMode
+                player.setPlaybackSpeed(snapshot.playbackSpeed.coerceIn(0.25f, 4.0f))
+
+                // Hanya pulihkan antrean jika player belum diisi dari luar (misal Intent file baru)
+                if (player.mediaItemCount == 0 && snapshot.queueItems.isNotEmpty()) {
+                    val safeIndex = snapshot.lastIndex.coerceIn(0, snapshot.queueItems.lastIndex)
+                    val safePosition = snapshot.lastPositionMs.coerceAtLeast(0L)
+                    player.setMediaItems(snapshot.queueItems, safeIndex, safePosition)
+                    player.prepare()
+                    player.pause()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Gagal memulihkan state pemutaran: ${e.message}")
+            } finally {
+                isRestoringState = false
+            }
+        }
+    }
+
+    private fun startPeriodicPositionSaver() {
+        positionSaverJob?.cancel()
+        positionSaverJob = serviceScope.launch {
+            while (isActive) {
+                delay(5000L)
+                persistCurrentPositionOnly()
+            }
+        }
+    }
+
+    private fun persistCurrentPositionOnly() {
+        val player = exoPlayer ?: return
+        if (player.mediaItemCount == 0) return
+        val idx = player.currentMediaItemIndex
+        val pos = player.currentPosition
+        serviceScope.launch {
+            auraPrefs.saveLastPositionOnly(idx, pos)
+        }
+    }
+
+    private fun persistFullQueueState() {
+        val player = exoPlayer ?: return
+        val count = player.mediaItemCount
+        val items = ArrayList<MediaItem>(count)
+        for (i in 0 until count) {
+            items.add(player.getMediaItemAt(i))
+        }
+        val idx = player.currentMediaItemIndex
+        val pos = player.currentPosition
+        serviceScope.launch {
+            auraPrefs.saveQueueAndPosition(items, idx, pos)
+        }
     }
 
     private fun acquireLocks() {
@@ -118,27 +232,33 @@ class PlaybackService : MediaSessionService() {
 
     private fun initAudioEffects(sessionId: Int) {
         releaseAudioEffects()
-        
+
         try {
             bassBoost = BassBoost(0, sessionId).apply { enabled = true }
-            
-            equalizer = Equalizer(0, sessionId).apply { 
+
+            equalizer = Equalizer(0, sessionId).apply {
                 enabled = true
                 eqBandCount = numberOfBands.toInt()
                 val range = bandLevelRange
                 eqMinLevel = range[0].toInt()
                 eqMaxLevel = range[1].toInt()
-                
                 Log.i(TAG, "Equalizer: $eqBandCount bands, range $eqMinLevel to $eqMaxLevel mB")
-                
-                // Set semua band ke 0 (flat)
-                for (band in 0 until eqBandCount) {
-                    setBandLevel(band.toShort(), 0)
-                }
             }
-            
+
             presetReverb = PresetReverb(0, sessionId).apply { enabled = true }
             virtualizer = Virtualizer(0, sessionId).apply { enabled = true }
+
+            // Terapkan kembali seluruh setelan suara yang tersimpan di AuraPrefs
+            serviceScope.launch {
+                val snapshot = auraPrefs.getSnapshot()
+                bassBoost?.setStrength((snapshot.bassLevel * 1000).toInt().coerceIn(0, 1000).toShort())
+                virtualizer?.setStrength((snapshot.virtualizerLevel * 1000).toInt().coerceIn(0, 1000).toShort())
+                presetReverb?.preset = snapshot.reverbPreset.toShort()
+                snapshot.eqBands.forEachIndexed { bandIndex, normalized ->
+                    val gainDb = (normalized - 0.5f) * 24f
+                    setEqBandLevel(bandIndex, gainDb)
+                }
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -162,18 +282,13 @@ class PlaybackService : MediaSessionService() {
     private fun setEqBandLevel(band: Int, gainDb: Float) {
         try {
             equalizer?.let { eq ->
-                // Petakan band 0-4 ke band yang tersedia (0..eqBandCount-1)
                 val mappedBand = when {
                     eqBandCount <= 1 -> 0
                     band >= eqBandCount -> eqBandCount - 1
                     else -> band
                 }
-                
-                // Konversi gainDb (-12..+12) ke mB (-1200..+1200)
                 val levelMb = (gainDb * 100).toInt().coerceIn(eqMinLevel, eqMaxLevel)
-                
                 eq.setBandLevel(mappedBand.toShort(), levelMb.toShort())
-                Log.i(TAG, "EQ band $mappedBand set to $levelMb mB")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to set EQ band: ${e.message}")
@@ -182,10 +297,12 @@ class PlaybackService : MediaSessionService() {
 
     private fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
+        serviceScope.launch { auraPrefs.setSleepTimerMinutes(minutes) }
         if (minutes > 0) {
-            sleepTimerJob = CoroutineScope(Dispatchers.Main).launch {
+            sleepTimerJob = serviceScope.launch {
                 delay(minutes * 60 * 1000L)
                 exoPlayer?.pause()
+                auraPrefs.setSleepTimerMinutes(0)
             }
         }
     }
@@ -242,22 +359,43 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                "SET_BASS_LEVEL" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "SET_BASS_LEVEL" -> {
+                    val level = args.getShort("level", 0)
+                    bassBoost?.setStrength(level)
+                    serviceScope.launch { auraPrefs.setBassLevel(level / 1000f) }
+                }
                 "SET_EQ_BAND" -> {
                     val band = args.getShort("band", 0).toInt()
                     val levelMb = args.getShort("level", 0).toInt()
-                    // levelMb sudah dalam mB (-1200..+1200)
-                    setEqBandLevel(band, levelMb / 100f)
+                    val gainDb = levelMb / 100f
+                    setEqBandLevel(band, gainDb)
+                    val normalized = ((gainDb / 24f) + 0.5f).coerceIn(0f, 1f)
+                    serviceScope.launch { auraPrefs.setEqBand(band, normalized) }
                 }
-                "SET_REVERB_PRESET" -> presetReverb?.preset = args.getShort("preset", 0)
-                "SET_VIRTUALIZER_LEVEL" -> virtualizer?.setStrength(args.getShort("level", 0))
+                "SET_REVERB_PRESET" -> {
+                    val preset = args.getShort("preset", 0)
+                    presetReverb?.preset = preset
+                    serviceScope.launch { auraPrefs.setReverbPreset(preset.toInt()) }
+                }
+                "SET_VIRTUALIZER_LEVEL" -> {
+                    val level = args.getShort("level", 0)
+                    virtualizer?.setStrength(level)
+                    serviceScope.launch { auraPrefs.setVirtualizerLevel(level / 1000f) }
+                }
                 "SET_SLEEP_TIMER" -> startSleepTimer(args.getInt("minutes", 0))
-                "SET_PREAMP" -> bassBoost?.setStrength(args.getShort("level", 0))
+                "SET_PREAMP" -> {
+                    val level = args.getShort("level", 0)
+                    bassBoost?.setStrength(level)
+                    serviceScope.launch { auraPrefs.setBassLevel(level / 1000f) }
+                }
                 "RESET_EFFECTS" -> {
                     bassBoost?.setStrength(0)
                     virtualizer?.setStrength(0)
-                    equalizer?.usePreset(0)
+                    for (band in 0 until eqBandCount) {
+                        equalizer?.setBandLevel(band.toShort(), 0)
+                    }
                     presetReverb?.preset = 0
+                    serviceScope.launch { auraPrefs.resetAllEffects() }
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -268,7 +406,15 @@ class PlaybackService : MediaSessionService() {
         return mediaSession
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        persistFullQueueState()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        persistFullQueueState()
+        positionSaverJob?.cancel()
+        sleepTimerJob?.cancel()
         releaseLocks()
         audioFocusManager?.abandonFocus()
         releaseAudioEffects()
@@ -277,6 +423,7 @@ class PlaybackService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        serviceScope.cancel()
         super.onDestroy()
     }
 }
