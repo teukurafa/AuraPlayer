@@ -393,7 +393,7 @@ fun LibraryScreen(
         }
     }
 
-        val permissionLauncher = rememberLauncherForActivityResult(
+    val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
@@ -415,7 +415,6 @@ fun LibraryScreen(
         }
         deletingMedia = null
     }
-
 
     val manualFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -1078,7 +1077,7 @@ fun LibraryScreen(
         )
     }
 
-        deletingMedia?.let { media ->
+    deletingMedia?.let { media ->
         AlertDialog(
             onDismissRequest = { deletingMedia = null },
             containerColor = Color(0xFF282828),
@@ -1141,7 +1140,7 @@ fun LibraryScreen(
             }
         )
     }
-
+}
 
 private fun fastHasLyricsCompanion(audioPath: String): Boolean {
     if (audioPath.isBlank()) return false
@@ -1402,15 +1401,11 @@ fun AddToPlaylistDialog(
                 ) { Text("Playlist Baru", color = Color.Black) }
             }
         },
-                    dismissButton = {
-                TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
-            }
-        )
-    }
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
+        }
+    )
 }
-
-private fun fastHasLyricsCompanion(audioPath: String): Boolean {
-
 
 fun formatSize(bytes: Long): String {
     if (bytes <= 0) return "0 B"
