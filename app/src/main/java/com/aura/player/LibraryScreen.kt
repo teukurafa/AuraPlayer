@@ -1,26 +1,20 @@
 package com.aura.player
 
-import android.Manifest
-import android.content.Context
+import android.content.Intent
+import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.MediaStore
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,728 +24,649 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class LibraryTab(val title: String) {
-    SEMUA("Semua"),
-    AUDIO("Audio"),
-    VIDEO("Video"),
-    FOLDER("Folder"),
-    ALBUM("Album"),
-    ARTIS("Artis")
-}
-
-private data class MediaGroup(
-    val key: String,
+data class ScannedMedia(
+    val id: Long,
     val title: String,
+    val artist: String,
+    val album: String,
+    val uri: String,
+    val path: String,
+    val duration: Long,
+    val isVideo: Boolean,
+    val dateAdded: Long,
+    val albumArtUri: String? = null
+)
+
+data class MediaGroup(
+    val name: String,
     val subtitle: String,
-    val representativeMedia: ScannedMedia?,
     val items: List<ScannedMedia>
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class LibraryTab(val label: String) {
+    ALL("Semua"),
+    FOLDERS("Folder"),
+    ALBUMS("Album"),
+    ARTISTS("Artis")
+}
+
+private enum class LibraryFilter(val label: String) {
+    ALL("Semua"),
+    AUDIO("Audio"),
+    VIDEO("Video"),
+    FAVORITES("Favorit"),
+    RECENT("Terbaru")
+}
+
 @Composable
 fun LibraryScreen(
     controller: MediaController?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenPlaylist: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("aura_library_prefs", Context.MODE_PRIVATE) }
-    val playlistRepo = remember { PlaylistRepository(context) }
-    val snackbarHostState = remember { SnackbarHostState() }
+    val repository = remember { PlaylistRepository(context) }
 
-    var allMediaList by remember { mutableStateOf(MediaCache.load(context) ?: emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var isRefreshing by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var allMediaList by remember { mutableStateOf<List<ScannedMedia>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var scanMessage by remember { mutableStateOf<String?>(null) }
 
-    var selectedTab by remember { mutableStateOf(LibraryTab.SEMUA) }
-    var activeGroupKey by remember { mutableStateOf<String?>(null) }
-
-    var hideShortMedia by remember { mutableStateOf(prefs.getBoolean("hide_short", true)) }
+    var selectedTab by remember { mutableStateOf(LibraryTab.ALL) }
+    var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var selectedGroup by remember { mutableStateOf<MediaGroup?>(null) }
     var searchQuery by remember { mutableStateOf("") }
-    var sortOption by remember { mutableStateOf(prefs.getString("sort_option", "Judul A-Z") ?: "Judul A-Z") }
-    var showSortMenu by remember { mutableStateOf(false) }
-    var showFilterDialog by remember { mutableStateOf(false) }
 
-    var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
-    var deletingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
-    var addingToPlaylistMedia by remember { mutableStateOf<ScannedMedia?>(null) }
-    var expandedMenuId by remember { mutableStateOf<Long?>(null) }
-
-    var currentPlayingUri by remember { mutableStateOf<String?>(null) }
-    var isCurrentlyPlaying by remember { mutableStateOf(false) }
-
-    val sortOptions = listOf(
-        "Judul A-Z", "Judul Z-A",
-        "Artis A-Z", "Artis Z-A",
-        "Terbaru Dulu", "Terlama Dulu",
-        "Durasi Terpanjang", "Durasi Terpendek",
-        "Ukuran Terbesar", "Ukuran Terkecil"
-    )
-
-    BackHandler(enabled = activeGroupKey != null) {
-        activeGroupKey = null
+    val favoriteUris by repository.getAllFavorites().collectAsState(initial = emptyList())
+    val favSet by remember(favoriteUris) {
+        mutableStateOf(favoriteUris.map { it.mediaUri }.toSet())
     }
 
-    fun savePrefs() {
-        prefs.edit()
-            .putBoolean("hide_short", hideShortMedia)
-            .putString("sort_option", sortOption)
-            .apply()
-    }
+    var mediaWithLyrics by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var mediaWithSubtitle by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    fun sortMediaList(list: List<ScannedMedia>): List<ScannedMedia> {
-        return when (sortOption) {
-            "Judul A-Z" -> list.sortedBy { it.title.lowercase() }
-            "Judul Z-A" -> list.sortedByDescending { it.title.lowercase() }
-            "Artis A-Z" -> list.sortedBy { it.artist.lowercase() }
-            "Artis Z-A" -> list.sortedByDescending { it.artist.lowercase() }
-            "Terbaru Dulu" -> list.sortedByDescending { it.dateAdded }
-            "Terlama Dulu" -> list.sortedBy { it.dateAdded }
-            "Durasi Terpanjang" -> list.sortedByDescending { it.durationMs }
-            "Durasi Terpendek" -> list.sortedBy { it.durationMs }
-            "Ukuran Terbesar" -> list.sortedByDescending { it.sizeBytes }
-            "Ukuran Terkecil" -> list.sortedBy { it.sizeBytes }
-            else -> list
-        }
-    }
+    var mediaForPlaylist by remember { mutableStateOf<ScannedMedia?>(null) }
+    var mediaForTagEdit by remember { mutableStateOf<ScannedMedia?>(null) }
+    var mediaForLyricsEdit by remember { mutableStateOf<ScannedMedia?>(null) }
+    var mediaForDeleteConfirm by remember { mutableStateOf<ScannedMedia?>(null) }
 
-    val baseFilteredList by remember(allMediaList, hideShortMedia, searchQuery, sortOption) {
-        derivedStateOf {
-            var res = allMediaList
-            if (hideShortMedia) {
-                res = res.filter { it.durationMs >= 60000L }
-            }
-            if (searchQuery.isNotBlank()) {
-                res = res.filter {
-                    it.title.contains(searchQuery, ignoreCase = true) ||
-                            it.artist.contains(searchQuery, ignoreCase = true) ||
-                            it.album.contains(searchQuery, ignoreCase = true) ||
-                            it.path.contains(searchQuery, ignoreCase = true)
-                }
-            }
-            sortMediaList(res)
-        }
-    }
+    val allPlaylists by repository.getAllPlaylists().collectAsState(initial = emptyList())
 
-    val folderGroups by remember(baseFilteredList) {
-        derivedStateOf {
-            baseFilteredList
-                .groupBy { media ->
-                    File(media.path).parent ?: "Penyimpanan Utama"
-                }
-                .map { (folderPath, items) ->
-                    val folderName = File(folderPath).name.ifBlank { "Root Storage" }
-                    val shortParent = folderPath
-                        .replace("/storage/emulated/0", "Internal")
-                        .substringBeforeLast("/", "")
-                    MediaGroup(
-                        key = "folder_$folderPath",
-                        title = folderName,
-                        subtitle = "${items.size} file • ${shortParent.ifBlank { "Utama" }}",
-                        representativeMedia = items.firstOrNull(),
-                        items = items
-                    )
-                }
-                .sortedBy { it.title.lowercase() }
-        }
-    }
-
-    val albumGroups by remember(baseFilteredList) {
-        derivedStateOf {
-            baseFilteredList
-                .filter { !it.isVideo }
-                .groupBy { it.album.trim().ifBlank { "Album Tidak Diketahui" } }
-                .map { (albumName, items) ->
-                    val distinctArtists = items.map { it.artist.trim() }.filter { it.isNotBlank() }.distinct()
-                    val artistLabel = when {
-                        distinctArtists.isEmpty() -> "Unknown Artist"
-                        distinctArtists.size == 1 -> distinctArtists.first()
-                        else -> "Various Artists"
-                    }
-                    MediaGroup(
-                        key = "album_${albumName.lowercase()}",
-                        title = albumName,
-                        subtitle = "$artistLabel • ${items.size} lagu",
-                        representativeMedia = items.firstOrNull { !it.albumArtUri.isNullOrBlank() } ?: items.firstOrNull(),
-                        items = items
-                    )
-                }
-                .sortedBy { it.title.lowercase() }
-        }
-    }
-
-    val artistGroups by remember(baseFilteredList) {
-        derivedStateOf {
-            baseFilteredList
-                .filter { !it.isVideo }
-                .groupBy { it.artist.trim().ifBlank { "Artis Tidak Diketahui" } }
-                .map { (artistName, items) ->
-                    val albumCount = items.map { it.album.trim().lowercase() }.distinct().size
-                    MediaGroup(
-                        key = "artist_${artistName.lowercase()}",
-                        title = artistName,
-                        subtitle = "$albumCount album • ${items.size} lagu",
-                        representativeMedia = items.firstOrNull { !it.albumArtUri.isNullOrBlank() } ?: items.firstOrNull(),
-                        items = items
-                    )
-                }
-                .sortedBy { it.title.lowercase() }
-        }
-    }
-
-    // Grup aktif selalu sinkron secara reaktif meski setelah edit tag Album/Artis
-    val activeGroup by remember(activeGroupKey, folderGroups, albumGroups, artistGroups) {
-        derivedStateOf {
-            val key = activeGroupKey ?: return@derivedStateOf null
-            (folderGroups + albumGroups + artistGroups).firstOrNull { it.key == key }
-        }
-    }
-
-    val displayedMediaItems by remember(baseFilteredList, selectedTab, activeGroup, searchQuery, sortOption) {
-        derivedStateOf {
-            val currentGroup = activeGroup
-            if (currentGroup != null) {
-                sortMediaList(currentGroup.items.filter { item ->
-                    searchQuery.isBlank() ||
-                            item.title.contains(searchQuery, ignoreCase = true) ||
-                            item.artist.contains(searchQuery, ignoreCase = true) ||
-                            item.album.contains(searchQuery, ignoreCase = true)
-                })
-            } else {
-                when (selectedTab) {
-                    LibraryTab.SEMUA -> baseFilteredList
-                    LibraryTab.AUDIO -> baseFilteredList.filter { !it.isVideo }
-                    LibraryTab.VIDEO -> baseFilteredList.filter { it.isVideo }
-                    else -> emptyList()
-                }
-            }
-        }
-    }
-
-    suspend fun buildMediaItemWithLatestCover(m: ScannedMedia): MediaItem {
-        val override = TagEditor.getSavedOverride(context, m.path, m.uri)
-        val resolvedArtworkUri: Uri? = when {
-            !override?.coverFilePath.isNullOrBlank() && File(override!!.coverFilePath!!).exists() ->
-                Uri.fromFile(File(override.coverFilePath!!))
-            !override?.coverUri.isNullOrBlank() -> Uri.parse(override!!.coverUri)
-            !m.albumArtUri.isNullOrBlank() -> Uri.parse(m.albumArtUri)
-            else -> null
-        }
-
-        return MediaItem.Builder()
-            .setMediaId(m.uri)
-            .setUri(m.uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(override?.title?.takeIf { it.isNotBlank() } ?: m.title)
-                    .setArtist(override?.artist?.takeIf { it.isNotBlank() } ?: m.artist)
-                    .setAlbumTitle(override?.album?.takeIf { it.isNotBlank() } ?: m.album)
-                    .setArtworkUri(resolvedArtworkUri)
-                    .build()
-            )
-            .build()
-    }
-
-    fun playMediaList(list: List<ScannedMedia>, startIndex: Int, shuffle: Boolean = false) {
-        if (list.isEmpty()) return
-        scope.launch {
-            val items = list.map { buildMediaItemWithLatestCover(it) }
-            controller?.shuffleModeEnabled = shuffle
-            controller?.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
-            controller?.prepare()
-            controller?.play()
-            val chosen = list.getOrNull(startIndex)
-            if (chosen != null) {
-                playlistRepo.addToHistory(chosen)
-                if (chosen.isVideo) onBack()
-            }
-        }
-    }
-
-    fun performFullScan() {
+    suspend fun refreshMedia(forceRescan: Boolean = false) {
         isLoading = true
-        errorMessage = null
-        scope.launch {
-            try {
-                val scanned = MediaScanner.scanMedia(
-                    context = context,
-                    storageType = "Semua",
-                    type = "Semua",
-                    minDurationMs = 0L
-                )
-                allMediaList = scanned
-                MediaCache.save(context, scanned)
-            } catch (e: Exception) {
-                errorMessage = "Gagal memindai: ${e.message}"
-            } finally {
-                isLoading = false
-            }
+        if (forceRescan) {
+            scanMessage = "Memindai ulang penyimpanan audio & video..."
         }
-    }
+        val list = withContext(Dispatchers.IO) {
+            if (!forceRescan) {
+                MediaCache.load(context)?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+            }
+            val result = mutableListOf<ScannedMedia>()
+            val audioProj = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.DATE_ADDED,
+                MediaStore.Audio.Media.ALBUM_ID
+            )
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                audioProj,
+                "${MediaStore.Audio.Media.DURATION} > 0",
+                null,
+                "${MediaStore.Audio.Media.TITLE} ASC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
 
-    fun performIncrementalScan() {
-        isRefreshing = true
-        val lastScanTime = MediaCache.getLastScanTime(context)
-        scope.launch {
-            try {
-                MediaCache.load(context)?.let { refreshedCache ->
-                    if (refreshedCache.isNotEmpty()) {
-                        allMediaList = refreshedCache
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val path = cursor.getString(dataCol) ?: ""
+                    val title = cursor.getString(titleCol)
+                        ?: File(path).nameWithoutExtension.ifBlank { "Audio Tanpa Judul" }
+                    val artist = cursor.getString(artistCol) ?: "Unknown Artist"
+                    val album = cursor.getString(albumCol) ?: "Unknown Album"
+                    val dur = cursor.getLong(durCol)
+                    val dateAdded = cursor.getLong(dateCol)
+                    val albumId = cursor.getLong(albumIdCol)
+                    val contentUri = Uri.withAppendedPath(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    ).toString()
+                    val artUri = if (albumId > 0) {
+                        Uri.parse("content://media/external/audio/albumart/$albumId").toString()
+                    } else null
+
+                    result.add(
+                        ScannedMedia(
+                            id = id,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            uri = contentUri,
+                            path = path,
+                            duration = dur,
+                            isVideo = false,
+                            dateAdded = dateAdded,
+                            albumArtUri = artUri
+                        )
+                    )
+                }
+            }
+
+            val videoProj = arrayOf(
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.TITLE,
+                MediaStore.Video.Media.ARTIST,
+                MediaStore.Video.Media.ALBUM,
+                MediaStore.Video.Media.DATA,
+                MediaStore.Video.Media.DURATION,
+                MediaStore.Video.Media.DATE_ADDED
+            )
+            context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                videoProj,
+                "${MediaStore.Video.Media.DURATION} > 0",
+                null,
+                "${MediaStore.Video.Media.TITLE} ASC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.ARTIST)
+                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.ALBUM)
+                val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val path = cursor.getString(dataCol) ?: ""
+                    val title = cursor.getString(titleCol)
+                        ?: File(path).nameWithoutExtension.ifBlank { "Video Tanpa Judul" }
+                    val artist = cursor.getString(artistCol) ?: "Video"
+                    val album = cursor.getString(albumCol) ?: "Videos"
+                    val dur = cursor.getLong(durCol)
+                    val dateAdded = cursor.getLong(dateCol)
+                    val contentUri = Uri.withAppendedPath(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    ).toString()
+
+                    result.add(
+                        ScannedMedia(
+                            id = id + 1_000_000_000L,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            uri = contentUri,
+                            path = path,
+                            duration = dur,
+                            isVideo = true,
+                            dateAdded = dateAdded,
+                            albumArtUri = contentUri
+                        )
+                    )
+                }
+            }
+            MediaCache.save(context, result)
+            result
+        }
+
+        allMediaList = list
+        isLoading = false
+        if (forceRescan) {
+            scanMessage = "Selesai memindai ${list.size} berkas media."
+        }
+
+        withContext(Dispatchers.IO) {
+            val lrcSet = mutableSetOf<String>()
+            val subSet = mutableSetOf<String>()
+            list.forEach { m ->
+                if (!m.isVideo) {
+                    val hasLrc = LocalLyricsAutoLoader.hasAvailableLyrics(
+                        context = context,
+                        mediaUri = m.uri,
+                        filePath = m.path,
+                        title = m.title,
+                        artist = m.artist,
+                        repository = repository
+                    )
+                    if (hasLrc) lrcSet.add(m.uri)
+                } else {
+                    if (ExternalSubtitleLoader.hasExternalSubtitleNearby(m.path)) {
+                        subSet.add(m.uri)
                     }
                 }
-                if (lastScanTime > 0) {
-                    val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
-                    if (newMedia.isNotEmpty()) {
-                        val existingUris = allMediaList.map { it.uri }.toSet()
-                        val uniqueNew = newMedia.filterNot { it.uri in existingUris }
-                        if (uniqueNew.isNotEmpty()) {
-                            val updatedList = allMediaList + uniqueNew
-                            allMediaList = updatedList
-                            MediaCache.save(context, updatedList)
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            } finally {
-                isRefreshing = false
             }
+            mediaWithLyrics = lrcSet
+            mediaWithSubtitle = subSet
         }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val allGranted = permissions.values.all { it }
-        if (allGranted) performFullScan() else errorMessage = "Izin akses media ditolak."
-    }
-
-    val manualFilePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
-    ) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) {
-            val items = uris.map { uri ->
-                MediaItem.Builder()
-                    .setMediaId(uri.toString())
-                    .setUri(uri)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "File Manual")
-                            .build()
-                    ).build()
-            }
-            controller?.setMediaItems(items)
-            controller?.prepare()
-            controller?.play()
-            onBack()
-        }
-    }
-
-    DisposableEffect(controller) {
-        val listener = object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                currentPlayingUri = mediaItem?.localConfiguration?.uri?.toString()
-            }
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isCurrentlyPlaying = playing
-            }
-        }
-        controller?.addListener(listener)
-        currentPlayingUri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
-        isCurrentlyPlaying = controller?.isPlaying ?: false
-        onDispose { controller?.removeListener(listener) }
     }
 
     LaunchedEffect(Unit) {
-        if (allMediaList.isEmpty()) {
-            val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
-            } else {
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        refreshMedia(forceRescan = false)
+    }
+
+    fun playMediaList(list: List<ScannedMedia>, startIndex: Int) {
+        if (list.isEmpty()) return
+        val ctrl = controller ?: return
+        val safeIdx = startIndex.coerceIn(0, list.lastIndex)
+        val items = list.map { m ->
+            val metaBuilder = MediaMetadata.Builder()
+                .setTitle(m.title)
+                .setArtist(m.artist)
+                .setAlbumTitle(m.album)
+            m.albumArtUri?.let { art ->
+                runCatching { metaBuilder.setArtworkUri(Uri.parse(art)) }
             }
-            val allGranted = permissions.all {
-                ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            }
-            if (allGranted) {
-                performFullScan()
-            } else {
-                permissionLauncher.launch(permissions)
-            }
-        } else {
-            performIncrementalScan()
+            MediaItem.Builder()
+                .setUri(Uri.parse(m.uri))
+                .setMediaMetadata(metaBuilder.build())
+                .build()
         }
+        ctrl.setMediaItems(items, safeIdx, 0L)
+        ctrl.prepare()
+        ctrl.play()
+
+        val target = list[safeIdx]
+        scope.launch {
+            repository.addToHistory(target.uri, target.title, target.artist, target.duration, target.isVideo)
+        }
+        onBack()
     }
 
-    LaunchedEffect(hideShortMedia, sortOption) {
-        savePrefs()
-    }
+    val baseSourceList = selectedGroup?.items ?: allMediaList
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = activeGroup?.title ?: "Pustaka Media",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (activeGroup != null) {
-                            Text(
-                                text = activeGroup!!.subtitle,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (activeGroupKey != null) {
-                            activeGroupKey = null
-                        } else {
-                            onBack()
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { manualFilePicker.launch("*/*") }) {
-                        Icon(Icons.Default.FolderOpen, "Pilih File Manual", tint = Color.White)
-                    }
-                    IconButton(onClick = { performFullScan() }) {
-                        Icon(Icons.Default.Refresh, "Pindai Ulang", tint = Color.White)
-                    }
-                    IconButton(onClick = { showFilterDialog = true }) {
-                        Icon(
-                            Icons.Default.FilterList,
-                            "Filter Durasi",
-                            tint = if (hideShortMedia) MaterialTheme.colorScheme.primary else Color.White
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.Default.Sort, "Urutkan", tint = Color.White)
-                        }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false },
-                            modifier = Modifier.background(Color(0xFF282828))
-                        ) {
-                            sortOptions.forEach { option ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            option,
-                                            color = if (sortOption == option) MaterialTheme.colorScheme.primary else Color.White
-                                        )
-                                    },
-                                    onClick = {
-                                        sortOption = option
-                                        showSortMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = Color.White
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                placeholder = { Text("Cari lagu, video, folder, album, artis...", color = Color.Gray, fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Gray) },
-                trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, null, tint = Color.Gray)
-                        }
-                    }
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedContainerColor = Color(0xFF1C1C1C),
-                    unfocusedContainerColor = Color(0xFF1C1C1C),
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = Color(0xFF2C2C2C)
-                ),
-                singleLine = true
-            )
-
-            if (activeGroupKey == null) {
-                ScrollableTabRow(
-                    selectedTabIndex = selectedTab.ordinal,
-                    containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    edgePadding = 16.dp,
-                    indicator = { tabPositions ->
-                        if (selectedTab.ordinal < tabPositions.size) {
-                            TabRowDefaults.SecondaryIndicator(
-                                modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab.ordinal]),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    },
-                    divider = { HorizontalDivider(color = Color(0xFF282828)) }
-                ) {
-                    LibraryTab.entries.forEach { tab ->
-                        val isSelected = selectedTab == tab
-                        Tab(
-                            selected = isSelected,
-                            onClick = { selectedTab = tab },
-                            text = {
-                                Text(
-                                    text = tab.title,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        )
+    val filteredMedia by remember(baseSourceList, selectedFilter, searchQuery, favSet) {
+        mutableStateOf(
+            baseSourceList.filter { item ->
+                val matchesFilter = when (selectedFilter) {
+                    LibraryFilter.ALL -> true
+                    LibraryFilter.AUDIO -> !item.isVideo
+                    LibraryFilter.VIDEO -> item.isVideo
+                    LibraryFilter.FAVORITES -> favSet.contains(item.uri)
+                    LibraryFilter.RECENT -> {
+                        val nowSec = System.currentTimeMillis() / 1000L
+                        (nowSec - item.dateAdded) <= (14L * 86400L)
                     }
                 }
+                val q = searchQuery.trim()
+                val matchesQuery = q.isEmpty() ||
+                    item.title.contains(q, ignoreCase = true) ||
+                    item.artist.contains(q, ignoreCase = true) ||
+                    item.album.contains(q, ignoreCase = true) ||
+                    item.path.contains(q, ignoreCase = true)
+                matchesFilter && matchesQuery
             }
+        )
+    }
 
-            val isGroupView = activeGroupKey == null && (
-                selectedTab == LibraryTab.FOLDER ||
-                selectedTab == LibraryTab.ALBUM ||
-                selectedTab == LibraryTab.ARTIS
-            )
+    val folderGroups by remember(allMediaList) {
+        mutableStateOf(
+            allMediaList
+                .filter { it.path.isNotBlank() }
+                .groupBy { File(it.path).parentFile?.name?.ifBlank { "Penyimpanan Internal" } ?: "Penyimpanan Internal" }
+                .map { (folderName, items) ->
+                    val sampleParent = File(items.first().path).parent ?: ""
+                    MediaGroup(
+                        name = folderName,
+                        subtitle = "${items.size} berkas • $sampleParent",
+                        items = items
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+        )
+    }
 
+    val albumGroups by remember(allMediaList) {
+        mutableStateOf(
+            allMediaList
+                .filter { !it.isVideo }
+                .groupBy { it.album.ifBlank { "Unknown Album" } }
+                .map { (albumName, items) ->
+                    val firstArtist = items.firstOrNull()?.artist ?: "Unknown Artist"
+                    MediaGroup(
+                        name = albumName,
+                        subtitle = "$firstArtist • ${items.size} lagu",
+                        items = items
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+        )
+    }
+
+    val artistGroups by remember(allMediaList) {
+        mutableStateOf(
+            allMediaList
+                .filter { !it.isVideo }
+                .groupBy { it.artist.ifBlank { "Unknown Artist" } }
+                .map { (artistName, items) ->
+                    MediaGroup(
+                        name = artistName,
+                        subtitle = "${items.size} lagu",
+                        items = items
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF121212))
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = {
+                    if (selectedGroup != null) {
+                        selectedGroup = null
+                    } else {
+                        onBack()
+                    }
+                }
+            ) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = Color.White)
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = selectedGroup?.name ?: "Pustaka Media",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = selectedGroup?.subtitle ?: "${allMediaList.size} berkas audio & video",
+                    color = Color.Gray,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = { scope.launch { refreshMedia(forceRescan = true) } }) {
+                Icon(Icons.Default.Refresh, contentDescription = "Pindai Ulang", tint = Color(0xFF1DB954))
+            }
+            IconButton(onClick = onOpenPlaylist) {
+                Icon(Icons.Filled.QueueMusic, contentDescription = "Playlist", tint = Color.White)
+            }
+            IconButton(onClick = onOpenFavorites) {
+                Icon(Icons.Default.Favorite, contentDescription = "Favorit", tint = Color(0xFFFF6B6B))
+            }
+            IconButton(onClick = onOpenHistory) {
+                Icon(Icons.Default.History, contentDescription = "Riwayat", tint = Color.White)
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Pengaturan", tint = Color.White)
+            }
+        }
+
+        if (scanMessage != null) {
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1E2A22))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val countLabel = when {
-                        activeGroup != null -> "${displayedMediaItems.size} item"
-                        selectedTab == LibraryTab.FOLDER -> "${folderGroups.size} folder"
-                        selectedTab == LibraryTab.ALBUM -> "${albumGroups.size} album"
-                        selectedTab == LibraryTab.ARTIS -> "${artistGroups.size} artis"
-                        else -> "${displayedMediaItems.size} media"
-                    }
-                    Text(countLabel, color = Color.Gray, fontSize = 12.sp)
-                    if (isRefreshing) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 1.5.dp
-                        )
+                Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF1DB954), modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(scanMessage!!, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Icon(
+                    Icons.Default.Close,
+                    null,
+                    tint = Color.Gray,
+                    modifier = Modifier.size(16.dp).clickable { scanMessage = null }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Cari judul, artis, album, atau folder...", color = Color.Gray, fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Gray) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Default.Clear, null, tint = Color.Gray)
                     }
                 }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedContainerColor = Color(0xFF1E1E1E),
+                unfocusedContainerColor = Color(0xFF1E1E1E),
+                focusedBorderColor = Color(0xFF1DB954),
+                unfocusedBorderColor = Color(0xFF2F2F2F)
+            )
+        )
 
-                if (!isGroupView && displayedMediaItems.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = { playMediaList(displayedMediaItems, 0, shuffle = false) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.Black
-                            )
-                        ) {
-                            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Putar Semua", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
+        Spacer(modifier = Modifier.height(8.dp))
 
-                        FilledTonalButton(
-                            onClick = {
-                                val randomStart = (0 until displayedMediaItems.size).random()
-                                playMediaList(displayedMediaItems, randomStart, shuffle = true)
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Color(0xFF282828),
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Acak", fontSize = 11.sp)
-                        }
-                    }
-                } else {
-                    Text("Urut: $sortOption", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+        if (selectedGroup == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LibraryTab.entries.forEach { tab ->
+                    FilterChip(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        label = { Text(tab.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF1DB954),
+                            selectedLabelColor = Color.Black,
+                            containerColor = Color(0xFF222222),
+                            labelColor = Color.White
+                        )
+                    )
                 }
             }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
 
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text("Memindai seluruh penyimpanan HP...", color = Color.Gray, fontSize = 12.sp)
-                    }
-                }
-            } else if (errorMessage != null) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(Icons.Default.Warning, null, tint = Color.Red, modifier = Modifier.size(56.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage!!, color = Color.White, textAlign = TextAlign.Center)
-                    }
-                }
-            } else if (isGroupView) {
-                val groups = when (selectedTab) {
-                    LibraryTab.FOLDER -> folderGroups
-                    LibraryTab.ALBUM -> albumGroups
-                    LibraryTab.ARTIS -> artistGroups
-                    else -> emptyList()
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            LibraryFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = selectedFilter == filter,
+                    onClick = { selectedFilter = filter },
+                    label = { Text(filter.label, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF333333),
+                        selectedLabelColor = Color(0xFF1DB954),
+                        containerColor = Color(0xFF1B1B1B),
+                        labelColor = Color.LightGray
+                    )
+                )
+            }
+        }
 
-                if (groups.isEmpty()) {
-                    EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 88.dp)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color(0xFF1DB954))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Memuat pustaka media...", color = Color.Gray, fontSize = 13.sp)
+                }
+            }
+            return
+        }
+
+        if (selectedGroup == null && selectedTab != LibraryTab.ALL) {
+            val activeGroups = when (selectedTab) {
+                LibraryTab.FOLDERS -> folderGroups
+                LibraryTab.ALBUMS -> albumGroups
+                LibraryTab.ARTISTS -> artistGroups
+                LibraryTab.ALL -> emptyList()
+            }.filter { g ->
+                searchQuery.isBlank() ||
+                    g.name.contains(searchQuery.trim(), ignoreCase = true) ||
+                    g.subtitle.contains(searchQuery.trim(), ignoreCase = true)
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(activeGroups, key = { idx, g -> "${selectedTab.name}_${g.name}_$idx" }) { _, group ->
+                    val firstMedia = group.items.firstOrNull()
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedGroup = group },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C1C))
                     ) {
-                        items(groups, key = { it.key }) { group ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { activeGroupKey = group.key }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                GroupCoverThumbnail(
-                                    group = group,
-                                    selectedTab = selectedTab,
-                                    refreshKey = allMediaList.hashCode()
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MediaCoverThumbnail(
+                                media = firstMedia,
+                                refreshKey = allMediaList.hashCode(),
+                                modifier = Modifier.size(50.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = group.name,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-
-                                Spacer(modifier = Modifier.width(14.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = group.title,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = group.subtitle,
-                                        color = Color.Gray,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                IconButton(onClick = { playMediaList(group.items, 0, shuffle = false) }) {
-                                    Icon(
-                                        Icons.Default.PlayCircleFilled,
-                                        contentDescription = "Putar Grup",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
+                                Text(
+                                    text = group.subtitle,
+                                    color = Color.Gray,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.Gray)
                         }
                     }
                 }
-            } else if (displayedMediaItems.isEmpty()) {
-                EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 88.dp)
-                ) {
-                    items(displayedMediaItems, key = { it.id }) { media ->
-                        val isThisPlaying = currentPlayingUri == media.uri
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(filteredMedia, key = { _, m -> "${m.id}_${m.uri}" }) { index, media ->
+                    val isFav = favSet.contains(media.uri)
+                    val hasLrcBadge = !media.isVideo && mediaWithLyrics.contains(media.uri)
+                    val hasSubBadge = media.isVideo && mediaWithSubtitle.contains(media.uri)
 
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { playMediaList(filteredMedia, index) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C1C))
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                    else Color.Transparent
-                                )
-                                .clickable {
-                                    val idx = displayedMediaItems.indexOf(media)
-                                    playMediaList(displayedMediaItems, idx, shuffle = false)
-                                }
-                                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            modifier = Modifier.padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             MediaCoverThumbnail(
                                 media = media,
-                                isThisPlaying = isThisPlaying,
-                                isCurrentlyPlaying = isCurrentlyPlaying,
-                                refreshKey = allMediaList.hashCode()
+                                refreshKey = allMediaList.hashCode(),
+                                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))
                             )
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = media.title,
-                                        color = if (isThisPlaying) MaterialTheme.colorScheme.primary else Color.White,
-                                        fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Medium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    if (!media.isVideo) {
-                                        LyricsBadgeChip(media = media)
-                                    }
-                                    if (isThisPlaying) {
+                                    if (media.isVideo) {
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        AnimatedEqualizer(
-                                            modifier = Modifier.size(14.dp),
-                                            isPlaying = isCurrentlyPlaying
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF3A2A5E))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text("VID", color = Color(0xFFD0BCFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    if (hasLrcBadge) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF1B3B28))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text("LRC", color = Color(0xFF1DB954), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    if (hasSubBadge) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF1D324A))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text("SUB", color = Color(0xFF64B5F6), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}",
+                                    text = "${media.artist} • ${formatTime(media.duration)}",
                                     color = Color.Gray,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -759,495 +674,263 @@ fun LibraryScreen(
                                 )
                             }
 
-                            Box {
-                                IconButton(onClick = { expandedMenuId = media.id }) {
-                                    Icon(Icons.Default.MoreVert, "Menu", tint = Color.LightGray)
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        repository.toggleFavorite(
+                                            mediaUri = media.uri,
+                                            title = media.title,
+                                            artist = media.artist,
+                                            duration = media.duration,
+                                            isVideo = media.isVideo
+                                        )
+                                    }
                                 }
-                                DropdownMenu(
-                                    expanded = expandedMenuId == media.id,
-                                    onDismissRequest = { expandedMenuId = null },
-                                    modifier = Modifier.background(Color(0xFF282828))
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Putar Berikutnya", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = Color.White) },
-                                        onClick = {
-                                            val ctrl = controller
-                                            if (ctrl != null) {
-                                                scope.launch {
-                                                    val item = buildMediaItemWithLatestCover(media)
-                                                    if (ctrl.mediaItemCount == 0) {
-                                                        ctrl.setMediaItem(item)
-                                                        ctrl.prepare()
-                                                        ctrl.play()
-                                                    } else {
-                                                        val insertIdx = (ctrl.currentMediaItemIndex + 1)
-                                                            .coerceIn(0, ctrl.mediaItemCount)
-                                                        ctrl.addMediaItem(insertIdx, item)
-                                                    }
-                                                    snackbarHostState.showSnackbar("Disisipkan berikutnya: ${media.title}")
-                                                }
-                                            }
-                                            expandedMenuId = null
-                                        }
+                            ) {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = "Favorit",
+                                    tint = if (isFav) Color(0xFFFF6B6B) else Color.Gray
+                                )
+                            }
+
+                            if (!media.isVideo) {
+                                IconButton(onClick = { mediaForLyricsEdit = media }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lyrics,
+                                        contentDescription = "Lirik",
+                                        tint = if (hasLrcBadge) Color(0xFF1DB954) else Color.LightGray
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Tambahkan ke Antrean", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.PlaylistAdd, null, tint = Color.White) },
-                                        onClick = {
-                                            val ctrl = controller
-                                            if (ctrl != null) {
-                                                scope.launch {
-                                                    val item = buildMediaItemWithLatestCover(media)
-                                                    if (ctrl.mediaItemCount == 0) {
-                                                        ctrl.setMediaItem(item)
-                                                        ctrl.prepare()
-                                                    } else {
-                                                        ctrl.addMediaItem(item)
-                                                    }
-                                                    snackbarHostState.showSnackbar("Ditambahkan ke antrean: ${media.title}")
-                                                }
-                                            }
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Tambah ke Playlist", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.QueueMusic, null, tint = Color.White) },
-                                        onClick = {
-                                            addingToPlaylistMedia = media
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Tambah ke Favorit", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF6B6B)) },
-                                        onClick = {
-                                            scope.launch {
-                                                playlistRepo.toggleFavorite(media)
-                                                snackbarHostState.showSnackbar("Status favorit diperbarui")
-                                            }
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    HorizontalDivider(color = Color(0xFF3E3E3E))
-                                    DropdownMenuItem(
-                                        text = { Text("Edit Tag & Cover", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.Edit, null, tint = Color.White) },
-                                        onClick = {
-                                            editingMedia = media
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    HorizontalDivider(color = Color(0xFF3E3E3E))
-                                    DropdownMenuItem(
-                                        text = { Text("Hapus dari HP", color = Color(0xFFFF6B6B)) },
-                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B)) },
-                                        onClick = {
-                                            deletingMedia = media
-                                            expandedMenuId = null
-                                        }
+                                }
+                                IconButton(onClick = { mediaForTagEdit = media }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Tag",
+                                        tint = Color.LightGray
                                     )
                                 }
                             }
+
+                            IconButton(onClick = { mediaForPlaylist = media }) {
+                                Icon(
+                                    imageVector = Icons.Default.PlaylistAdd,
+                                    contentDescription = "Tambah ke Playlist",
+                                    tint = Color.LightGray
+                                )
+                            }
+
+                            IconButton(onClick = { mediaForDeleteConfirm = media }) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Hapus Berkas",
+                                    tint = Color(0xFFFF8A80)
+                                )
+                            }
                         }
-                        HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
                     }
                 }
             }
         }
     }
 
-    if (showFilterDialog) {
+    mediaForPlaylist?.let { target ->
         AlertDialog(
-            onDismissRequest = { showFilterDialog = false },
-            containerColor = Color(0xFF242424),
-            title = { Text("Filter Pustaka", color = Color.White, fontWeight = FontWeight.Bold) },
+            onDismissRequest = { mediaForPlaylist = null },
+            containerColor = Color(0xFF1E1E1E),
+            titleContentColor = Color.White,
+            textContentColor = Color.LightGray,
+            title = { Text("Tambahkan ke Playlist", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { hideShortMedia = !hideShortMedia },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = hideShortMedia,
-                        onCheckedChange = { hideShortMedia = it },
-                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sembunyikan audio/video pendek (< 1 menit)", color = Color.White, fontSize = 13.sp)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFilterDialog = false }) {
-                    Text("Selesai", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
-
-    editingMedia?.let { media ->
-        EditTagDialog(
-            media = media,
-            controller = controller,
-            onDismiss = { editingMedia = null },
-            onSaved = { msg ->
-                editingMedia = null
-                scope.launch {
-                    snackbarHostState.showSnackbar(msg)
-                    delay(250)
-                    MediaCache.load(context)?.let { refreshedCache ->
-                        if (refreshedCache.isNotEmpty()) {
-                            allMediaList = refreshedCache
+                if (allPlaylists.isEmpty()) {
+                    Text("Belum ada playlist. Buat playlist baru di menu Playlist terlebih dahulu.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        allPlaylists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF2A2A2A))
+                                    .clickable {
+                                        scope.launch {
+                                            repository.addTrackToPlaylist(
+                                                playlistId = pl.id,
+                                                mediaUri = target.uri,
+                                                title = target.title,
+                                                artist = target.artist,
+                                                duration = target.duration,
+                                                isVideo = target.isVideo
+                                            )
+                                            scanMessage = "Ditambahkan ke \"${pl.name}\""
+                                            mediaForPlaylist = null
+                                        }
+                                    }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.QueueMusic, null, tint = Color(0xFF1DB954))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(pl.name, color = Color.White, fontSize = 14.sp)
+                            }
                         }
                     }
-                    performIncrementalScan()
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mediaForPlaylist = null }) {
+                    Text("Tutup", color = Color(0xFF1DB954))
                 }
             }
         )
     }
 
-    addingToPlaylistMedia?.let { media ->
-        AddToPlaylistDialog(
-            media = media,
-            repo = playlistRepo,
-            onDismiss = { addingToPlaylistMedia = null }
+    mediaForTagEdit?.let { target ->
+        EditTagDialog(
+            media = target,
+            controller = controller,
+            onDismiss = { mediaForTagEdit = null },
+            onSaved = { msg ->
+                mediaForTagEdit = null
+                scanMessage = msg
+                scope.launch {
+                    MediaCache.clear(context)
+                    refreshMedia(forceRescan = true)
+                }
+            }
         )
     }
 
-    deletingMedia?.let { media ->
+    mediaForLyricsEdit?.let { target ->
+        LyricsEditorDialog(
+            mediaUri = target.uri,
+            title = target.title,
+            artist = target.artist,
+            controller = controller,
+            repository = repository,
+            onDismiss = { mediaForLyricsEdit = null },
+            onSaved = {
+                mediaForLyricsEdit = null
+                scanMessage = "Lirik disimpan untuk \"${target.title}\""
+                scope.launch { refreshMedia(forceRescan = false) }
+            }
+        )
+    }
+
+    mediaForDeleteConfirm?.let { target ->
         AlertDialog(
-            onDismissRequest = { deletingMedia = null },
-            containerColor = Color(0xFF282828),
-            title = { Text("Hapus File?", color = Color.White, fontWeight = FontWeight.Bold) },
+            onDismissRequest = { mediaForDeleteConfirm = null },
+            containerColor = Color(0xFF1E1E1E),
+            titleContentColor = Color.White,
+            textContentColor = Color.LightGray,
+            title = { Text("Hapus Berkas Media?", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
-                    Text("Anda akan menghapus:", color = Color.White)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(media.title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("File akan dihapus PERMANEN dari HP. Tindakan ini tidak bisa dibatalkan.", color = Color(0xFFFF6B6B), fontSize = 12.sp)
-                }
+                Text("Berkas \"${target.title}\" akan dihapus dari penyimpanan perangkat dan pustaka.")
             },
             confirmButton = {
-                Button(
+                TextButton(
                     onClick = {
-                        scope.launch {
-                            try {
-                                val file = File(media.path)
-                                if (file.exists()) {
-                                    file.delete()
-                                    performFullScan()
-                                }
-                            } catch (e: Exception) {
-                                errorMessage = "Gagal menghapus: ${e.message}"
+                        val toDelete = target
+                        mediaForDeleteConfirm = null
+                        scope.launch(Dispatchers.IO) {
+                            val deletedFromDisk = runCatching {
+                                if (toDelete.path.isNotBlank()) {
+                                    val f = File(toDelete.path)
+                                    if (f.exists()) f.delete() else false
+                                } else false
+                            }.getOrDefault(false)
+
+                            runCatching {
+                                context.contentResolver.delete(Uri.parse(toDelete.uri), null, null)
                             }
-                            deletingMedia = null
+                            if (toDelete.path.isNotBlank()) {
+                                MediaScannerConnection.scanFile(
+                                    context,
+                                    arrayOf(toDelete.path),
+                                    null,
+                                    null
+                                )
+                            }
+                            val updated = allMediaList.filterNot { it.uri == toDelete.uri }
+                            MediaCache.save(context, updated)
+                            withContext(Dispatchers.Main) {
+                                allMediaList = updated
+                                scanMessage = if (deletedFromDisk) {
+                                    "Berkas \"${toDelete.title}\" dihapus."
+                                } else {
+                                    "Entri \"${toDelete.title}\" diperbarui di pustaka."
+                                }
+                            }
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                    }
                 ) {
-                    Text("Hapus Permanen", color = Color.White)
+                    Text("Hapus", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
+                TextButton(onClick = { mediaForDeleteConfirm = null }) {
+                    Text("Batal", color = Color.Gray)
+                }
             }
         )
-    }
-}
-
-@Composable
-private fun GroupCoverThumbnail(
-    group: MediaGroup,
-    selectedTab: LibraryTab,
-    refreshKey: Int
-) {
-    val context = LocalContext.current
-    val rep = group.representativeMedia
-    var resolvedModel by remember(group.key, rep?.albumArtUri, refreshKey) {
-        mutableStateOf<Any?>(rep?.albumArtUri)
-    }
-
-    LaunchedEffect(group.key, rep?.path, rep?.uri, rep?.albumArtUri, refreshKey) {
-        if (rep != null && selectedTab != LibraryTab.FOLDER) {
-            resolvedModel = TagEditor.resolveCoverModel(
-                context = context,
-                filePath = rep.path,
-                mediaUri = rep.uri,
-                fallbackUri = rep.albumArtUri?.let { Uri.parse(it) }
-            )
-        } else {
-            resolvedModel = null
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .size(54.dp)
-            .clip(if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp))
-            .background(Color(0xFF252525))
-            .border(
-                1.dp,
-                Color(0xFF353535),
-                if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        if (resolvedModel != null && selectedTab != LibraryTab.FOLDER) {
-            AsyncImage(
-                model = resolvedModel,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            val icon = when (selectedTab) {
-                LibraryTab.FOLDER -> Icons.Default.Folder
-                LibraryTab.ALBUM -> Icons.Default.Album
-                else -> Icons.Default.Person
-            }
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun LyricsBadgeChip(media: ScannedMedia) {
-    var hasLocalLrc by remember(media.id, media.path) { mutableStateOf(false) }
-
-    LaunchedEffect(media.id, media.path) {
-        hasLocalLrc = withContext(Dispatchers.IO) {
-            val audioFile = File(media.path)
-            val parent = audioFile.parentFile
-            val baseName = audioFile.nameWithoutExtension
-            val sameFolderLrc = parent != null && (
-                File(parent, "$baseName.lrc").exists() ||
-                File(parent, "$baseName.txt").exists()
-            )
-            if (sameFolderLrc) return@withContext true
-
-            val root = Environment.getExternalStorageDirectory()
-            listOf("Music/Lyrics", "Lyrics", "AuraPlayer/Lyrics").any { rel ->
-                File(root, "$rel/$baseName.lrc").exists()
-            }
-        }
-    }
-
-    if (hasLocalLrc) {
-        Spacer(modifier = Modifier.width(6.dp))
-        Box(
-            modifier = Modifier
-                .background(Color(0xFF1DB954).copy(alpha = 0.18f), RoundedCornerShape(4.dp))
-                .border(0.5.dp, Color(0xFF1DB954).copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp)
-        ) {
-            Text(
-                text = "LRC",
-                color = Color(0xFF1DB954),
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
     }
 }
 
 @Composable
 private fun MediaCoverThumbnail(
-    media: ScannedMedia,
-    isThisPlaying: Boolean,
-    isCurrentlyPlaying: Boolean,
-    refreshKey: Int
+    media: ScannedMedia?,
+    refreshKey: Int,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var resolvedModel by remember(media.id, media.albumArtUri, refreshKey) {
-        mutableStateOf<Any?>(
-            if (media.isVideo && media.thumbnailPath != null) File(media.thumbnailPath)
-            else media.albumArtUri
-        )
+    var coverModel by remember(media?.uri, media?.path, media?.albumArtUri, refreshKey) {
+        mutableStateOf<Any?>(media?.albumArtUri)
     }
 
-    LaunchedEffect(media.id, media.path, media.uri, media.albumArtUri, refreshKey) {
-        val fallback = if (media.isVideo && media.thumbnailPath != null) {
-            Uri.fromFile(File(media.thumbnailPath))
-        } else {
-            media.albumArtUri?.let { Uri.parse(it) }
+    LaunchedEffect(media?.uri, media?.path, media?.albumArtUri, refreshKey) {
+        if (media == null) {
+            coverModel = null
+            return@LaunchedEffect
         }
-        resolvedModel = TagEditor.resolveCoverModel(
-            context = context,
-            filePath = media.path,
-            mediaUri = media.uri,
-            fallbackUri = fallback
-        )
+        if (media.isVideo) {
+            coverModel = media.albumArtUri ?: media.path.takeIf { it.isNotBlank() }
+        } else {
+            coverModel = TagEditor.resolveCoverModel(
+                context = context,
+                filePath = media.path,
+                mediaUri = media.uri,
+                fallbackUri = media.albumArtUri?.let { Uri.parse(it) }
+            )
+        }
     }
 
-    Box {
+    if (media?.isVideo == true) {
         AsyncImage(
-            model = resolvedModel,
+            model = coverModel,
             contentDescription = null,
+            modifier = modifier.background(Color(0xFF252525)),
+            contentScale = ContentScale.Crop,
             placeholder = painterResource(id = R.drawable.default_cover),
             error = painterResource(id = R.drawable.default_cover),
-            fallback = painterResource(id = R.drawable.default_cover),
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF242424)),
-            contentScale = ContentScale.Crop
+            fallback = painterResource(id = R.drawable.default_cover)
         )
-
-        if (media.isVideo && !isThisPlaying) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(3.dp)
-                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-            ) {
-                Text("VIDEO", color = Color(0xFF1DB954), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        if (isThisPlaying) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedEqualizer(
-                    modifier = Modifier.size(24.dp),
-                    isPlaying = isCurrentlyPlaying
-                )
-            }
-        }
+    } else {
+        AsyncImage(
+            model = coverModel,
+            contentDescription = null,
+            modifier = modifier.background(Color(0xFF252525)),
+            contentScale = ContentScale.Crop,
+            placeholder = painterResource(id = R.drawable.default_cover),
+            error = painterResource(id = R.drawable.default_cover),
+            fallback = painterResource(id = R.drawable.default_cover)
+        )
     }
 }
 
-@Composable
-private fun EmptyLibraryPlaceholder(
-    searchQuery: String,
-    onManualPick: () -> Unit
-) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Default.LibraryMusic, null, tint = Color.Gray, modifier = Modifier.size(60.dp))
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = if (searchQuery.isNotBlank()) "Tidak ada hasil untuk \"$searchQuery\"" else "Belum ada media ditemukan",
-                color = Color.Gray,
-                fontSize = 13.sp
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(
-                onClick = onManualPick,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Text("Pilih File Manual", color = Color.Black, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-fun AddToPlaylistDialog(
-    media: ScannedMedia,
-    repo: PlaylistRepository,
-    onDismiss: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
-    var newPlaylistName by remember { mutableStateOf("") }
-    var showCreate by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        repo.getAllPlaylists().collect { playlists = it }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF282828),
-        title = { Text("Tambah ke Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                if (playlists.isEmpty() && !showCreate) {
-                    Text("Belum ada playlist. Buat baru?", color = Color.Gray)
-                } else if (showCreate) {
-                    OutlinedTextField(
-                        value = newPlaylistName,
-                        onValueChange = { newPlaylistName = it },
-                        label = { Text("Nama Playlist Baru") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
-                        items(playlists) { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        scope.launch {
-                                            repo.addMediaToPlaylist(pl.id, media)
-                                            onDismiss()
-                                        }
-                                    }
-                                    .padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(pl.name, color = Color.White)
-                            }
-                            HorizontalDivider(color = Color(0xFF3E3E3E))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (showCreate) {
-                Button(
-                    onClick = {
-                        if (newPlaylistName.isNotBlank()) {
-                            scope.launch {
-                                val newId = repo.createPlaylist(newPlaylistName)
-                                repo.addMediaToPlaylist(newId, media)
-                                onDismiss()
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("Buat & Tambah", color = Color.Black) }
-            } else {
-                Button(
-                    onClick = { showCreate = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("Playlist Baru", color = Color.Black) }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
-        }
-    )
-}
-
-fun formatSize(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    return when {
-        mb >= 1 -> String.format("%.1f MB", mb)
-        kb >= 1 -> String.format("%.0f KB", kb)
-        else -> "$bytes B"
+@Suppress("UNUSED_PARAMETER")
+private fun shareMediaIntent(uriString: String): Intent {
+    return Intent(Intent.ACTION_SEND).apply {
+        type = "audio/*"
+        putExtra(Intent.EXTRA_STREAM, Uri.parse(uriString))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 }
