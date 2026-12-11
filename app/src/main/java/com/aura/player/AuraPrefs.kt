@@ -40,6 +40,13 @@ object PrefKeys {
     val SAVED_QUEUE_JSON = stringPreferencesKey("saved_queue_json")
     val LAST_MEDIA_INDEX = intPreferencesKey("last_media_index")
     val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
+
+    // Pengaturan Visualizer Profesional
+    val VIS_STYLE = intPreferencesKey("vis_style")             // 0=Spectrum, 1=MirrorWave, 2=CircularHalo, 3=Nebula, 4=SilkWave, 5=Off
+    val VIS_PLACEMENT = intPreferencesKey("vis_placement")     // 0=Both(Cover+Seekbar), 1=CoverOverlayOnly, 2=SeekbarOnly, 3=Off
+    val VIS_INTENSITY = floatPreferencesKey("vis_intensity")   // Opasitas overlay (0.15f .. 1.0f)
+    val VIS_SENSITIVITY = floatPreferencesKey("vis_sensitivity") // Penguatan tinggi gelombang (0.5f .. 2.5f)
+    val VIS_THEME = intPreferencesKey("vis_theme")             // 0=Emerald, 1=Cyberpunk, 2=GoldLuxury, 3=SunsetFire, 4=IceCyan, 5=Rainbow
 }
 
 data class SavedPlaybackSnapshot(
@@ -53,7 +60,12 @@ data class SavedPlaybackSnapshot(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queueItems: List<MediaItem> = emptyList(),
     val lastIndex: Int = 0,
-    val lastPositionMs: Long = 0L
+    val lastPositionMs: Long = 0L,
+    val visStyle: Int = 0,
+    val visPlacement: Int = 0,
+    val visIntensity: Float = 0.72f,
+    val visSensitivity: Float = 1.25f,
+    val visTheme: Int = 0
 )
 
 class AuraPrefs(private val context: Context) {
@@ -66,6 +78,12 @@ class AuraPrefs(private val context: Context) {
     val audioOnlyMode: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.AUDIO_ONLY_MODE] ?: false }
     val shuffleEnabled: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.SHUFFLE_ENABLED] ?: false }
     val repeatMode: Flow<Int> = context.dataStore.data.map { it[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF }
+
+    val visStyle: Flow<Int> = context.dataStore.data.map { it[PrefKeys.VIS_STYLE] ?: 0 }
+    val visPlacement: Flow<Int> = context.dataStore.data.map { it[PrefKeys.VIS_PLACEMENT] ?: 0 }
+    val visIntensity: Flow<Float> = context.dataStore.data.map { it[PrefKeys.VIS_INTENSITY] ?: 0.72f }
+    val visSensitivity: Flow<Float> = context.dataStore.data.map { it[PrefKeys.VIS_SENSITIVITY] ?: 1.25f }
+    val visTheme: Flow<Int> = context.dataStore.data.map { it[PrefKeys.VIS_THEME] ?: 0 }
 
     val eqBands: Flow<List<Float>> = context.dataStore.data.map { prefs ->
         listOf(
@@ -123,6 +141,22 @@ class AuraPrefs(private val context: Context) {
 
     suspend fun setRepeatMode(mode: Int) {
         context.dataStore.edit { it[PrefKeys.REPEAT_MODE] = mode }
+    }
+
+    suspend fun setVisualizerConfig(
+        style: Int,
+        placement: Int,
+        intensity: Float,
+        sensitivity: Float,
+        theme: Int
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[PrefKeys.VIS_STYLE] = style
+            prefs[PrefKeys.VIS_PLACEMENT] = placement
+            prefs[PrefKeys.VIS_INTENSITY] = intensity.coerceIn(0.15f, 1.0f)
+            prefs[PrefKeys.VIS_SENSITIVITY] = sensitivity.coerceIn(0.5f, 2.5f)
+            prefs[PrefKeys.VIS_THEME] = theme
+        }
     }
 
     suspend fun resetAllEffects() {
@@ -229,7 +263,12 @@ class AuraPrefs(private val context: Context) {
             repeatMode = prefs[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF,
             queueItems = restoredItems,
             lastIndex = prefs[PrefKeys.LAST_MEDIA_INDEX] ?: 0,
-            lastPositionMs = prefs[PrefKeys.LAST_POSITION_MS] ?: 0L
+            lastPositionMs = prefs[PrefKeys.LAST_POSITION_MS] ?: 0L,
+            visStyle = prefs[PrefKeys.VIS_STYLE] ?: 0,
+            visPlacement = prefs[PrefKeys.VIS_PLACEMENT] ?: 0,
+            visIntensity = prefs[PrefKeys.VIS_INTENSITY] ?: 0.72f,
+            visSensitivity = prefs[PrefKeys.VIS_SENSITIVITY] ?: 1.25f,
+            visTheme = prefs[PrefKeys.VIS_THEME] ?: 0
         )
     }
 }
