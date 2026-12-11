@@ -74,7 +74,7 @@
                 <data android:pathPattern=".*\\.wav" />
                 <data android:pathPattern=".*\\.m4a" />
                 <data android:pathPattern=".*\\.ogg" />
-                <data:pathPattern=".*\\.opus" />
+                <data android:pathPattern=".*\\.opus" />
                 <data android:pathPattern=".*\\.aac" />
                 <data android:pathPattern=".*\\.mp4" />
                 <data android:pathPattern=".*\\.mkv" />
