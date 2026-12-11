@@ -182,7 +182,7 @@ fun LibraryScreen(
         derivedStateOf {
             var res = allMediaList
             if (hideShortMedia) {
-                res = res.filter { it.durationMs >= 60000L }
+                res = res.filter { it.durationMs >= 30000L }
             }
             if (searchQuery.isNotBlank()) {
                 res = res.filter {
@@ -964,7 +964,7 @@ fun LibraryScreen(
                         colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sembunyikan audio/video pendek (< 1 menit)", color = Color.White, fontSize = 13.sp)
+                    Text("Sembunyikan audio/video pendek (< 30 detik)", color = Color.White, fontSize = 13.sp)
                 }
             },
             confirmButton = {
