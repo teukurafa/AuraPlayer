@@ -7,11 +7,10 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import coil.Coil
-import coil.request.ImageRequest
+import coil.memory.MemoryCache
 import com.mpatric.mp3agic.ID3v2
 import com.mpatric.mp3agic.ID3v24Tag
 import com.mpatric.mp3agic.Mp3File
@@ -43,6 +42,7 @@ object TagEditor {
         val composer: String = "",
         val comment: String = "",
         val coverUri: String? = null,
+        val coverFilePath: String? = null,
         val hasEmbeddedCover: Boolean = false
     )
 
@@ -57,32 +57,112 @@ object TagEditor {
         return raw.hashCode().toString()
     }
 
-    suspend fun getSavedOverride(context: Context, filePath: String, mediaUri: String? = null): TagInfo? =
-        withContext(Dispatchers.IO) {
-            try {
-                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val key = buildOverrideKey(filePath, mediaUri)
-                val rawJson = prefs.getString(key, null) ?: return@withContext null
-                val obj = JSONObject(rawJson)
-                val coverPath = obj.optString("coverPath", "").takeIf { it.isNotBlank() && File(it).exists() }
-                TagInfo(
-                    title = obj.optString("title", ""),
-                    artist = obj.optString("artist", ""),
-                    album = obj.optString("album", ""),
-                    albumArtist = obj.optString("albumArtist", ""),
-                    year = obj.optString("year", ""),
-                    genre = obj.optString("genre", ""),
-                    trackNumber = obj.optString("trackNumber", ""),
-                    discNumber = obj.optString("discNumber", ""),
-                    composer = obj.optString("composer", ""),
-                    comment = obj.optString("comment", ""),
-                    coverUri = coverPath?.let { Uri.fromFile(File(it)).toString() },
-                    hasEmbeddedCover = coverPath != null || obj.optBoolean("hasCover", false)
-                )
-            } catch (_: Exception) {
-                null
+    suspend fun getSavedOverride(
+        context: Context,
+        filePath: String,
+        mediaUri: String? = null
+    ): TagInfo? = withContext(Dispatchers.IO) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val key = buildOverrideKey(filePath, mediaUri)
+            val rawJson = prefs.getString(key, null) ?: return@withContext null
+            val obj = JSONObject(rawJson)
+            val savedCoverPath = obj.optString("coverPath", "")
+                .takeIf { it.isNotBlank() && File(it).exists() }
+
+            TagInfo(
+                title = obj.optString("title", ""),
+                artist = obj.optString("artist", ""),
+                album = obj.optString("album", ""),
+                albumArtist = obj.optString("albumArtist", ""),
+                year = obj.optString("year", ""),
+                genre = obj.optString("genre", ""),
+                trackNumber = obj.optString("trackNumber", ""),
+                discNumber = obj.optString("discNumber", ""),
+                composer = obj.optString("composer", ""),
+                comment = obj.optString("comment", ""),
+                coverUri = savedCoverPath?.let { Uri.fromFile(File(it)).toString() },
+                coverFilePath = savedCoverPath,
+                hasEmbeddedCover = savedCoverPath != null || obj.optBoolean("hasCover", false)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Mengambil model gambar sampul terbaik untuk ditampilkan di UI (Coil AsyncImage):
+     * 1. File sampul hasil edit terbaru (jika ada)
+     * 2. fallbackUri (dari MediaMetadata.artworkUri atau albumArtUri)
+     */
+    suspend fun resolveCoverModel(
+        context: Context,
+        filePath: String,
+        mediaUri: String?,
+        fallbackUri: Uri?
+    ): Any? = withContext(Dispatchers.IO) {
+        val overrideInfo = getSavedOverride(context, filePath, mediaUri)
+        if (overrideInfo != null) {
+            if (!overrideInfo.coverFilePath.isNullOrBlank()) {
+                val f = File(overrideInfo.coverFilePath)
+                if (f.exists() && f.length() > 0L) {
+                    return@withContext f
+                }
+            }
+            if (!overrideInfo.coverUri.isNullOrBlank()) {
+                return@withContext Uri.parse(overrideInfo.coverUri)
             }
         }
+
+        // Jika tidak ada override sampul, coba baca embedded cover dari file audio jika ada
+        if (filePath.isNotBlank() && File(filePath).exists()) {
+            val embeddedBmp = readEmbeddedBitmapOnly(filePath)
+            if (embeddedBmp != null) {
+                return@withContext embeddedBmp
+            }
+        }
+
+        return@withContext fallbackUri
+    }
+
+    private fun readEmbeddedBitmapOnly(filePath: String): Bitmap? {
+        val file = File(filePath)
+        if (!file.exists()) return null
+
+        try {
+            val audioFile = AudioFileIO.read(file)
+            val artwork = audioFile.tag?.firstArtwork
+            if (artwork != null && artwork.binaryData != null && artwork.binaryData.isNotEmpty()) {
+                val bmp = BitmapFactory.decodeByteArray(artwork.binaryData, 0, artwork.binaryData.size)
+                if (bmp != null) return bmp
+            }
+        } catch (_: Exception) {
+        }
+
+        if (file.extension.equals("mp3", ignoreCase = true)) {
+            try {
+                val mp3File = Mp3File(file)
+                if (mp3File.hasId3v2Tag()) {
+                    val bytes = mp3File.id3v2Tag.albumImage
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    private fun clearCoilCacheFor(context: Context, vararg keys: String?) {
+        val imageLoader = Coil.imageLoader(context)
+        keys.filterNot { it.isNullOrBlank() }.forEach { key ->
+            runCatching {
+                imageLoader.memoryCache?.remove(MemoryCache.Key(key))
+                imageLoader.diskCache?.remove(key)
+            }
+        }
+    }
 
     suspend fun saveOverride(
         context: Context,
@@ -91,22 +171,28 @@ object TagEditor {
         info: TagInfo,
         coverBitmap: Bitmap?,
         removeCover: Boolean
-    ): String? = withContext(Dispatchers.IO) {
+    ): Pair<String?, String?> = withContext(Dispatchers.IO) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val key = buildOverrideKey(filePath, mediaUri)
             val coverFile = File(getCoverDir(context), "cover_$key.jpg")
+            val oldCoverUri = coverFile.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }
 
             var finalCoverUri: String? = null
+            var finalCoverPath: String? = null
+
             if (removeCover) {
                 if (coverFile.exists()) coverFile.delete()
                 finalCoverUri = null
+                finalCoverPath = null
             } else if (coverBitmap != null) {
                 val bytes = bitmapToJpegBytes(coverBitmap)
                 FileOutputStream(coverFile).use { it.write(bytes) }
+                finalCoverPath = coverFile.absolutePath
                 finalCoverUri = Uri.fromFile(coverFile).toString()
             } else {
                 val existing = getSavedOverride(context, filePath, mediaUri)
+                finalCoverPath = existing?.coverFilePath
                 finalCoverUri = existing?.coverUri
             }
 
@@ -121,72 +207,73 @@ object TagEditor {
                 put("discNumber", info.discNumber)
                 put("composer", info.composer)
                 put("comment", info.comment)
-                put("coverPath", if (finalCoverUri != null && coverFile.exists()) coverFile.absolutePath else "")
-                put("hasCover", finalCoverUri != null || info.hasEmbeddedCover)
+                put("coverPath", finalCoverPath ?: "")
+                put("hasCover", finalCoverPath != null || info.hasEmbeddedCover)
             }
             prefs.edit().putString(key, obj.toString()).apply()
 
-            // Bersihkan cache Coil agar gambar sampul baru langsung tergambar
-            finalCoverUri?.let { uriStr ->
-                val imageLoader = Coil.imageLoader(context)
-                imageLoader.memoryCache?.remove(coil.memory.MemoryCache.Key(uriStr))
-                imageLoader.diskCache?.remove(uriStr)
-            }
-            if (mediaUri != null) {
-                val imageLoader = Coil.imageLoader(context)
-                imageLoader.memoryCache?.remove(coil.memory.MemoryCache.Key(mediaUri))
-                imageLoader.diskCache?.remove(mediaUri)
-            }
+            clearCoilCacheFor(
+                context,
+                oldCoverUri,
+                finalCoverUri,
+                finalCoverPath,
+                mediaUri,
+                filePath
+            )
 
-            finalCoverUri
+            Pair(finalCoverUri, finalCoverPath)
         } catch (_: Exception) {
-            null
+            Pair(null, null)
         }
     }
 
-    suspend fun readTags(filePath: String, context: Context? = null, mediaUri: String? = null): TagInfo =
-        withContext(Dispatchers.IO) {
-            val overrideInfo = if (context != null) getSavedOverride(context, filePath, mediaUri) else null
-            try {
-                val file = File(filePath)
-                if (!file.exists()) {
-                    return@withContext overrideInfo ?: TagInfo(title = file.nameWithoutExtension)
-                }
-                val audioFile = AudioFileIO.read(file)
-                val tag = audioFile.tag
-                val embeddedCover = readCoverArt(filePath, context, mediaUri) != null
-
-                val fileTitle = tag?.getFirst(FieldKey.TITLE)?.takeIf { it.isNotBlank() }
-                    ?: file.nameWithoutExtension
-                val fileArtist = tag?.getFirst(FieldKey.ARTIST)?.takeIf { it.isNotBlank() }
-                    ?: "Unknown Artist"
-                val fileAlbum = tag?.getFirst(FieldKey.ALBUM)?.takeIf { it.isNotBlank() } ?: ""
-                val fileAlbumArtist = tag?.getFirst(FieldKey.ALBUM_ARTIST)?.takeIf { it.isNotBlank() } ?: ""
-                val fileYear = tag?.getFirst(FieldKey.YEAR)?.takeIf { it.isNotBlank() } ?: ""
-                val fileGenre = tag?.getFirst(FieldKey.GENRE)?.takeIf { it.isNotBlank() } ?: ""
-                val fileTrack = tag?.getFirst(FieldKey.TRACK)?.takeIf { it.isNotBlank() } ?: ""
-                val fileDisc = tag?.getFirst(FieldKey.DISC_NO)?.takeIf { it.isNotBlank() } ?: ""
-                val fileComposer = tag?.getFirst(FieldKey.COMPOSER)?.takeIf { it.isNotBlank() } ?: ""
-                val fileComment = tag?.getFirst(FieldKey.COMMENT)?.takeIf { it.isNotBlank() } ?: ""
-
-                TagInfo(
-                    title = overrideInfo?.title?.takeIf { it.isNotBlank() } ?: fileTitle,
-                    artist = overrideInfo?.artist?.takeIf { it.isNotBlank() } ?: fileArtist,
-                    album = overrideInfo?.album?.takeIf { it.isNotBlank() } ?: fileAlbum,
-                    albumArtist = overrideInfo?.albumArtist?.takeIf { it.isNotBlank() } ?: fileAlbumArtist,
-                    year = overrideInfo?.year?.takeIf { it.isNotBlank() } ?: fileYear,
-                    genre = overrideInfo?.genre?.takeIf { it.isNotBlank() } ?: fileGenre,
-                    trackNumber = overrideInfo?.trackNumber?.takeIf { it.isNotBlank() } ?: fileTrack,
-                    discNumber = overrideInfo?.discNumber?.takeIf { it.isNotBlank() } ?: fileDisc,
-                    composer = overrideInfo?.composer?.takeIf { it.isNotBlank() } ?: fileComposer,
-                    comment = overrideInfo?.comment?.takeIf { it.isNotBlank() } ?: fileComment,
-                    coverUri = overrideInfo?.coverUri,
-                    hasEmbeddedCover = embeddedCover || (overrideInfo?.coverUri != null)
-                )
-            } catch (_: Exception) {
-                overrideInfo ?: TagInfo(title = File(filePath).nameWithoutExtension.ifBlank { "Media" })
+    suspend fun readTags(
+        filePath: String,
+        context: Context? = null,
+        mediaUri: String? = null
+    ): TagInfo = withContext(Dispatchers.IO) {
+        val overrideInfo = if (context != null) getSavedOverride(context, filePath, mediaUri) else null
+        try {
+            val file = File(filePath)
+            if (!file.exists()) {
+                return@withContext overrideInfo ?: TagInfo(title = file.nameWithoutExtension)
             }
+            val audioFile = AudioFileIO.read(file)
+            val tag = audioFile.tag
+            val embeddedCover = readEmbeddedBitmapOnly(filePath) != null
+
+            val fileTitle = tag?.getFirst(FieldKey.TITLE)?.takeIf { it.isNotBlank() }
+                ?: file.nameWithoutExtension
+            val fileArtist = tag?.getFirst(FieldKey.ARTIST)?.takeIf { it.isNotBlank() }
+                ?: "Unknown Artist"
+            val fileAlbum = tag?.getFirst(FieldKey.ALBUM)?.takeIf { it.isNotBlank() } ?: ""
+            val fileAlbumArtist = tag?.getFirst(FieldKey.ALBUM_ARTIST)?.takeIf { it.isNotBlank() } ?: ""
+            val fileYear = tag?.getFirst(FieldKey.YEAR)?.takeIf { it.isNotBlank() } ?: ""
+            val fileGenre = tag?.getFirst(FieldKey.GENRE)?.takeIf { it.isNotBlank() } ?: ""
+            val fileTrack = tag?.getFirst(FieldKey.TRACK)?.takeIf { it.isNotBlank() } ?: ""
+            val fileDisc = tag?.getFirst(FieldKey.DISC_NO)?.takeIf { it.isNotBlank() } ?: ""
+            val fileComposer = tag?.getFirst(FieldKey.COMPOSER)?.takeIf { it.isNotBlank() } ?: ""
+            val fileComment = tag?.getFirst(FieldKey.COMMENT)?.takeIf { it.isNotBlank() } ?: ""
+
+            TagInfo(
+                title = overrideInfo?.title?.takeIf { it.isNotBlank() } ?: fileTitle,
+                artist = overrideInfo?.artist?.takeIf { it.isNotBlank() } ?: fileArtist,
+                album = overrideInfo?.album?.takeIf { it.isNotBlank() } ?: fileAlbum,
+                albumArtist = overrideInfo?.albumArtist?.takeIf { it.isNotBlank() } ?: fileAlbumArtist,
+                year = overrideInfo?.year?.takeIf { it.isNotBlank() } ?: fileYear,
+                genre = overrideInfo?.genre?.takeIf { it.isNotBlank() } ?: fileGenre,
+                trackNumber = overrideInfo?.trackNumber?.takeIf { it.isNotBlank() } ?: fileTrack,
+                discNumber = overrideInfo?.discNumber?.takeIf { it.isNotBlank() } ?: fileDisc,
+                composer = overrideInfo?.composer?.takeIf { it.isNotBlank() } ?: fileComposer,
+                comment = overrideInfo?.comment?.takeIf { it.isNotBlank() } ?: fileComment,
+                coverUri = overrideInfo?.coverUri,
+                coverFilePath = overrideInfo?.coverFilePath,
+                hasEmbeddedCover = embeddedCover || (overrideInfo?.coverFilePath != null)
+            )
+        } catch (_: Exception) {
+            overrideInfo ?: TagInfo(title = File(filePath).nameWithoutExtension.ifBlank { "Media" })
         }
+    }
 
     suspend fun writeTags(
         context: Context,
@@ -235,8 +322,7 @@ object TagEditor {
                 hasEmbeddedCover = coverBitmap != null && !removeCover
             )
 
-            // Simpan override lokal terlebih dahulu agar selalu tersedia sebagai jaminan instan
-            val savedCoverUri = saveOverride(
+            val (savedCoverUri, savedCoverPath) = saveOverride(
                 context = context,
                 filePath = filePath,
                 mediaUri = mediaUri,
@@ -275,7 +361,7 @@ object TagEditor {
                             val artwork = ArtworkFactory.getNew()
                             artwork.binaryData = imgBytes
                             artwork.mimeType = "image/jpeg"
-                            artwork.pictureType = 3 // Front cover
+                            artwork.pictureType = 3
                             artwork.width = coverBitmap.width
                             artwork.height = coverBitmap.height
                             tag.deleteArtworkField()
@@ -284,10 +370,9 @@ object TagEditor {
 
                         audioFile.commit()
                     }.onFailure {
-                        fileWriteNote = "Disimpan di memori aplikasi (file fisik dikunci sistem)"
+                        fileWriteNote = "Aktif di player & pustaka (file fisik dikunci sistem)"
                     }
 
-                    // Untuk MP3, gunakan mp3agic agar ID3v2 & gambar sampul terpasang rapi
                     if (extension == "mp3" && (coverBitmap != null || removeCover)) {
                         runCatching {
                             val mp3File = Mp3File(file)
@@ -326,13 +411,12 @@ object TagEditor {
                             }
                         }.onFailure {
                             if (fileWriteNote == null) {
-                                fileWriteNote = "Tag teks tersimpan; sampul aktif di player & pustaka"
+                                fileWriteNote = "Sampul aktif di player & pustaka"
                             }
                         }
                     }
                 }
 
-                // Picu pemindaian ulang MediaScanner agar MediaStore ikut terbarui
                 var scanFinished = false
                 MediaScannerConnection.scanFile(
                     context,
@@ -341,27 +425,26 @@ object TagEditor {
                 ) { _, _ -> scanFinished = true }
 
                 var waited = 0L
-                while (!scanFinished && waited < 4000L) {
+                while (!scanFinished && waited < 3500L) {
                     delay(150L)
                     waited += 150L
                 }
-            } else if (file.exists()) {
-                fileWriteNote = "Tersimpan & aktif di player/pustaka (akses tulis file dibatasi OS)"
             }
 
-            // Segarkan MediaCache lokal agar daftar pustaka langsung memuat metadata baru
+            val effectiveCoverUri = if (removeCover) null else (savedCoverUri ?: savedCoverPath?.let { Uri.fromFile(File(it)).toString() })
+
             val cached = MediaCache.load(context)
             if (cached != null) {
                 val updatedCache = cached.map { item ->
                     val match = item.id == mediaId ||
-                        item.path.equals(filePath, ignoreCase = true) ||
+                        (filePath.isNotBlank() && item.path.equals(filePath, ignoreCase = true)) ||
                         (!mediaUri.isNullOrBlank() && item.uri == mediaUri)
                     if (match) {
                         item.copy(
                             title = cleanTitle,
                             artist = cleanArtist.ifBlank { "Unknown Artist" },
                             album = cleanAlbum.ifBlank { item.album },
-                            albumArtUri = if (removeCover) null else (savedCoverUri ?: item.albumArtUri)
+                            albumArtUri = effectiveCoverUri
                         )
                     } else {
                         item
@@ -370,7 +453,6 @@ object TagEditor {
                 MediaCache.save(context, updatedCache)
             }
 
-            // Segarkan langsung MediaItem yang sedang ada di antrean / sedang diputar di player!
             withContext(Dispatchers.Main) {
                 refreshActivePlayerMetadata(
                     controller = controller,
@@ -379,14 +461,14 @@ object TagEditor {
                     title = cleanTitle,
                     artist = cleanArtist,
                     album = cleanAlbum,
-                    artworkUri = if (removeCover) null else savedCoverUri
+                    artworkUri = effectiveCoverUri
                 )
             }
 
             val message = if (fileWriteNote != null) {
                 "Tag & sampul diperbarui! ($fileWriteNote)"
             } else {
-                "Tag & gambar album berhasil disimpan dan langsung diperbarui!"
+                "Tag & gambar album berhasil disimpan dan diperbarui!"
             }
             Result.success(message)
         } catch (e: Exception) {
@@ -407,11 +489,14 @@ object TagEditor {
         val count = ctrl.mediaItemCount
         if (count == 0) return
 
+        val targetFileName = File(targetPath).name.takeIf { it.isNotBlank() }
+
         for (i in 0 until count) {
             val item = ctrl.getMediaItemAt(i)
             val itemUriStr = item.localConfiguration?.uri?.toString() ?: ""
             val isMatch = (!targetUri.isNullOrBlank() && itemUriStr == targetUri) ||
-                (targetPath.isNotBlank() && itemUriStr.contains(File(targetPath).name, ignoreCase = true))
+                (targetPath.isNotBlank() && itemUriStr.equals(targetPath, ignoreCase = true)) ||
+                (targetFileName != null && itemUriStr.contains(targetFileName, ignoreCase = true))
 
             if (isMatch) {
                 val newMeta = item.mediaMetadata.buildUpon()
@@ -435,7 +520,6 @@ object TagEditor {
             }
         }
 
-        // Minta layar pemutar menyinkronkan ulang metadata aktif
         runCatching {
             ctrl.sendCustomCommand(SessionCommand("REFRESH_METADATA", Bundle.EMPTY), Bundle.EMPTY)
         }
@@ -446,9 +530,15 @@ object TagEditor {
         context: Context? = null,
         mediaUri: String? = null
     ): Bitmap? = withContext(Dispatchers.IO) {
-        // 1. Cek sampul override lokal terbaru terlebih dahulu
         if (context != null) {
             val overrideInfo = getSavedOverride(context, filePath, mediaUri)
+            if (!overrideInfo?.coverFilePath.isNullOrBlank()) {
+                val f = File(overrideInfo!!.coverFilePath!!)
+                if (f.exists()) {
+                    val bmp = BitmapFactory.decodeFile(f.absolutePath)
+                    if (bmp != null) return@withContext bmp
+                }
+            }
             if (overrideInfo?.coverUri != null) {
                 runCatching {
                     val uri = Uri.parse(overrideInfo.coverUri)
@@ -459,36 +549,7 @@ object TagEditor {
                 }
             }
         }
-
-        val file = File(filePath)
-        if (!file.exists()) return@withContext null
-
-        // 2. Baca embedded artwork via jaudiotagger
-        try {
-            val audioFile = AudioFileIO.read(file)
-            val artwork = audioFile.tag?.firstArtwork
-            if (artwork != null && artwork.binaryData != null && artwork.binaryData.isNotEmpty()) {
-                val bmp = BitmapFactory.decodeByteArray(artwork.binaryData, 0, artwork.binaryData.size)
-                if (bmp != null) return@withContext bmp
-            }
-        } catch (_: Exception) {
-        }
-
-        // 3. Fallback baca album image via mp3agic untuk file MP3
-        if (file.extension.equals("mp3", ignoreCase = true)) {
-            try {
-                val mp3File = Mp3File(file)
-                if (mp3File.hasId3v2Tag()) {
-                    val bytes = mp3File.id3v2Tag.albumImage
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        return@withContext BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        null
+        readEmbeddedBitmapOnly(filePath)
     }
 
     private fun bitmapToJpegBytes(bitmap: Bitmap): ByteArray {
