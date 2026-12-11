@@ -8,7 +8,6 @@ import android.util.Rational
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -53,6 +52,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
 enum class PlayerCoverState { EMPTY, VIDEO, AUDIO_WITH_COVER, AUDIO_NO_COVER }
 
@@ -105,7 +105,11 @@ fun PlayerScreen(
     var showLyricsEditor by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
 
+    // State Lirik Otomatis (.lrc / Embedded / .txt / DB) & Sync Offset
     var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var lyricSourceLabel by remember { mutableStateOf<String?>(null) }
+    var lyricsOffsetMs by remember { mutableLongStateOf(0L) }
+
     var isFullscreen by remember { mutableStateOf(false) }
     var pointA by remember { mutableStateOf<Long?>(null) }
     var pointB by remember { mutableStateOf<Long?>(null) }
@@ -133,6 +137,43 @@ fun PlayerScreen(
         )
     }
 
+    suspend fun reloadLyricsAuto(forceExternal: Boolean = false) {
+        val uri = currentMediaUri
+        if (uri.isNullOrBlank()) {
+            lyricLines = emptyList()
+            lyricSourceLabel = null
+            lyricsOffsetMs = 0L
+            return
+        }
+        lyricsOffsetMs = LocalLyricsAutoLoader.getLyricsOffsetMs(context, uri)
+        val loaded = if (forceExternal) {
+            LocalLyricsAutoLoader.forceScanExternalLrc(
+                context = context,
+                mediaUri = uri,
+                filePath = currentFilePath,
+                title = currentTitle,
+                artist = currentArtist,
+                repository = repository
+            )
+        } else {
+            LocalLyricsAutoLoader.loadBestLyrics(
+                context = context,
+                mediaUri = uri,
+                filePath = currentFilePath,
+                title = currentTitle,
+                artist = currentArtist,
+                repository = repository
+            )
+        }
+        if (loaded != null) {
+            lyricLines = loaded.lines
+            lyricSourceLabel = loaded.sourceLabel
+        } else {
+            lyricLines = emptyList()
+            lyricSourceLabel = null
+        }
+    }
+
     LaunchedEffect(Unit) {
         val snapshot = auraPrefs.getSnapshot()
         playbackSpeed = snapshot.playbackSpeed
@@ -155,7 +196,8 @@ fun PlayerScreen(
         else -> PlayerCoverState.AUDIO_NO_COVER
     }
 
-    val currentLyricIndex = lyricLines.indexOfLast { it.timestampMs <= currentPosition }
+    val syncedPositionMs = (currentPosition + lyricsOffsetMs).coerceAtLeast(0L)
+    val currentLyricIndex = lyricLines.indexOfLast { it.timestampMs <= syncedPositionMs }
     val currentLyric = lyricLines.getOrNull(currentLyricIndex)
     val nextLyric = lyricLines.getOrNull(currentLyricIndex + 1)
 
@@ -207,13 +249,8 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(currentMediaUri) {
-        if (currentMediaUri != null) {
-            val lyrics = repository.getLyrics(currentMediaUri!!)
-            lyricLines = if (lyrics != null) LrcParser.parse(lyrics.lrcText) else emptyList()
-        } else {
-            lyricLines = emptyList()
-        }
+    LaunchedEffect(currentMediaUri, currentFilePath, currentTitle, currentArtist) {
+        reloadLyricsAuto(forceExternal = false)
     }
 
     LaunchedEffect(isFullscreen, showFullscreenVisualizer) {
@@ -294,7 +331,7 @@ fun PlayerScreen(
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             currentPosition = controller?.currentPosition ?: 0L
-            delay(400L)
+            delay(300L)
         }
         if (!isPlaying) {
             controller?.currentMediaItem?.localConfiguration?.uri?.toString()?.let { uri ->
@@ -328,11 +365,10 @@ fun PlayerScreen(
                 title = currentTitle,
                 artist = currentArtist,
                 artworkUri = when (effectiveCover) {
-    is Uri -> effectiveCover
-    is File -> Uri.fromFile(effectiveCover)
-    else -> currentArtwork
-},
-
+                    is Uri -> effectiveCover
+                    is File -> Uri.fromFile(effectiveCover)
+                    else -> currentArtwork
+                },
                 isPlaying = isPlaying,
                 magnitudes = visualizerMagnitudes,
                 visStyle = visStyle,
@@ -568,10 +604,19 @@ fun PlayerScreen(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-                                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    lyricSourceLabel?.let { src ->
+                                        Text(
+                                            text = if (lyricsOffsetMs != 0L) "$src • ${String.format("%+d ms", lyricsOffsetMs)}" else src,
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(bottom = 3.dp)
+                                        )
+                                    }
                                     Text(
                                         text = currentLyric.text,
                                         color = palette.primary,
@@ -612,19 +657,43 @@ fun PlayerScreen(
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(currentArtist, fontSize = 14.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            "Kecepatan: ${playbackSpeed}x",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable {
-                                val nextSpeed = when (playbackSpeed) {
-                                    1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Kecepatan: ${playbackSpeed}x",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    val nextSpeed = when (playbackSpeed) {
+                                        1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
+                                    }
+                                    playbackSpeed = nextSpeed
+                                    controller?.setPlaybackSpeed(nextSpeed)
+                                    scope.launch { auraPrefs.setPlaybackSpeed(nextSpeed) }
                                 }
-                                playbackSpeed = nextSpeed
-                                controller?.setPlaybackSpeed(nextSpeed)
-                                scope.launch { auraPrefs.setPlaybackSpeed(nextSpeed) }
+                            )
+
+                            if (lyricLines.isNotEmpty() && currentMediaUri != null) {
+                                Text(
+                                    text = "Sync: ${String.format("%+d ms", lyricsOffsetMs)}",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF1DB954),
+                                    modifier = Modifier.clickable {
+                                        val nextOffset = when (lyricsOffsetMs) {
+                                            0L -> 500L
+                                            500L -> 1000L
+                                            1000L -> -500L
+                                            -500L -> -1000L
+                                            else -> 0L
+                                        }
+                                        lyricsOffsetMs = nextOffset
+                                        LocalLyricsAutoLoader.saveLyricsOffsetMs(context, currentMediaUri!!, nextOffset)
+                                    }
+                                )
                             }
-                        )
+                        }
                     }
 
                     if (isVideo) {
@@ -839,10 +908,7 @@ fun PlayerScreen(
             onDismiss = { showLyricsEditor = false },
             onSaved = {
                 showLyricsEditor = false
-                scope.launch {
-                    val lyrics = repository.getLyrics(currentMediaUri!!)
-                    lyricLines = if (lyrics != null) LrcParser.parse(lyrics.lrcText) else emptyList()
-                }
+                scope.launch { reloadLyricsAuto(forceExternal = false) }
             }
         )
     }
