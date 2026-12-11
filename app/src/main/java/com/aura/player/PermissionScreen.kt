@@ -1,12 +1,9 @@
 package com.aura.player
 
 import android.Manifest
-import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
@@ -20,84 +17,87 @@ import kotlinx.coroutines.delay
 @Composable
 fun PermissionScreen(onAllGranted: () -> Unit) {
     val context = LocalContext.current
-    var currentStep by remember { mutableStateOf(0) }
-    
-    val permissions = listOf(
-        PermissionItem("Notifikasi", "Untuk kontrol pemutar di layar kunci.", PermissionType.NOTIFICATION),
-        PermissionItem("Akses Media", "Untuk memindai lagu dan video di perangkat.", PermissionType.MEDIA),
-        PermissionItem("Akses Semua File", "Untuk mengedit tag & ganti cover lagu.", PermissionType.ALL_FILES),
-        PermissionItem("Optimasi Baterai", "Agar musik tidak terhenti saat layar mati.", PermissionType.BATTERY)
-    )
-    
+    var currentStep by remember { mutableIntStateOf(0) }
+
+    val permissions = remember {
+        buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(
+                    PermissionItem(
+                        title = "Izin Notifikasi",
+                        description = "Menampilkan kontrol pemutar musik dan video di bilah notifikasi serta layar kunci.",
+                        type = PermissionType.NOTIFICATION
+                    )
+                )
+            }
+            add(
+                PermissionItem(
+                    title = "Akses Musik & Video",
+                    description = "Memindai file lagu dan video lokal di perangkat Anda agar siap diputar.",
+                    type = PermissionType.MEDIA
+                )
+            )
+        }
+    }
+
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { currentStep++ }
-    
+
     val mediaLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { currentStep++ }
-    
+
     fun checkPermission(item: PermissionItem): Boolean {
         return when (item.type) {
             PermissionType.NOTIFICATION -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
                 } else true
             }
             PermissionType.MEDIA -> {
-                val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-                ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
-            }
-            PermissionType.ALL_FILES -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
-            }
-            PermissionType.BATTERY -> {
-                val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-                pm.isIgnoringBatteryOptimizations(context.packageName)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.READ_MEDIA_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.READ_EXTERNAL_STORAGE
+                    ) == PackageManager.PERMISSION_GRANTED
+                }
             }
         }
     }
-    
+
     fun requestPermission(item: PermissionItem) {
         when (item.type) {
             PermissionType.NOTIFICATION -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else currentStep++
+                } else {
+                    currentStep++
+                }
             }
             PermissionType.MEDIA -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    mediaLauncher.launch(arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO))
+                    mediaLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_MEDIA_AUDIO,
+                            Manifest.permission.READ_MEDIA_VIDEO
+                        )
+                    )
                 } else {
                     mediaLauncher.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
                 }
             }
-            PermissionType.ALL_FILES -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                        intent.data = Uri.parse("package:${context.packageName}")
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                    }
-                } else currentStep++
-            }
-            PermissionType.BATTERY -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    try {
-                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                        intent.data = Uri.parse("package:${context.packageName}")
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    }
-                } else currentStep++
-            }
         }
     }
-    
-    // KUNCI: Polling 300ms untuk memeriksa status izin
+
     LaunchedEffect(currentStep) {
         if (currentStep >= permissions.size) {
             onAllGranted()
@@ -112,28 +112,30 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
             delay(300)
         }
     }
-    
+
     if (currentStep < permissions.size) {
         val item = permissions[currentStep]
         AlertDialog(
             onDismissRequest = { onAllGranted() },
             containerColor = Color(0xFF282828),
             title = { Text(item.title, color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(item.description, color = Color.Gray) },
+            text = { Text(item.description, color = Color.LightGray) },
             confirmButton = {
                 Button(
                     onClick = { requestPermission(item) },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954))
-                ) { Text("Izinkan", color = Color.Black) }
+                ) {
+                    Text("Izinkan", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { 
-                    currentStep++ // Lewati izin ini
-                }) { Text("Lewati", color = Color.Gray) }
+                TextButton(onClick = { currentStep++ }) {
+                    Text("Nanti Saja", color = Color.Gray)
+                }
             }
         )
     }
 }
 
-enum class PermissionType { NOTIFICATION, MEDIA, ALL_FILES, BATTERY }
+enum class PermissionType { NOTIFICATION, MEDIA }
 data class PermissionItem(val title: String, val description: String, val type: PermissionType)
