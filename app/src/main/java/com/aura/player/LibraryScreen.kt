@@ -1402,11 +1402,15 @@ fun AddToPlaylistDialog(
                 ) { Text("Playlist Baru", color = Color.Black) }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
-        }
-    )
+                    dismissButton = {
+                TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
+            }
+        )
+    }
 }
+
+private fun fastHasLyricsCompanion(audioPath: String): Boolean {
+
 
 fun formatSize(bytes: Long): String {
     if (bytes <= 0) return "0 B"
