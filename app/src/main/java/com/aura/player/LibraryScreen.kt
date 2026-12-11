@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,8 +40,10 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class LibraryTab(val title: String) {
@@ -56,7 +59,7 @@ private data class MediaGroup(
     val key: String,
     val title: String,
     val subtitle: String,
-    val artworkUri: String?,
+    val representativeMedia: ScannedMedia?,
     val items: List<ScannedMedia>
 )
 
@@ -78,7 +81,7 @@ fun LibraryScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var selectedTab by remember { mutableStateOf(LibraryTab.SEMUA) }
-    var activeGroup by remember { mutableStateOf<MediaGroup?>(null) }
+    var activeGroupKey by remember { mutableStateOf<String?>(null) }
 
     var hideShortMedia by remember { mutableStateOf(prefs.getBoolean("hide_short", true)) }
     var searchQuery by remember { mutableStateOf("") }
@@ -102,8 +105,8 @@ fun LibraryScreen(
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
 
-    BackHandler(enabled = activeGroup != null) {
-        activeGroup = null
+    BackHandler(enabled = activeGroupKey != null) {
+        activeGroupKey = null
     }
 
     fun savePrefs() {
@@ -147,25 +150,6 @@ fun LibraryScreen(
         }
     }
 
-    val displayedMediaItems by remember(baseFilteredList, selectedTab, activeGroup) {
-        derivedStateOf {
-            if (activeGroup != null) {
-                sortMediaList(activeGroup!!.items.filter { item ->
-                    searchQuery.isBlank() ||
-                            item.title.contains(searchQuery, ignoreCase = true) ||
-                            item.artist.contains(searchQuery, ignoreCase = true)
-                })
-            } else {
-                when (selectedTab) {
-                    LibraryTab.SEMUA -> baseFilteredList
-                    LibraryTab.AUDIO -> baseFilteredList.filter { !it.isVideo }
-                    LibraryTab.VIDEO -> baseFilteredList.filter { it.isVideo }
-                    else -> emptyList()
-                }
-            }
-        }
-    }
-
     val folderGroups by remember(baseFilteredList) {
         derivedStateOf {
             baseFilteredList
@@ -178,10 +162,10 @@ fun LibraryScreen(
                         .replace("/storage/emulated/0", "Internal")
                         .substringBeforeLast("/", "")
                     MediaGroup(
-                        key = folderPath,
+                        key = "folder_$folderPath",
                         title = folderName,
                         subtitle = "${items.size} file • ${shortParent.ifBlank { "Utama" }}",
-                        artworkUri = items.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                        representativeMedia = items.firstOrNull(),
                         items = items
                     )
                 }
@@ -193,14 +177,19 @@ fun LibraryScreen(
         derivedStateOf {
             baseFilteredList
                 .filter { !it.isVideo }
-                .groupBy { it.album.ifBlank { "Album Tidak Diketahui" } }
+                .groupBy { it.album.trim().ifBlank { "Album Tidak Diketahui" } }
                 .map { (albumName, items) ->
-                    val artistName = items.firstOrNull()?.artist ?: "Unknown Artist"
+                    val distinctArtists = items.map { it.artist.trim() }.filter { it.isNotBlank() }.distinct()
+                    val artistLabel = when {
+                        distinctArtists.isEmpty() -> "Unknown Artist"
+                        distinctArtists.size == 1 -> distinctArtists.first()
+                        else -> "Various Artists"
+                    }
                     MediaGroup(
-                        key = "album_$albumName",
+                        key = "album_${albumName.lowercase()}",
                         title = albumName,
-                        subtitle = "$artistName • ${items.size} lagu",
-                        artworkUri = items.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                        subtitle = "$artistLabel • ${items.size} lagu",
+                        representativeMedia = items.firstOrNull { !it.albumArtUri.isNullOrBlank() } ?: items.firstOrNull(),
                         items = items
                     )
                 }
@@ -212,18 +201,47 @@ fun LibraryScreen(
         derivedStateOf {
             baseFilteredList
                 .filter { !it.isVideo }
-                .groupBy { it.artist.ifBlank { "Artis Tidak Diketahui" } }
+                .groupBy { it.artist.trim().ifBlank { "Artis Tidak Diketahui" } }
                 .map { (artistName, items) ->
-                    val albumCount = items.map { it.album }.distinct().size
+                    val albumCount = items.map { it.album.trim().lowercase() }.distinct().size
                     MediaGroup(
-                        key = "artist_$artistName",
+                        key = "artist_${artistName.lowercase()}",
                         title = artistName,
                         subtitle = "$albumCount album • ${items.size} lagu",
-                        artworkUri = items.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                        representativeMedia = items.firstOrNull { !it.albumArtUri.isNullOrBlank() } ?: items.firstOrNull(),
                         items = items
                     )
                 }
                 .sortedBy { it.title.lowercase() }
+        }
+    }
+
+    // Grup aktif selalu sinkron secara reaktif meski setelah edit tag Album/Artis
+    val activeGroup by remember(activeGroupKey, folderGroups, albumGroups, artistGroups) {
+        derivedStateOf {
+            val key = activeGroupKey ?: return@derivedStateOf null
+            (folderGroups + albumGroups + artistGroups).firstOrNull { it.key == key }
+        }
+    }
+
+    val displayedMediaItems by remember(baseFilteredList, selectedTab, activeGroup, searchQuery, sortOption) {
+        derivedStateOf {
+            val currentGroup = activeGroup
+            if (currentGroup != null) {
+                sortMediaList(currentGroup.items.filter { item ->
+                    searchQuery.isBlank() ||
+                            item.title.contains(searchQuery, ignoreCase = true) ||
+                            item.artist.contains(searchQuery, ignoreCase = true) ||
+                            item.album.contains(searchQuery, ignoreCase = true)
+                })
+            } else {
+                when (selectedTab) {
+                    LibraryTab.SEMUA -> baseFilteredList
+                    LibraryTab.AUDIO -> baseFilteredList.filter { !it.isVideo }
+                    LibraryTab.VIDEO -> baseFilteredList.filter { it.isVideo }
+                    else -> emptyList()
+                }
+            }
         }
     }
 
@@ -293,7 +311,6 @@ fun LibraryScreen(
         val lastScanTime = MediaCache.getLastScanTime(context)
         scope.launch {
             try {
-                // Muat perubahan tag/cover terbaru dari cache terlebih dahulu
                 MediaCache.load(context)?.let { refreshedCache ->
                     if (refreshedCache.isNotEmpty()) {
                         allMediaList = refreshedCache
@@ -408,8 +425,8 @@ fun LibraryScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (activeGroup != null) {
-                            activeGroup = null
+                        if (activeGroupKey != null) {
+                            activeGroupKey = null
                         } else {
                             onBack()
                         }
@@ -425,7 +442,11 @@ fun LibraryScreen(
                         Icon(Icons.Default.Refresh, "Pindai Ulang", tint = Color.White)
                     }
                     IconButton(onClick = { showFilterDialog = true }) {
-                        Icon(Icons.Default.FilterList, "Filter Durasi", tint = if (hideShortMedia) MaterialTheme.colorScheme.primary else Color.White)
+                        Icon(
+                            Icons.Default.FilterList,
+                            "Filter Durasi",
+                            tint = if (hideShortMedia) MaterialTheme.colorScheme.primary else Color.White
+                        )
                     }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
@@ -490,7 +511,7 @@ fun LibraryScreen(
                 singleLine = true
             )
 
-            if (activeGroup == null) {
+            if (activeGroupKey == null) {
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab.ordinal,
                     containerColor = Color.Transparent,
@@ -524,7 +545,7 @@ fun LibraryScreen(
                 }
             }
 
-            val isGroupView = activeGroup == null && (
+            val isGroupView = activeGroupKey == null && (
                 selectedTab == LibraryTab.FOLDER ||
                 selectedTab == LibraryTab.ALBUM ||
                 selectedTab == LibraryTab.ARTIS
@@ -629,46 +650,15 @@ fun LibraryScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { activeGroup = group }
+                                    .clickable { activeGroupKey = group.key }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(
-                                            if (selectedTab == LibraryTab.ARTIS) CircleShape
-                                            else RoundedCornerShape(12.dp)
-                                        )
-                                        .background(Color(0xFF252525))
-                                        .border(
-                                            1.dp,
-                                            Color(0xFF353535),
-                                            if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (group.artworkUri != null && selectedTab != LibraryTab.FOLDER) {
-                                        AsyncImage(
-                                            model = group.artworkUri,
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else {
-                                        val icon = when (selectedTab) {
-                                            LibraryTab.FOLDER -> Icons.Default.Folder
-                                            LibraryTab.ALBUM -> Icons.Default.Album
-                                            else -> Icons.Default.Person
-                                        }
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                    }
-                                }
+                                GroupCoverThumbnail(
+                                    group = group,
+                                    selectedTab = selectedTab,
+                                    refreshKey = allMediaList.hashCode()
+                                )
 
                                 Spacer(modifier = Modifier.width(14.dp))
 
@@ -732,7 +722,7 @@ fun LibraryScreen(
                                 media = media,
                                 isThisPlaying = isThisPlaying,
                                 isCurrentlyPlaying = isCurrentlyPlaying,
-                                refreshKey = allMediaList.size
+                                refreshKey = allMediaList.hashCode()
                             )
 
                             Spacer(modifier = Modifier.width(12.dp))
@@ -748,6 +738,9 @@ fun LibraryScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    if (!media.isVideo) {
+                                        LyricsBadgeChip(media = media)
+                                    }
                                     if (isThisPlaying) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         AnimatedEqualizer(
@@ -903,7 +896,7 @@ fun LibraryScreen(
                 editingMedia = null
                 scope.launch {
                     snackbarHostState.showSnackbar(msg)
-                    delay(300)
+                    delay(250)
                     MediaCache.load(context)?.let { refreshedCache ->
                         if (refreshedCache.isNotEmpty()) {
                             allMediaList = refreshedCache
@@ -962,6 +955,106 @@ fun LibraryScreen(
                 TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
             }
         )
+    }
+}
+
+@Composable
+private fun GroupCoverThumbnail(
+    group: MediaGroup,
+    selectedTab: LibraryTab,
+    refreshKey: Int
+) {
+    val context = LocalContext.current
+    val rep = group.representativeMedia
+    var resolvedModel by remember(group.key, rep?.albumArtUri, refreshKey) {
+        mutableStateOf<Any?>(rep?.albumArtUri)
+    }
+
+    LaunchedEffect(group.key, rep?.path, rep?.uri, rep?.albumArtUri, refreshKey) {
+        if (rep != null && selectedTab != LibraryTab.FOLDER) {
+            resolvedModel = TagEditor.resolveCoverModel(
+                context = context,
+                filePath = rep.path,
+                mediaUri = rep.uri,
+                fallbackUri = rep.albumArtUri?.let { Uri.parse(it) }
+            )
+        } else {
+            resolvedModel = null
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp))
+            .background(Color(0xFF252525))
+            .border(
+                1.dp,
+                Color(0xFF353535),
+                if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (resolvedModel != null && selectedTab != LibraryTab.FOLDER) {
+            AsyncImage(
+                model = resolvedModel,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            val icon = when (selectedTab) {
+                LibraryTab.FOLDER -> Icons.Default.Folder
+                LibraryTab.ALBUM -> Icons.Default.Album
+                else -> Icons.Default.Person
+            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsBadgeChip(media: ScannedMedia) {
+    var hasLocalLrc by remember(media.id, media.path) { mutableStateOf(false) }
+
+    LaunchedEffect(media.id, media.path) {
+        hasLocalLrc = withContext(Dispatchers.IO) {
+            val audioFile = File(media.path)
+            val parent = audioFile.parentFile
+            val baseName = audioFile.nameWithoutExtension
+            val sameFolderLrc = parent != null && (
+                File(parent, "$baseName.lrc").exists() ||
+                File(parent, "$baseName.txt").exists()
+            )
+            if (sameFolderLrc) return@withContext true
+
+            val root = Environment.getExternalStorageDirectory()
+            listOf("Music/Lyrics", "Lyrics", "AuraPlayer/Lyrics").any { rel ->
+                File(root, "$rel/$baseName.lrc").exists()
+            }
+        }
+    }
+
+    if (hasLocalLrc) {
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .background(Color(0xFF1DB954).copy(alpha = 0.18f), RoundedCornerShape(4.dp))
+                .border(0.5.dp, Color(0xFF1DB954).copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+        ) {
+            Text(
+                text = "LRC",
+                color = Color(0xFF1DB954),
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
