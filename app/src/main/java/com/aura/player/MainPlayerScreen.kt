@@ -42,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -74,6 +75,9 @@ fun PlayerScreen(
     var currentArtist by remember { mutableStateOf("AuraPlayer") }
     var currentArtwork by remember { mutableStateOf<Uri?>(null) }
     var currentMediaUri by remember { mutableStateOf<String?>(null) }
+    var currentFilePath by remember { mutableStateOf<String?>(null) }
+    var coverDisplayModel by remember { mutableStateOf<Any?>(null) }
+
     var isPlaying by remember { mutableStateOf(false) }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -142,10 +146,11 @@ fun PlayerScreen(
         refreshDspBadge()
     }
 
+    val effectiveCover = coverDisplayModel ?: currentArtwork
     val coverState = when {
         !hasMedia -> PlayerCoverState.EMPTY
         isVideo -> PlayerCoverState.VIDEO
-        currentArtwork != null -> PlayerCoverState.AUDIO_WITH_COVER
+        effectiveCover != null -> PlayerCoverState.AUDIO_WITH_COVER
         else -> PlayerCoverState.AUDIO_NO_COVER
     }
 
@@ -169,19 +174,36 @@ fun PlayerScreen(
             currentTitle = meta.title?.toString() ?: "Media Tanpa Judul"
             currentArtist = meta.artist?.toString() ?: "Unknown Artist"
             currentArtwork = meta.artworkUri
-            currentMediaUri = item.localConfiguration?.uri?.toString()
+            val uriObj = item.localConfiguration?.uri
+            currentMediaUri = uriObj?.toString()
+            currentFilePath = uriObj?.path ?: item.requestMetadata.mediaUri?.path
         } else {
             hasMedia = false
             currentTitle = "Tekan Pustaka"
             currentArtist = "AuraPlayer"
             currentArtwork = null
             currentMediaUri = null
+            currentFilePath = null
+            coverDisplayModel = null
         }
         isVideo = ctrl.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
     }
 
     LaunchedEffect(controller) {
         if (controller != null) syncStateFromController(controller)
+    }
+
+    LaunchedEffect(currentMediaUri, currentFilePath, currentArtwork, hasMedia) {
+        if (hasMedia) {
+            coverDisplayModel = TagEditor.resolveCoverModel(
+                context = context,
+                filePath = currentFilePath ?: "",
+                mediaUri = currentMediaUri,
+                fallbackUri = currentArtwork
+            )
+        } else {
+            coverDisplayModel = null
+        }
     }
 
     LaunchedEffect(currentMediaUri) {
@@ -234,7 +256,7 @@ fun PlayerScreen(
         }
     }
 
-        DisposableEffect(controller) {
+    DisposableEffect(controller) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onShuffleModeEnabledChanged(enabled: Boolean) { isShuffleOn = enabled }
@@ -244,10 +266,9 @@ fun PlayerScreen(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 syncStateFromController(controller)
             }
-            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
                 syncStateFromController(controller)
             }
-
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) syncStateFromController(controller)
             }
@@ -305,7 +326,7 @@ fun PlayerScreen(
             FullscreenVisualizerStage(
                 title = currentTitle,
                 artist = currentArtist,
-                artworkUri = currentArtwork,
+                artworkUri = (effectiveCover as? Uri) ?: currentArtwork,
                 isPlaying = isPlaying,
                 magnitudes = visualizerMagnitudes,
                 visStyle = visStyle,
@@ -442,7 +463,6 @@ fun PlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    // Kotak Sampul Album / Video + Overlay Visualizer Mewah
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.88f)
@@ -488,7 +508,7 @@ fun PlayerScreen(
                             }
                             PlayerCoverState.AUDIO_WITH_COVER -> {
                                 AsyncImage(
-                                    model = currentArtwork,
+                                    model = effectiveCover,
                                     contentDescription = "Cover",
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop,
@@ -507,7 +527,6 @@ fun PlayerScreen(
                             }
                         }
 
-                        // Overlay Visualizer di Kotak Sampul Album
                         if (showCoverVisualizer && (coverState != PlayerCoverState.VIDEO || isAudioOnly)) {
                             AuraVisualizerCanvas(
                                 magnitudes = visualizerMagnitudes,
@@ -519,7 +538,6 @@ fun PlayerScreen(
                             )
                         }
 
-                        // Tombol Cepat Buka Layar Penuh Visualizer Mandiri
                         if (coverState != PlayerCoverState.VIDEO || isAudioOnly) {
                             IconButton(
                                 onClick = { showFullscreenVisualizer = true },
@@ -575,7 +593,6 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Judul, Artis, dan Kecepatan Putar
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             currentTitle,
@@ -629,7 +646,6 @@ fun PlayerScreen(
                         )
                     }
 
-                    // Seekbar Spektrum Poweramp ATAU Slider Standar
                     Column(modifier = Modifier.fillMaxWidth()) {
                         val progressFraction = if (duration > 0) currentPosition.toFloat() / duration else 0f
                         if (showWaveformSeekbar) {
@@ -663,7 +679,6 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Baris A-B Repeat, Bookmark, & Antrean
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.Center,
@@ -715,7 +730,6 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Kontrol Pemutaran Utama
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
                             val newPos = ((controller?.currentPosition ?: 0L) - 10000L).coerceAtLeast(0L)
@@ -745,7 +759,6 @@ fun PlayerScreen(
                         }) { Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(34.dp)) }
                     }
 
-                    // Tombol Navigasi Bawah
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))) {
                             Icon(Icons.Default.LibraryMusic, null, tint = Color.White, modifier = Modifier.size(18.dp))
