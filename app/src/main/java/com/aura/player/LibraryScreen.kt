@@ -103,8 +103,9 @@ fun LibraryScreen(
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
     var isCurrentlyPlaying by remember { mutableStateOf(false) }
 
-    var mediaWithLyrics by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var mediaWithSubtitle by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val initialBadges = remember { LibraryBadgeCache.load(context) }
+    var mediaWithLyrics by remember { mutableStateOf(initialBadges?.lrcUris ?: emptySet()) }
+    var mediaWithSubtitle by remember { mutableStateOf(initialBadges?.subUris ?: emptySet()) }
 
     val sortOptions = listOf(
         "Judul A-Z", "Judul Z-A",
@@ -170,6 +171,9 @@ fun LibraryScreen(
                     .filterNotNull()
                     .toSet()
             }
+
+            val fp = LibraryBadgeCache.computeFingerprint(list)
+            LibraryBadgeCache.save(context, lrcSet, subSet, fp)
 
             withContext(Dispatchers.Main) {
                 mediaWithLyrics = lrcSet
@@ -353,11 +357,16 @@ fun LibraryScreen(
     }
 
     fun performFastSync() {
-        isRefreshing = allMediaList.isNotEmpty()
         val lastScanTime = MediaCache.getLastScanTime(context)
+        val currentFp = LibraryBadgeCache.computeFingerprint(allMediaList)
+        val needsBadgeScan = initialBadges == null || initialBadges.mediaFingerprint != currentFp
+
+        isRefreshing = needsBadgeScan
         scope.launch {
             try {
-                refreshMediaBadgesFast(allMediaList)
+                if (needsBadgeScan && allMediaList.isNotEmpty()) {
+                    refreshMediaBadgesFast(allMediaList)
+                }
                 if (lastScanTime > 0 && allMediaList.isNotEmpty()) {
                     val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
                     if (newMedia.isNotEmpty()) {
@@ -491,7 +500,7 @@ fun LibraryScreen(
                     IconButton(onClick = { showFilterDialog = true }) {
                         Icon(
                             Icons.Default.FilterList,
-                            "Sembunyikan < 1 Menit",
+                            "Sembunyikan < 30 Detik",
                             tint = if (hideShortMedia) MaterialTheme.colorScheme.primary else Color.White
                         )
                     }
@@ -663,40 +672,38 @@ fun LibraryScreen(
             }
 
             if (isLoading) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 3.dp
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "Memuat Pustaka Media",
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Harap sabar sejenak, kami sedang menyusun koleksi musik dan video Anda agar pengalaman memutar media terasa lebih nyaman.",
-                color = Color.LightGray,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 3.dp
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Memuat Pustaka Media",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Harap sabar sejenak, kami sedang menyusun koleksi musik dan video Anda agar pengalaman memutar media terasa lebih nyaman.",
+                            color = Color.LightGray,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             } else if (errorMessage != null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -1033,6 +1040,8 @@ fun LibraryScreen(
             onDismiss = { editingLyricsMedia = null },
             onSaved = {
                 editingLyricsMedia = null
+                LibraryBadgeCache.markLrcUri(context, media.uri, true)
+                mediaWithLyrics = mediaWithLyrics + media.uri
                 scope.launch {
                     snackbarHostState.showSnackbar("Lirik disimpan untuk ${media.title}")
                     refreshMediaBadgesFast(allMediaList)
