@@ -47,7 +47,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
@@ -89,23 +91,23 @@ class MainActivity : ComponentActivity() {
 fun AuraApp() {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
-    val prefs = remember { context.getSharedPreferences("aura_prefs", Context.MODE_PRIVATE) }
-    
-    var showSplash by remember { mutableStateOf(!prefs.getBoolean("splash_shown", false)) }
-    var showPermission by remember { mutableStateOf(!prefs.getBoolean("permissions_shown", false)) }
-    
+    val uiPrefs = remember { context.getSharedPreferences("aura_ui_prefs", Context.MODE_PRIVATE) }
+
+    var showSplash by remember { mutableStateOf(!uiPrefs.getBoolean("splash_shown", false)) }
+    var showPermission by remember { mutableStateOf(!uiPrefs.getBoolean("permissions_shown", false)) }
+
     LaunchedEffect(Unit) {
         if (showSplash) {
             delay(2000)
-            prefs.edit().putBoolean("splash_shown", true).apply()
+            uiPrefs.edit().putBoolean("splash_shown", true).apply()
             showSplash = false
         }
     }
-    
+
     when {
         showSplash -> SplashScreen()
         showPermission -> PermissionScreen(onAllGranted = {
-            prefs.edit().putBoolean("permissions_shown", true).apply()
+            uiPrefs.edit().putBoolean("permissions_shown", true).apply()
             showPermission = false
         })
         else -> AuraPlayerRoot(activity)
@@ -133,6 +135,7 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
             val intentUri = activity.intent?.data
             if (intentUri != null) {
                 val mediaItem = MediaItem.Builder()
+                    .setMediaId(intentUri.toString())
                     .setUri(intentUri)
                     .setMediaMetadata(
                         MediaMetadata.Builder()
@@ -194,37 +197,56 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val auraPrefs = remember { AuraPrefs(context) }
+
     var currentTitle by remember { mutableStateOf("Tekan Pustaka") }
     var currentArtist by remember { mutableStateOf("AuraPlayer") }
     var currentArtwork by remember { mutableStateOf<Uri?>(null) }
     var currentMediaUri by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
-    var currentPosition by remember { mutableStateOf(0L) }
-    var duration by remember { mutableStateOf(0L) }
+    var currentPosition by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
     var isVideo by remember { mutableStateOf(false) }
     var hasMedia by remember { mutableStateOf(false) }
+
+    // Setelan yang selalu sinkron dengan AuraPrefs & MediaController
     var isAudioOnly by remember { mutableStateOf(false) }
     var isShuffleOn by remember { mutableStateOf(false) }
-    var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
-    var playbackSpeed by remember { mutableStateOf(1.0f) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var speedSliderValue by remember { mutableFloatStateOf(1.0f) }
+    var bassLevel by remember { mutableFloatStateOf(0f) }
+    var virtualizerLevel by remember { mutableFloatStateOf(0f) }
+    var reverbPreset by remember { mutableIntStateOf(0) }
+    var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
+
     var showEffectSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
     var showSpeedPanel by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
-    var speedSliderValue by remember { mutableFloatStateOf(1.0f) }
-    var bassLevel by remember { mutableStateOf(0f) }
-    var virtualizerLevel by remember { mutableStateOf(0f) }
-    var reverbPreset by remember { mutableStateOf(0) }
-    var eqBands by remember { mutableStateOf(listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)) }
 
     var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var isFullscreen by remember { mutableStateOf(false) }
     var pointA by remember { mutableStateOf<Long?>(null) }
     var pointB by remember { mutableStateOf<Long?>(null) }
     var abRepeatEnabled by remember { mutableStateOf(false) }
-    
+
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Muat seluruh setelan tersimpan saat PlayerScreen pertama kali dibuka
+    LaunchedEffect(Unit) {
+        val snapshot = auraPrefs.getSnapshot()
+        bassLevel = snapshot.bassLevel
+        virtualizerLevel = snapshot.virtualizerLevel
+        reverbPreset = snapshot.reverbPreset
+        eqBands = snapshot.eqBands
+        playbackSpeed = snapshot.playbackSpeed
+        speedSliderValue = snapshot.playbackSpeed
+        isAudioOnly = snapshot.audioOnlyMode
+        isShuffleOn = snapshot.shuffleEnabled
+        repeatMode = snapshot.repeatMode
+    }
 
     val coverState = when {
         !hasMedia -> PlayerCoverState.EMPTY
@@ -242,6 +264,11 @@ fun PlayerScreen(
         isPlaying = ctrl.isPlaying
         currentPosition = ctrl.currentPosition
         duration = ctrl.duration.coerceAtLeast(0L)
+        isShuffleOn = ctrl.shuffleModeEnabled
+        repeatMode = ctrl.repeatMode
+        playbackSpeed = ctrl.playbackParameters.speed
+        speedSliderValue = playbackSpeed
+
         val item = ctrl.currentMediaItem
         if (item != null) {
             hasMedia = true
@@ -289,7 +316,22 @@ fun PlayerScreen(
 
     DisposableEffect(controller) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                isShuffleOn = shuffleModeEnabled
+            }
+            override fun onRepeatModeChanged(newRepeatMode: Int) {
+                repeatMode = newRepeatMode
+            }
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                playbackSpeed = playbackParameters.speed
+                speedSliderValue = playbackParameters.speed
+            }
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                syncStateFromController(controller)
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentArtwork = null
                 isVideo = false
@@ -311,6 +353,7 @@ fun PlayerScreen(
                 if (playbackState == Player.STATE_READY) {
                     duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
                     isVideo = controller?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
+                    currentPosition = controller?.currentPosition ?: currentPosition
                 }
             }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -370,6 +413,7 @@ fun PlayerScreen(
         if (uris.isNotEmpty()) {
             val items = uris.map { uri ->
                 MediaItem.Builder()
+                    .setMediaId(uri.toString())
                     .setUri(uri)
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "Media File").build())
                     .build()
@@ -391,13 +435,13 @@ fun PlayerScreen(
         var seekPreview by remember { mutableStateOf<Long?>(null) }
         var zoomLevel by remember { mutableFloatStateOf(1f) }
         var showControls by remember { mutableStateOf(true) }
-        var lastInteractionTime by remember { mutableStateOf(System.currentTimeMillis()) }
+        var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var activeGesture by remember { mutableStateOf(GestureMode.NONE) }
-        var seekStartPosition by remember { mutableStateOf(0L) }
+        var seekStartPosition by remember { mutableLongStateOf(0L) }
         var seekAccum by remember { mutableFloatStateOf(0f) }
         var volumeAccum by remember { mutableFloatStateOf(0f) }
         val volumeStep = 0.02f
-        
+
         LaunchedEffect(brightness) {
             activity?.window?.let { window ->
                 val params = window.attributes
@@ -405,12 +449,12 @@ fun PlayerScreen(
                 window.attributes = params
             }
         }
-        
+
         LaunchedEffect(lastInteractionTime) {
             delay(2000)
             if (System.currentTimeMillis() - lastInteractionTime >= 2000) showControls = false
         }
-        
+
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
                 factory = { ctx ->
@@ -424,7 +468,7 @@ fun PlayerScreen(
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                update = { view -> 
+                update = { view ->
                     view.player = controller
                     view.isClickable = false
                     view.isFocusable = false
@@ -436,7 +480,7 @@ fun PlayerScreen(
                     }
                 }
             )
-            
+
             GestureOverlay(
                 onBrightnessChange = { delta -> brightness = (brightness + delta).coerceIn(0.01f, 1f); lastInteractionTime = System.currentTimeMillis(); showControls = true },
                 onVolumeChange = { delta ->
@@ -473,7 +517,7 @@ fun PlayerScreen(
                 onGestureEnd = { mode -> activeGesture = GestureMode.NONE; if (mode == GestureMode.SEEK) { seekPreview = null; seekAccum = 0f }; volumeAccum = 0f },
                 modifier = Modifier.fillMaxSize()
             )
-            
+
             if (activeGesture == GestureMode.BRIGHTNESS) {
                 Box(modifier = Modifier.align(Alignment.CenterStart).padding(32.dp).background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp)).padding(20.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -483,7 +527,7 @@ fun PlayerScreen(
                     }
                 }
             }
-            
+
             if (activeGesture == GestureMode.VOLUME) {
                 Box(modifier = Modifier.align(Alignment.CenterEnd).padding(32.dp).background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp)).padding(20.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -493,7 +537,7 @@ fun PlayerScreen(
                     }
                 }
             }
-            
+
             seekPreview?.let { preview ->
                 Box(modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp)).padding(horizontal = 24.dp, vertical = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -505,8 +549,7 @@ fun PlayerScreen(
                     }
                 }
             }
-            
-            // Panel Kecepatan Transparan
+
             if (showSpeedPanel) {
                 Box(
                     modifier = Modifier
@@ -533,7 +576,7 @@ fun PlayerScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(16.dp))
-                            
+
                             Slider(
                                 value = speedSliderValue,
                                 onValueChange = { newValue ->
@@ -541,6 +584,7 @@ fun PlayerScreen(
                                     val rounded = (Math.round(newValue * 20) / 20.0f)
                                     controller.setPlaybackSpeed(rounded)
                                     playbackSpeed = rounded
+                                    scope.launch { auraPrefs.setPlaybackSpeed(rounded) }
                                 },
                                 valueRange = 0.25f..4.0f,
                                 steps = 74,
@@ -551,9 +595,9 @@ fun PlayerScreen(
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            
+
                             Spacer(modifier = Modifier.height(16.dp))
-                            
+
                             val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
                             speeds.chunked(4).forEach { row ->
                                 Row(
@@ -567,6 +611,7 @@ fun PlayerScreen(
                                                 speedSliderValue = speed
                                                 playbackSpeed = speed
                                                 controller.setPlaybackSpeed(speed)
+                                                scope.launch { auraPrefs.setPlaybackSpeed(speed) }
                                             },
                                             label = {
                                                 Text(
@@ -584,9 +629,9 @@ fun PlayerScreen(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                             }
-                            
+
                             Spacer(modifier = Modifier.height(16.dp))
-                            
+
                             TextButton(
                                 onClick = { showSpeedPanel = false },
                                 colors = ButtonDefaults.textButtonColors(contentColor = Color.Gray)
@@ -597,7 +642,7 @@ fun PlayerScreen(
                     }
                 }
             }
-            
+
             if (showControls) {
                 Row(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 32.dp),
@@ -622,16 +667,16 @@ fun PlayerScreen(
                         Icon(Icons.Default.Forward10, "Maju 10s", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
                 }
-                
+
                 IconButton(
                     onClick = { isFullscreen = false; activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED },
                     modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
                 ) {
                     Icon(Icons.Default.FullscreenExit, "Exit", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
-                
+
                 IconButton(
-                    onClick = { 
+                    onClick = {
                         activity?.requestedOrientation = if (activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                         } else {
@@ -642,17 +687,16 @@ fun PlayerScreen(
                 ) {
                     Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
-                
-                // Tombol Kecepatan di Fullscreen
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 16.dp, end = 112.dp)
                 ) {
                     TextButton(
-                        onClick = { 
+                        onClick = {
                             speedSliderValue = playbackSpeed
-                            showSpeedPanel = true 
+                            showSpeedPanel = true
                         },
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                     ) {
@@ -676,19 +720,29 @@ fun PlayerScreen(
                         if (isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             IconButton(onClick = { enterPipMode() }) { Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White) }
                         }
-                        IconButton(onClick = { isShuffleOn = !isShuffleOn; controller?.shuffleModeEnabled = isShuffleOn }) {
+                        IconButton(onClick = {
+                            val nextShuffle = !isShuffleOn
+                            isShuffleOn = nextShuffle
+                            controller?.shuffleModeEnabled = nextShuffle
+                            scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
+                        }) {
                             Icon(Icons.Default.Shuffle, "Shuffle", tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.Gray)
                         }
                         IconButton(onClick = {
-                            repeatMode = when (repeatMode) {
+                            val nextRepeat = when (repeatMode) {
                                 Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                                 Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                                 else -> Player.REPEAT_MODE_OFF
                             }
-                            controller?.repeatMode = repeatMode
+                            repeatMode = nextRepeat
+                            controller?.repeatMode = nextRepeat
+                            scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
                         }) {
-                            Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat",
-                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray)
+                            Icon(
+                                if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                "Repeat",
+                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.Gray
+                            )
                         }
                         IconButton(onClick = { if (currentMediaUri != null) showLyricsEditor = true }) {
                             Icon(Icons.Default.Subtitles, "Lirik", tint = if (lyricLines.isNotEmpty()) MaterialTheme.colorScheme.primary else Color.White)
@@ -751,7 +805,7 @@ fun PlayerScreen(
                             Image(painter = painterResource(id = R.drawable.default_cover), contentDescription = "Default Cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         }
                     }
-                    
+
                     if (currentLyric != null && coverState != PlayerCoverState.VIDEO) {
                         Box(
                             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -795,10 +849,12 @@ fun PlayerScreen(
                     Text(
                         "Kecepatan: ${playbackSpeed}x", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable {
-                            playbackSpeed = when (playbackSpeed) {
+                            val nextSpeed = when (playbackSpeed) {
                                 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
                             }
-                            controller?.setPlaybackSpeed(playbackSpeed)
+                            playbackSpeed = nextSpeed
+                            controller?.setPlaybackSpeed(nextSpeed)
+                            scope.launch { auraPrefs.setPlaybackSpeed(nextSpeed) }
                         }
                     )
                 }
@@ -807,7 +863,11 @@ fun PlayerScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         FilterChip(
                             selected = isAudioOnly,
-                            onClick = { isAudioOnly = !isAudioOnly },
+                            onClick = {
+                                val nextAudioOnly = !isAudioOnly
+                                isAudioOnly = nextAudioOnly
+                                scope.launch { auraPrefs.setAudioOnlyMode(nextAudioOnly) }
+                            },
                             label = { Text(if (isAudioOnly) "Audio-Only: Aktif" else "Audio-Only: Nonaktif", color = if (isAudioOnly) Color.Black else Color.White, fontSize = 11.sp) },
                             leadingIcon = { Icon(Icons.Default.Headphones, null, tint = if (isAudioOnly) Color.Black else Color.Gray, modifier = Modifier.size(16.dp)) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, containerColor = Color(0xFF282828))
@@ -828,8 +888,8 @@ fun PlayerScreen(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), 
-                    horizontalArrangement = Arrangement.Center, 
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
@@ -863,10 +923,9 @@ fun PlayerScreen(
                     }) { Icon(Icons.Default.BookmarkAdd, "Bookmark", tint = Color.White, modifier = Modifier.size(20.dp)) }
                     IconButton(onClick = { onOpenBookmarks() }) { Icon(Icons.Default.Bookmarks, "Daftar Bookmark", tint = Color.White, modifier = Modifier.size(20.dp)) }
                     IconButton(onClick = { pointA = null; pointB = null; abRepeatEnabled = false }) { Icon(Icons.Default.Refresh, "Reset AB", tint = Color.Gray, modifier = Modifier.size(20.dp)) }
-                    
-                    // Tombol Antrean Baru
-                    IconButton(onClick = { showQueueSheet = true }) { 
-                        Icon(Icons.Filled.QueueMusic, "Antrean", tint = Color.White, modifier = Modifier.size(20.dp)) 
+
+                    IconButton(onClick = { showQueueSheet = true }) {
+                        Icon(Icons.Filled.QueueMusic, "Antrean", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
 
@@ -876,7 +935,7 @@ fun PlayerScreen(
                     }
                     IconButton(onClick = { controller?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, "Prev", tint = Color.White, modifier = Modifier.size(32.dp)) }
                     Box(modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                        IconButton(onClick = { 
+                        IconButton(onClick = {
                             val actuallyPlaying = controller?.isPlaying ?: isPlaying
                             if (actuallyPlaying) controller?.pause() else controller?.play()
                             isPlaying = !actuallyPlaying
@@ -951,7 +1010,7 @@ fun PlayerScreen(
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
-                        onClick = { 
+                        onClick = {
                             val cmd = SessionCommand("RESET_EFFECTS", Bundle.EMPTY)
                             controller?.sendCustomCommand(cmd, Bundle.EMPTY)
                             eqBands = listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
@@ -967,7 +1026,6 @@ fun PlayerScreen(
             }
         }
 
-        // Pemanggilan QueueSheet
         if (showQueueSheet) {
             QueueSheet(controller = controller, onDismiss = { showQueueSheet = false })
         }
