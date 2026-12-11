@@ -154,15 +154,18 @@ object TagEditor {
         return null
     }
 
-    private fun clearCoilCacheFor(context: Context, vararg keys: String?) {
+        private fun clearCoilCacheFor(context: Context, vararg keys: String?) {
         val imageLoader = Coil.imageLoader(context)
-        keys.filterNot { it.isNullOrBlank() }.forEach { key ->
-            runCatching {
-                imageLoader.memoryCache?.remove(MemoryCache.Key(key))
-                imageLoader.diskCache?.remove(key)
+        keys.forEach { rawKey ->
+            if (!rawKey.isNullOrBlank()) {
+                runCatching {
+                    imageLoader.memoryCache?.remove(MemoryCache.Key(rawKey))
+                    imageLoader.diskCache?.remove(rawKey)
+                }
             }
         }
     }
+
 
     suspend fun saveOverride(
         context: Context,
