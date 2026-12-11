@@ -55,7 +55,6 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
 
 enum class PlayerCoverState { EMPTY, VIDEO, AUDIO_WITH_COVER, AUDIO_NO_COVER }
 
@@ -453,22 +452,6 @@ fun PlayerScreen(
                 currentMediaUri = currentMediaUri,
                 currentLyric = currentLyric,
                 hasLyrics = lyricLines.isNotEmpty(),
-                activeSubtitleText = activeSubtitleCue?.text,
-                subtitleSourceLabel = subtitleSourceLabel,
-                subtitleOffsetMs = subtitleOffsetMs,
-                onCycleSubtitleOffset = {
-                    val uri = currentMediaUri ?: return@onCycleSubtitleOffset
-                    val nextOffset = when (subtitleOffsetMs) {
-                        0L -> 500L
-                        500L -> 1000L
-                        1000L -> -500L
-                        -500L -> -1000L
-                        else -> 0L
-                    }
-                    subtitleOffsetMs = nextOffset
-                    ExternalSubtitleLoader.saveSubtitleOffsetMs(context, uri, nextOffset)
-                },
-                onPickSubtitleFile = { subtitlePickerLauncher.launch("*/*") },
                 isPlaying = isPlaying,
                 currentPosition = currentPosition,
                 duration = duration,
@@ -786,6 +769,25 @@ fun PlayerScreen(
                                         }
                                         lyricsOffsetMs = nextOffset
                                         LocalLyricsAutoLoader.saveLyricsOffsetMs(context, currentMediaUri!!, nextOffset)
+                                    }
+                                )
+                            }
+
+                            if (isVideo && subtitleCues.isNotEmpty() && currentMediaUri != null) {
+                                Text(
+                                    text = "Sub Sync: ${String.format("%+d ms", subtitleOffsetMs)}",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF1DB954),
+                                    modifier = Modifier.clickable {
+                                        val nextOffset = when (subtitleOffsetMs) {
+                                            0L -> 500L
+                                            500L -> 1000L
+                                            1000L -> -500L
+                                            -500L -> -1000L
+                                            else -> 0L
+                                        }
+                                        subtitleOffsetMs = nextOffset
+                                        ExternalSubtitleLoader.saveSubtitleOffsetMs(context, currentMediaUri!!, nextOffset)
                                     }
                                 )
                             }
