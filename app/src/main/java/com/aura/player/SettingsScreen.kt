@@ -31,7 +31,8 @@ import androidx.media3.session.SessionCommand
 import kotlinx.coroutines.launch
 
 private const val SUPPORT_EMAIL = "auraplayer.support@gmail.com"
-private const val PRIVACY_POLICY_URL = "https://auraplayer.netlify.app/privacy-policy.html"
+private const val PRIVACY_POLICY_URL = "https://teukurafa.github.io/auraplayer-policy/privacy-policy.html
+"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
