@@ -321,16 +321,51 @@ fun LibraryScreen(
 
     fun playMediaList(list: List<ScannedMedia>, startIndex: Int, shuffle: Boolean = false) {
         if (list.isEmpty()) return
+        val ctrl = controller
+        if (ctrl == null) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Pemutar belum siap, coba ketuk sekali lagi")
+            }
+            return
+        }
+
+        val safeIndex = startIndex.coerceIn(0, list.lastIndex)
+        val chosen = list[safeIndex]
+
         scope.launch {
-            val items = list.map { buildMediaItemWithLatestCover(it) }
-            controller?.shuffleModeEnabled = shuffle
-            controller?.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
-            controller?.prepare()
-            controller?.play()
-            val chosen = list.getOrNull(startIndex)
-            if (chosen != null) {
+            try {
+                // Bangun MediaItem di background thread agar UI tidak macet
+                val items = withContext(Dispatchers.IO) {
+                    list.map { m ->
+                        try {
+                            buildMediaItemWithLatestCover(m)
+                        } catch (_: Exception) {
+                            // Fallback aman jika 1 file memiliki override/cover bermasalah
+                            MediaItem.Builder()
+                                .setMediaId(m.uri)
+                                .setUri(m.uri)
+                                .setMediaMetadata(
+                                    MediaMetadata.Builder()
+                                        .setTitle(m.title)
+                                        .setArtist(m.artist)
+                                        .setAlbumTitle(m.album)
+                                        .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
+                                        .build()
+                                )
+                                .build()
+                        }
+                    }
+                }
+
+                ctrl.shuffleModeEnabled = shuffle
+                ctrl.setMediaItems(items, safeIndex, 0L)
+                ctrl.prepare()
+                ctrl.play()
+
                 playlistRepo.addToHistory(chosen)
                 if (chosen.isVideo) onBack()
+            } catch (e: Exception) {
+                snackbarHostState.showSnackbar("Gagal memutar: ${e.message ?: "kesalahan tidak diketahui"}")
             }
         }
     }
