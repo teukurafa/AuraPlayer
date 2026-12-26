@@ -2,6 +2,7 @@ package com.aura.player
 
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -41,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
@@ -118,12 +121,28 @@ fun PlayerScreen(
     var subtitleOffsetMs by remember { mutableLongStateOf(0L) }
 
     var isFullscreen by remember { mutableStateOf(false) }
+    var isInPipMode by remember { mutableStateOf(false) }
     var pointA by remember { mutableStateOf<Long?>(null) }
     var pointB by remember { mutableStateOf<Long?>(null) }
     var abRepeatEnabled by remember { mutableStateOf(false) }
 
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    DisposableEffect(activity) {
+        if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            isInPipMode = activity.isInPictureInPictureMode
+            val listener = Consumer<PictureInPictureModeChangedInfo> { info ->
+                isInPipMode = info.isInPictureInPictureMode
+            }
+            activity.addOnPictureInPictureModeChangedListener(listener)
+            onDispose {
+                activity.removeOnPictureInPictureModeChangedListener(listener)
+            }
+        } else {
+            onDispose { }
+        }
+    }
 
     val subtitlePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -348,10 +367,37 @@ fun PlayerScreen(
     }
 
     fun enterPipMode() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
-            runCatching {
-                val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
-                activity.enterPictureInPictureMode(params)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity == null) {
+            scope.launch {
+                snackbarHostState.showSnackbar("PiP memerlukan Android 8.0 ke atas")
+            }
+            return
+        }
+        if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Perangkat ini tidak mendukung mode PiP")
+            }
+            return
+        }
+        if (!isVideo || isAudioOnly) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Mode PiP hanya tersedia saat video tampil (bukan Audio-Only)")
+            }
+            return
+        }
+        try {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            val success = activity.enterPictureInPictureMode(params)
+            if (!success) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Tidak dapat masuk ke mode PiP saat ini")
+                }
+            }
+        } catch (e: Exception) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Gagal masuk PiP: ${e.message ?: "kesalahan internal"}")
             }
         }
     }
@@ -422,6 +468,31 @@ fun PlayerScreen(
     }
 
     when {
+        isInPipMode && isVideo && controller != null -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = controller
+                            useController = false
+                            keepScreenOn = true
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    update = { view ->
+                        view.player = controller
+                        view.keepScreenOn = true
+                    }
+                )
+            }
+        }
+
         showFullscreenVisualizer -> {
             FullscreenVisualizerStage(
                 title = currentTitle,
@@ -928,9 +999,14 @@ fun PlayerScreen(
                         IconButton(onClick = onOpenBookmarks) {
                             Icon(Icons.Default.Bookmarks, "Daftar Bookmark", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = { pointA = null; pointB = null; abRepeatEnabled = false }) {
-                            Icon(Icons.Default.Refresh, "Reset AB", tint = Color.Gray, modifier = Modifier.size(20.dp))
-                        }
+                        IconButton(onClick = {
+                            pointA = null
+                            pointB = null
+                            abRepeatEnabled = false
+                            scope.launch {
+                                snackbarHostState.showSnackbar("A-B Repeat direset")
+                            }
+                        }) { Icon(Icons.Default.Refresh, "Reset AB", tint = Color.Gray, modifier = Modifier.size(20.dp)) }
                         IconButton(onClick = { showQueueSheet = true }) {
                             Icon(Icons.Filled.QueueMusic, "Antrean", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
