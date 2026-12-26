@@ -43,7 +43,8 @@ fun DspControlSheet(
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val accentGreen = Color(0xFF1DB954)
+    val accentGreen = MaterialTheme.colorScheme.primary
+
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = 31-Band EQ, 1 = Studio Reverb & Echo, 2 = Bass & Stage
     var dspEnabled by remember { mutableStateOf(true) }
