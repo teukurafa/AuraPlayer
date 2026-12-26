@@ -42,6 +42,7 @@ fun DspControlSheet(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val accentGreen = Color(0xFF1DB954)
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = 31-Band EQ, 1 = Studio Reverb & Echo, 2 = Bass & Stage
@@ -96,343 +97,49 @@ fun DspControlSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF16181D)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 6.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
-            // Header Utama & Master Switch DSP
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "AURA DSP STUDIO PRO",
-                        color = accentGreen,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp
-                    )
-                    Text(
-                        text = "31-Band EQ & Studio Reverb",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (dspEnabled) "AKTIF" else "BYPASS",
-                        color = if (dspEnabled) accentGreen else Color.Gray,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(end = 6.dp)
-                    )
-                    Switch(
-                        checked = dspEnabled,
-                        onCheckedChange = { enabled ->
-                            dspEnabled = enabled
-                            pushDspUpdate()
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.Black,
-                            checkedTrackColor = accentGreen
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Grafik Kurva Frekuensi 31-Band Real-Time
-            Eq31FrequencyCurvePreview(
-                bandsDb = eq31Bands,
-                enabled = dspEnabled,
-                accentColor = accentGreen,
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF0E1014))
-                    .border(1.dp, Color(0xFF282C34), RoundedCornerShape(12.dp))
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 3 Tab Modul DSP
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF22252C))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
-                val tabs = listOf("31-Band EQ", "Reverb & Echo", "Bass & Stage")
-                tabs.forEachIndexed { idx, label ->
-                    val isSelected = selectedTab == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (isSelected) accentGreen else Color.Transparent)
-                            .clickable { selectedTab = idx }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                // Header Utama & Master Switch DSP
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
                         Text(
-                            text = label,
-                            color = if (isSelected) Color.Black else Color.LightGray,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            text = "AURA DSP STUDIO PRO",
+                            color = accentGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        )
+                        Text(
+                            text = "31-Band EQ & Studio Reverb",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                }
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            when (selectedTab) {
-                // TAB 0: 31-BAND ISO GRAPHIC EQUALIZER + PRESETS
-                0 -> {
-                    Text(
-                        text = "Preset Audiophile (${if (activePreset >= 0) DspCatalog.presets[activePreset].name else "Custom"})",
-                        color = Color.LightGray,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DspCatalog.presets.forEachIndexed { idx, preset ->
-                            FilterChip(
-                                selected = activePreset == idx,
-                                onClick = {
-                                    activePreset = idx
-                                    eq31Bands = preset.gainsDb
-                                    controller?.sendCustomCommand(
-                                        SessionCommand("APPLY_EQ31_PRESET", Bundle.EMPTY),
-                                        Bundle().apply { putInt("preset_index", idx) }
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = preset.name,
-                                        color = if (activePreset == idx) Color.Black else Color.White,
-                                        fontSize = 11.sp
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = accentGreen,
-                                    containerColor = Color(0xFF262A32)
-                                )
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Geser 31 Pita Frekuensi (20Hz – 20kHz)", color = Color.Gray, fontSize = 11.sp)
-                        Text("-15 dB s/d +15 dB", color = accentGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Baris 31 Slider Vertikal Presisi Tinggi yang dapat digeser halus ke samping
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF101216))
-                            .border(1.dp, Color(0xFF282C34), RoundedCornerShape(14.dp))
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        for (band in 0 until 31) {
-                            val gainDb = eq31Bands.getOrElse(band) { 0f }
-                            DspBandColumn31(
-                                freqLabel = DspCatalog.bandLabels[band],
-                                gainDb = gainDb,
-                                enabled = dspEnabled,
-                                accentColor = accentGreen,
-                                onGainChange = { newGain ->
-                                    activePreset = -1
-                                    eq31Bands = eq31Bands.toMutableList().also { it[band] = newGain }
-                                    controller?.sendCustomCommand(
-                                        SessionCommand("SET_EQ31_BAND", Bundle.EMPTY),
-                                        Bundle().apply {
-                                            putInt("band", band)
-                                            putFloat("gain_db", newGain)
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // TAB 1: STUDIO REVERB & STEREO ECHO ENGINE
-                1 -> {
-                    Text(
-                        text = "Preset Ruangan Gema Cepat",
-                        color = Color.LightGray,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val roomPresets = listOf(
-                            "Kering (Mati)" to Triple(0f, 0.35f, 100f),
-                            "Studio Kamar" to Triple(0.22f, 0.42f, 110f),
-                            "Masjid / Aula" to Triple(0.45f, 0.72f, 180f),
-                            "Stadion Konser" to Triple(0.62f, 0.88f, 250f),
-                            "Gema Karaoke" to Triple(0.50f, 0.68f, 290f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (dspEnabled) "AKTIF" else "BYPASS",
+                            color = if (dspEnabled) accentGreen else Color.Gray,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(end = 6.dp)
                         )
-                        roomPresets.forEach { (label, cfg) ->
-                            FilterChip(
-                                selected = kotlin.math.abs(reverbMix - cfg.first) < 0.04f &&
-                                        kotlin.math.abs(reverbRoomSize - cfg.second) < 0.05f,
-                                onClick = {
-                                    reverbMix = cfg.first
-                                    reverbRoomSize = cfg.second
-                                    echoDelayMs = cfg.third
-                                    pushDspUpdate()
-                                },
-                                label = { Text(label, color = Color.White, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = accentGreen.copy(alpha = 0.35f),
-                                    containerColor = Color(0xFF262A32)
-                                )
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    DspParameterSlider(
-                        title = "Takaran Gema (Wet / Dry Mix)",
-                        valueText = "${(reverbMix * 100).toInt()}%",
-                        value = reverbMix,
-                        range = 0f..1f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { reverbMix = it; pushDspUpdate() }
-                    )
-
-                    DspParameterSlider(
-                        title = "Ukuran Ruangan (Room Size & Ekor)",
-                        valueText = "${(reverbRoomSize * 100).toInt()}%",
-                        value = reverbRoomSize,
-                        range = 0.1f..0.98f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { reverbRoomSize = it; pushDspUpdate() }
-                    )
-
-                    DspParameterSlider(
-                        title = "Redaman Pantulan Tinggi (Damping)",
-                        valueText = "${(reverbDamping * 100).toInt()}%",
-                        value = reverbDamping,
-                        range = 0.05f..0.9f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { reverbDamping = it; pushDspUpdate() }
-                    )
-
-                    DspParameterSlider(
-                        title = "Jeda Pantulan Echo Stereo",
-                        valueText = "${echoDelayMs.toInt()} ms",
-                        value = echoDelayMs,
-                        range = 30f..450f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { echoDelayMs = it; pushDspUpdate() }
-                    )
-                }
-
-                // TAB 2: SUB-BASS HARMONIC, STEREO WIDENER 3D, BALANCE & PREAMP
-                2 -> {
-                    DspParameterSlider(
-                        title = "Sub-Bass Harmonic Boost (68Hz)",
-                        valueText = "${(subBassBoost * 100).toInt()}%",
-                        value = subBassBoost,
-                        range = 0f..1f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { subBassBoost = it; pushDspUpdate() }
-                    )
-
-                    DspParameterSlider(
-                        title = "Stereo Widener (Panggung 3D)",
-                        valueText = "${(stereoWidth * 100).toInt()}%",
-                        value = stereoWidth,
-                        range = 0.5f..2.0f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { stereoWidth = it; pushDspUpdate() }
-                    )
-
-                    DspParameterSlider(
-                        title = "Pre-Amp Master Gain",
-                        valueText = String.format("%+.1f dB", preampDb),
-                        value = preampDb,
-                        range = -12f..12f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { preampDb = it; pushDspUpdate() }
-                    )
-
-                    val balanceLabel = when {
-                        stereoBalance < -0.05f -> "Kiri ${(-stereoBalance * 100).toInt()}%"
-                        stereoBalance > 0.05f -> "Kanan ${(stereoBalance * 100).toInt()}%"
-                        else -> "Tengah (0%)"
-                    }
-                    DspParameterSlider(
-                        title = "Keseimbangan Kanal (Balance L/R)",
-                        valueText = balanceLabel,
-                        value = stereoBalance,
-                        range = -1f..1f,
-                        enabled = dspEnabled,
-                        accentColor = accentGreen,
-                        onValueChange = { stereoBalance = it; pushDspUpdate() }
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF22252C))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Anti-Clipping Limiter", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("Mencegah suara pecah saat Bass & EQ tinggi", color = Color.Gray, fontSize = 11.sp)
-                        }
                         Switch(
-                            checked = limiterEnabled,
-                            onCheckedChange = { limiterEnabled = it; pushDspUpdate() },
+                            checked = dspEnabled,
+                            onCheckedChange = { enabled ->
+                                dspEnabled = enabled
+                                pushDspUpdate()
+                            },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.Black,
                                 checkedTrackColor = accentGreen
@@ -440,49 +147,355 @@ fun DspControlSheet(
                         )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // Tombol Reset & Tutup
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        controller?.sendCustomCommand(SessionCommand("RESET_EFFECTS", Bundle.EMPTY), Bundle.EMPTY)
-                        activePreset = 0
-                        eq31Bands = List(31) { 0f }
-                        preampDb = 0f
-                        subBassBoost = 0f
-                        stereoWidth = 1.0f
-                        stereoBalance = 0f
-                        limiterEnabled = true
-                        reverbMix = 0f
-                        reverbRoomSize = 0.55f
-                        reverbDamping = 0.35f
-                        echoDelayMs = 140f
-                        scope.launch { auraPrefs.resetAllEffects() }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF6B6B))
+                // Grafik Kurva Frekuensi 31-Band Real-Time
+                Eq31FrequencyCurvePreview(
+                    bandsDb = eq31Bands,
+                    enabled = dspEnabled,
+                    accentColor = accentGreen,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0E1014))
+                        .border(1.dp, Color(0xFF282C34), RoundedCornerShape(12.dp))
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 3 Tab Modul DSP
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF22252C))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Reset Flat", fontSize = 12.sp)
+                    val tabs = listOf("31-Band EQ", "Reverb & Echo", "Bass & Stage")
+                    tabs.forEachIndexed { idx, label ->
+                        val isSelected = selectedTab == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (isSelected) accentGreen else Color.Transparent)
+                                .clickable { selectedTab = idx }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) Color.Black else Color.LightGray,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
                 }
 
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = accentGreen, contentColor = Color.Black)
-                ) {
-                    Text("Selesai", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                when (selectedTab) {
+                    // TAB 0: 31-BAND ISO GRAPHIC EQUALIZER + PRESETS
+                    0 -> {
+                        Text(
+                            text = "Preset Audiophile (${if (activePreset >= 0) DspCatalog.presets[activePreset].name else "Custom"})",
+                            color = Color.LightGray,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DspCatalog.presets.forEachIndexed { idx, preset ->
+                                FilterChip(
+                                    selected = activePreset == idx,
+                                    onClick = {
+                                        activePreset = idx
+                                        eq31Bands = preset.gainsDb
+                                        controller?.sendCustomCommand(
+                                            SessionCommand("APPLY_EQ31_PRESET", Bundle.EMPTY),
+                                            Bundle().apply { putInt("preset_index", idx) }
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = preset.name,
+                                            color = if (activePreset == idx) Color.Black else Color.White,
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accentGreen,
+                                        containerColor = Color(0xFF262A32)
+                                    )
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Geser 31 Pita Frekuensi (20Hz – 20kHz)", color = Color.Gray, fontSize = 11.sp)
+                            Text("-15 dB s/d +15 dB", color = accentGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Baris 31 Slider Vertikal Presisi Tinggi yang dapat digeser halus ke samping
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF101216))
+                                .border(1.dp, Color(0xFF282C34), RoundedCornerShape(14.dp))
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            for (band in 0 until 31) {
+                                val gainDb = eq31Bands.getOrElse(band) { 0f }
+                                DspBandColumn31(
+                                    freqLabel = DspCatalog.bandLabels[band],
+                                    gainDb = gainDb,
+                                    enabled = dspEnabled,
+                                    accentColor = accentGreen,
+                                    onGainChange = { newGain ->
+                                        activePreset = -1
+                                        eq31Bands = eq31Bands.toMutableList().also { it[band] = newGain }
+                                        controller?.sendCustomCommand(
+                                            SessionCommand("SET_EQ31_BAND", Bundle.EMPTY),
+                                            Bundle().apply {
+                                                putInt("band", band)
+                                                putFloat("gain_db", newGain)
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // TAB 1: STUDIO REVERB & STEREO ECHO ENGINE
+                    1 -> {
+                        Text(
+                            text = "Preset Ruangan Gema Cepat",
+                            color = Color.LightGray,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val roomPresets = listOf(
+                                "Kering (Mati)" to Triple(0f, 0.35f, 100f),
+                                "Studio Kamar" to Triple(0.22f, 0.42f, 110f),
+                                "Masjid / Aula" to Triple(0.45f, 0.72f, 180f),
+                                "Stadion Konser" to Triple(0.62f, 0.88f, 250f),
+                                "Gema Karaoke" to Triple(0.50f, 0.68f, 290f)
+                            )
+                            roomPresets.forEach { (label, cfg) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(reverbMix - cfg.first) < 0.04f &&
+                                            kotlin.math.abs(reverbRoomSize - cfg.second) < 0.05f,
+                                    onClick = {
+                                        reverbMix = cfg.first
+                                        reverbRoomSize = cfg.second
+                                        echoDelayMs = cfg.third
+                                        pushDspUpdate()
+                                    },
+                                    label = { Text(label, color = Color.White, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accentGreen.copy(alpha = 0.35f),
+                                        containerColor = Color(0xFF262A32)
+                                    )
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        DspParameterSlider(
+                            title = "Takaran Gema (Wet / Dry Mix)",
+                            valueText = "${(reverbMix * 100).toInt()}%",
+                            value = reverbMix,
+                            range = 0f..1f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { reverbMix = it; pushDspUpdate() }
+                        )
+
+                        DspParameterSlider(
+                            title = "Ukuran Ruangan (Room Size & Ekor)",
+                            valueText = "${(reverbRoomSize * 100).toInt()}%",
+                            value = reverbRoomSize,
+                            range = 0.1f..0.98f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { reverbRoomSize = it; pushDspUpdate() }
+                        )
+
+                        DspParameterSlider(
+                            title = "Redaman Pantulan Tinggi (Damping)",
+                            valueText = "${(reverbDamping * 100).toInt()}%",
+                            value = reverbDamping,
+                            range = 0.05f..0.9f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { reverbDamping = it; pushDspUpdate() }
+                        )
+
+                        DspParameterSlider(
+                            title = "Jeda Pantulan Echo Stereo",
+                            valueText = "${echoDelayMs.toInt()} ms",
+                            value = echoDelayMs,
+                            range = 30f..450f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { echoDelayMs = it; pushDspUpdate() }
+                        )
+                    }
+
+                    // TAB 2: SUB-BASS HARMONIC, STEREO WIDENER 3D, BALANCE & PREAMP
+                    2 -> {
+                        DspParameterSlider(
+                            title = "Sub-Bass Harmonic Boost (68Hz)",
+                            valueText = "${(subBassBoost * 100).toInt()}%",
+                            value = subBassBoost,
+                            range = 0f..1f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { subBassBoost = it; pushDspUpdate() }
+                        )
+
+                        DspParameterSlider(
+                            title = "Stereo Widener (Panggung 3D)",
+                            valueText = "${(stereoWidth * 100).toInt()}%",
+                            value = stereoWidth,
+                            range = 0.5f..2.0f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { stereoWidth = it; pushDspUpdate() }
+                        )
+
+                        DspParameterSlider(
+                            title = "Pre-Amp Master Gain",
+                            valueText = String.format("%+.1f dB", preampDb),
+                            value = preampDb,
+                            range = -12f..12f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { preampDb = it; pushDspUpdate() }
+                        )
+
+                        val balanceLabel = when {
+                            stereoBalance < -0.05f -> "Kiri ${(-stereoBalance * 100).toInt()}%"
+                            stereoBalance > 0.05f -> "Kanan ${(stereoBalance * 100).toInt()}%"
+                            else -> "Tengah (0%)"
+                        }
+                        DspParameterSlider(
+                            title = "Keseimbangan Kanal (Balance L/R)",
+                            valueText = balanceLabel,
+                            value = stereoBalance,
+                            range = -1f..1f,
+                            enabled = dspEnabled,
+                            accentColor = accentGreen,
+                            onValueChange = { stereoBalance = it; pushDspUpdate() }
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF22252C))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Anti-Clipping Limiter", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Mencegah suara pecah saat Bass & EQ tinggi", color = Color.Gray, fontSize = 11.sp)
+                            }
+                            Switch(
+                                checked = limiterEnabled,
+                                onCheckedChange = { limiterEnabled = it; pushDspUpdate() },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.Black,
+                                    checkedTrackColor = accentGreen
+                                )
+                            )
+                        }
+                    }
                 }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Tombol Reset & Tutup
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            controller?.sendCustomCommand(SessionCommand("RESET_EFFECTS", Bundle.EMPTY), Bundle.EMPTY)
+                            activePreset = 0
+                            eq31Bands = List(31) { 0f }
+                            preampDb = 0f
+                            subBassBoost = 0f
+                            stereoWidth = 1.0f
+                            stereoBalance = 0f
+                            limiterEnabled = true
+                            reverbMix = 0f
+                            reverbRoomSize = 0.55f
+                            reverbDamping = 0.35f
+                            echoDelayMs = 140f
+                            scope.launch {
+                                auraPrefs.resetAllEffects()
+                                snackbarHostState.showSnackbar("Efek DSP direset ke Flat")
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF6B6B))
+                    ) {
+                        Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Reset Flat", fontSize = 12.sp)
+                    }
+
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = accentGreen, contentColor = Color.Black)
+                    ) {
+                        Text("Selesai", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
         }
     }
 }
