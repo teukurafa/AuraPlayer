@@ -39,6 +39,7 @@ fun PlaylistScreen(
     val context = LocalContext.current
     val repo = remember { PlaylistRepository(context) }
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     
     var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -64,6 +65,7 @@ fun PlaylistScreen(
 
     if (selectedPlaylist == null) {
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = { Text("Playlist Saya", fontWeight = FontWeight.Bold) },
@@ -107,7 +109,10 @@ fun PlaylistScreen(
                                 Text(playlist.name, color = Color.White, fontWeight = FontWeight.Medium)
                             }
                             IconButton(onClick = {
-                                scope.launch { repo.deletePlaylist(playlist.id) }
+                                scope.launch {
+                                    repo.deletePlaylist(playlist.id)
+                                    snackbarHostState.showSnackbar("Playlist \"${playlist.name}\" dihapus")
+                                }
                             }) {
                                 Icon(Icons.Default.Delete, "Hapus", tint = Color(0xFFFF6B6B))
                             }
@@ -126,6 +131,7 @@ fun PlaylistScreen(
         }
         
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = { Text(playlist.name, fontWeight = FontWeight.Bold) },
@@ -135,22 +141,31 @@ fun PlaylistScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { 
-                            val mediaItems = items.map { m ->
-                                MediaItem.Builder()
-                                    .setUri(m.mediaUri)
-                                    .setMediaMetadata(
-                                        MediaMetadata.Builder()
-                                            .setTitle(m.title)
-                                            .setArtist(m.artist)
-                                            .setAlbumTitle(m.album)
-                                            .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
-                                            .build()
-                                    ).build()
+                        IconButton(onClick = {
+                            if (items.isNotEmpty()) {
+                                val mediaItems = items.map { m ->
+                                    MediaItem.Builder()
+                                        .setUri(m.mediaUri)
+                                        .setMediaMetadata(
+                                            MediaMetadata.Builder()
+                                                .setTitle(m.title)
+                                                .setArtist(m.artist)
+                                                .setAlbumTitle(m.album)
+                                                .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
+                                                .build()
+                                        ).build()
+                                }
+                                controller?.setMediaItems(mediaItems)
+                                controller?.prepare()
+                                controller?.play()
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Memutar ${items.size} media dari \"${playlist.name}\"")
+                                }
+                            } else {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Playlist masih kosong")
+                                }
                             }
-                            controller?.setMediaItems(mediaItems)
-                            controller?.prepare()
-                            controller?.play()
                         }) {
                             Icon(Icons.Default.PlayArrow, "Putar Semua", tint = MaterialTheme.colorScheme.primary)
                         }
@@ -176,7 +191,6 @@ fun PlaylistScreen(
                                     else Color.Transparent
                                 )
                                 .clickable {
-                                    // KUNCI: Klik lagu untuk memutar dari posisi tersebut
                                     val index = items.indexOf(item)
                                     val mediaItems = items.map { m ->
                                         MediaItem.Builder()
@@ -241,7 +255,10 @@ fun PlaylistScreen(
                                 Text(item.artist, color = Color.Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton(onClick = {
-                                scope.launch { repo.removeItem(item.id) }
+                                scope.launch {
+                                    repo.removeItem(item.id)
+                                    snackbarHostState.showSnackbar("Dihapus dari playlist: ${item.title}")
+                                }
                             }) {
                                 Icon(Icons.Default.Close, "Hapus", tint = Color.Gray, modifier = Modifier.size(20.dp))
                             }
@@ -273,11 +290,13 @@ fun PlaylistScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (newPlaylistName.isNotBlank()) {
+                        val trimmedName = newPlaylistName.trim()
+                        if (trimmedName.isNotBlank()) {
                             scope.launch {
-                                repo.createPlaylist(newPlaylistName)
+                                repo.createPlaylist(trimmedName)
                                 newPlaylistName = ""
                                 showCreateDialog = false
+                                snackbarHostState.showSnackbar("Playlist \"$trimmedName\" dibuat")
                             }
                         }
                     },
