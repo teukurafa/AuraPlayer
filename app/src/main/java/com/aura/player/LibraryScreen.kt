@@ -88,8 +88,14 @@ fun LibraryScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    var selectedTab by remember { mutableStateOf(LibraryTab.SEMUA) }
-    var activeGroupKey by remember { mutableStateOf<String?>(null) }
+    var selectedTab by remember {
+        mutableStateOf(
+            runCatching {
+                LibraryTab.valueOf(prefs.getString("selected_tab", LibraryTab.SEMUA.name) ?: LibraryTab.SEMUA.name)
+            }.getOrDefault(LibraryTab.SEMUA)
+        )
+    }
+    var activeGroupKey by remember { mutableStateOf<String?>(prefs.getString("active_group_key", null)) }
 
     var hideShortMedia by remember { mutableStateOf(prefs.getBoolean("hide_short", true)) }
     var searchQuery by remember { mutableStateOf("") }
@@ -126,6 +132,8 @@ fun LibraryScreen(
         prefs.edit()
             .putBoolean("hide_short", hideShortMedia)
             .putString("sort_option", sortOption)
+            .putString("selected_tab", selectedTab.name)
+            .putString("active_group_key", activeGroupKey)
             .apply()
     }
 
@@ -508,7 +516,7 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(hideShortMedia, sortOption) {
+    LaunchedEffect(hideShortMedia, sortOption, selectedTab, activeGroupKey) {
         savePrefs()
     }
 
@@ -991,7 +999,7 @@ fun LibraryScreen(
                                         onClick = {
                                             scope.launch {
                                                 playlistRepo.toggleFavorite(media)
-                                                snackbarHostState.showSnackbar("Status favorit diperbarui")
+                                                snackbarHostState.showSnackbar("Status favorit diperbarui: ${media.title}")
                                             }
                                             expandedMenuId = null
                                         }
@@ -1108,7 +1116,10 @@ fun LibraryScreen(
         AddToPlaylistDialog(
             media = media,
             repo = playlistRepo,
-            onDismiss = { addingToPlaylistMedia = null }
+            onDismiss = { addingToPlaylistMedia = null },
+            onFeedback = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
         )
     }
 
@@ -1156,6 +1167,7 @@ fun LibraryScreen(
                                             null
                                         )
                                     }
+                                    snackbarHostState.showSnackbar("File berhasil dihapus permanen")
                                     performManualScan()
                                     deletingMedia = null
                                 }
@@ -1360,7 +1372,8 @@ private fun EmptyLibraryPlaceholder(
 fun AddToPlaylistDialog(
     media: ScannedMedia,
     repo: PlaylistRepository,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onFeedback: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
@@ -1399,6 +1412,7 @@ fun AddToPlaylistDialog(
                                     .clickable {
                                         scope.launch {
                                             repo.addMediaToPlaylist(pl.id, media)
+                                            onFeedback("Ditambahkan ke playlist \"${pl.name}\"")
                                             onDismiss()
                                         }
                                     }
@@ -1423,6 +1437,7 @@ fun AddToPlaylistDialog(
                             scope.launch {
                                 val newId = repo.createPlaylist(newPlaylistName)
                                 repo.addMediaToPlaylist(newId, media)
+                                onFeedback("Playlist \"$newPlaylistName\" dibuat & media ditambahkan")
                                 onDismiss()
                             }
                         }
