@@ -1,5 +1,6 @@
 package com.aura.player
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
@@ -59,6 +61,7 @@ private const val PRIVACY_POLICY_URL = "https://teukurafa.github.io/auraplayer-p
 private enum class SettingsPage(val title: String) {
     MAIN("Pengaturan"),
     THEME("Tampilan & Tema"),
+    LANGUAGE("Bahasa"),
     SLEEP_TIMER("Sleep Timer"),
     AUDIO("Audio & Efek"),
     BATTERY("Optimasi Baterai"),
@@ -85,6 +88,7 @@ fun SettingsScreen(
     val savedSleepMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
 
     var activePage by remember { mutableStateOf(SettingsPage.MAIN) }
+    var currentLang by remember { mutableStateOf(AuraLocale.getSavedLanguage(context)) }
     var sleepTimerMinutes by remember { mutableIntStateOf(0) }
     var errorLogContent by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -107,6 +111,12 @@ fun SettingsScreen(
 
     val sleepOptions = listOf("Off" to 0, "15 menit" to 15, "30 menit" to 30, "45 menit" to 45, "60 menit" to 60, "90 menit" to 90)
     val currentSleepLabel = sleepOptions.firstOrNull { it.second == sleepTimerMinutes }?.first ?: "Off"
+
+    val languageOptions = listOf(
+        Triple(AuraLocale.SYSTEM, "Ikuti Sistem", "Gunakan bahasa default perangkat"),
+        Triple(AuraLocale.INDONESIAN, "Bahasa Indonesia", "Tampilkan antarmuka dalam Bahasa Indonesia"),
+        Triple(AuraLocale.ENGLISH, "English", "Display interface in English")
+    )
 
     fun sendCommand(action: String, args: Bundle) {
         val cmd = SessionCommand(action, Bundle.EMPTY)
@@ -190,6 +200,12 @@ fun SettingsScreen(
                         title = "Tampilan & Tema",
                         subtitle = "${themeConfig.accent.label} • ${themeConfig.bgMode.label}",
                         onClick = { activePage = SettingsPage.THEME }
+                    )
+                    SettingsMenuItem(
+                        icon = Icons.Default.Language,
+                        title = "Bahasa",
+                        subtitle = AuraLocale.getDisplayLabel(currentLang),
+                        onClick = { activePage = SettingsPage.LANGUAGE }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Bedtime,
@@ -363,6 +379,66 @@ fun SettingsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(32.dp))
+                    }
+                }
+
+                // === SUB-HALAMAN: BAHASA ===
+                SettingsPage.LANGUAGE -> {
+                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Text(
+                            text = "Pilih bahasa tampilan aplikasi. Layar akan dimuat ulang seketika untuk menerapkan perubahan.",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        languageOptions.forEach { (code, label, desc) ->
+                            val isSelected = currentLang == code
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.08f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        if (currentLang != code) {
+                                            currentLang = code
+                                            scope.launch {
+                                                auraPrefs.setAppLanguage(code)
+                                            }
+                                            AuraLocale.applyAndRecreate(context as? Activity, code)
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = label,
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = desc,
+                                        color = Color.Gray,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
                     }
                 }
 
