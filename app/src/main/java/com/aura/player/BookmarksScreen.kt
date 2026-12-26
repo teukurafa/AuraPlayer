@@ -36,6 +36,7 @@ fun BookmarksScreen(
     val context = LocalContext.current
     val repo = remember { PlaylistRepository(context) }
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var bookmarks by remember { mutableStateOf<List<BookmarkEntity>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -43,6 +44,7 @@ fun BookmarksScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Bookmark", fontWeight = FontWeight.Bold) },
@@ -111,7 +113,10 @@ fun BookmarksScreen(
                             )
                         }
                         IconButton(onClick = {
-                            scope.launch { repo.deleteBookmark(bookmark.id) }
+                            scope.launch {
+                                repo.deleteBookmark(bookmark.id)
+                                snackbarHostState.showSnackbar("Bookmark dihapus: ${bookmark.title}")
+                            }
                         }) {
                             Icon(Icons.Default.Delete, "Hapus", tint = Color(0xFFFF6B6B))
                         }
