@@ -551,8 +551,14 @@ fun LibraryScreen(
         savePrefs()
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        Scaffold(
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 88.dp)
+            )
+        },
+
         topBar = {
             TopAppBar(
                 title = {
