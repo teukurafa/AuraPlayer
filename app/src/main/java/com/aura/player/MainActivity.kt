@@ -54,6 +54,10 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+        override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AuraLocale.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AuraErrorLogger.init(this)
