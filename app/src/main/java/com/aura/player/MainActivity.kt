@@ -54,18 +54,13 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-        override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AuraErrorLogger.init(this)
+        AuraThemePrefs.init(this)
         setContent {
-
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFF1DB954),
-                    background = Color(0xFF121212),
-                    surface = Color(0xFF282828)
-                )
-            ) {
+            val themeConfig by AuraThemePrefs.themeFlow.collectAsState()
+            AuraTheme(config = themeConfig) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -278,7 +273,7 @@ private fun FloatingMiniPlayerBar(
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit
 ) {
-    val accentGreen = Color(0xFF1DB954)
+    val accentColor = MaterialTheme.colorScheme.primary
 
     Column(
         modifier = Modifier
@@ -294,7 +289,7 @@ private fun FloatingMiniPlayerBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.5.dp),
-            color = accentGreen,
+            color = accentColor,
             trackColor = Color(0xFF333333)
         )
 
@@ -339,7 +334,7 @@ private fun FloatingMiniPlayerBar(
 
             AnimatedEqualizer(
                 isPlaying = isPlaying,
-                color = accentGreen,
+                color = accentColor,
                 modifier = Modifier.padding(horizontal = 6.dp)
             )
 
