@@ -1,0 +1,44 @@
+<resources>
+    <string name="app_name">AuraPlayer</string>
+
+    <!-- Navigasi & Aksi Utama -->
+    <string name="nav_library">Pustaka</string>
+    <string name="nav_playlist">Playlist</string>
+    <string name="nav_favorites">Favorit</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="action_settings">Pengaturan</string>
+    <string name="action_queue">Antrean</string>
+    <string name="action_lyrics">Lirik</string>
+    <string name="action_effects">Efek Audio</string>
+    <string name="action_close">Tutup</string>
+
+    <!-- Kontrol Pemutar -->
+    <string name="player_tap_library">Tekan Pustaka</string>
+    <string name="player_unknown_artist">Unknown Artist</string>
+    <string name="player_speed_label">Kecepatan: %1$sx</string>
+    <string name="player_audio_only">Audio-Only</string>
+    <string name="player_audio_only_active">Mode Audio-Only Aktif</string>
+    <string name="player_select_subtitle">Pilih .SRT/.VTT</string>
+    <string name="player_ab_reset">A-B Repeat direset</string>
+    <string name="player_bookmark_saved">Bookmark tersimpan di %1$s</string>
+
+    <!-- Video Layar Penuh -->
+    <string name="video_unlock_screen">Buka Kunci Layar</string>
+    <string name="video_exit_fullscreen">Keluar Fullscreen</string>
+    <string name="video_playback_speed">Kecepatan Putar: %1$sx</string>
+
+    <!-- Visualizer -->
+    <string name="vis_settings_title">Pengaturan Visualizer Pro</string>
+    <string name="vis_fullscreen">Layar Penuh</string>
+    <string name="vis_style_title">Model / Gaya Visualizer</string>
+    <string name="vis_placement_title">Penempatan Tampilan</string>
+    <string name="vis_theme_title">Tema Warna &amp; Cahaya</string>
+    <string name="vis_intensity">Intensitas / Opasitas Overlay</string>
+    <string name="vis_sensitivity">Sensitivitas Gelombang</string>
+
+    <!-- Pengaturan Bahasa -->
+    <string name="settings_language">Bahasa</string>
+    <string name="lang_system">Ikuti Sistem</string>
+    <string name="lang_id">Bahasa Indonesia</string>
+    <string name="lang_en">English</string>
+</resources>
