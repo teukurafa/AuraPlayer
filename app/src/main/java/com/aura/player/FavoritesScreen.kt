@@ -38,6 +38,7 @@ fun FavoritesScreen(
     val context = LocalContext.current
     val repo = remember { PlaylistRepository(context) }
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var favorites by remember { mutableStateOf<List<FavoriteEntity>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -45,6 +46,7 @@ fun FavoritesScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Favorit", fontWeight = FontWeight.Bold) },
@@ -71,6 +73,9 @@ fun FavoritesScreen(
                             controller?.setMediaItems(items)
                             controller?.prepare()
                             controller?.play()
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Memutar ${favorites.size} media favorit")
+                            }
                         }) {
                             Icon(Icons.Default.PlayArrow, "Putar Semua", tint = MaterialTheme.colorScheme.primary)
                         }
@@ -137,6 +142,7 @@ fun FavoritesScreen(
                                     durationMs = fav.durationMs, albumArtUri = fav.albumArtUri
                                 )
                                 repo.toggleFavorite(media)
+                                snackbarHostState.showSnackbar("Dihapus dari favorit: ${fav.title}")
                             }
                         }) {
                             Icon(Icons.Default.Favorite, "Hapus dari Favorit", tint = Color(0xFFFF6B6B))
