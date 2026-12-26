@@ -54,7 +54,7 @@ fun QueueSheet(
     val auraPrefs = remember { AuraPrefs(context) }
     val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val accentGreen = Color(0xFF1DB954)
+    val accentGreen = MaterialTheme.colorScheme.primary
 
     var queueEntries by remember { mutableStateOf<List<QueueEntry>>(emptyList()) }
     var currentIndex by remember { mutableIntStateOf(0) }
