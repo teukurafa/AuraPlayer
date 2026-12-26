@@ -660,7 +660,7 @@ fun PlayerScreen(
                                     )
                                 } else {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Default.Headphones, null, tint = Color(0xFF1DB954), modifier = Modifier.size(56.dp))
+                                        Icon(Icons.Default.Headphones, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text("Mode Audio-Only Aktif", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     }
@@ -829,7 +829,7 @@ fun PlayerScreen(
                                 Text(
                                     text = "Sync: ${String.format("%+d ms", lyricsOffsetMs)}",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF1DB954),
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.clickable {
                                         val nextOffset = when (lyricsOffsetMs) {
                                             0L -> 500L
@@ -848,7 +848,7 @@ fun PlayerScreen(
                                 Text(
                                     text = "Sub Sync: ${String.format("%+d ms", subtitleOffsetMs)}",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF1DB954),
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.clickable {
                                         val nextOffset = when (subtitleOffsetMs) {
                                             0L -> 500L
@@ -916,7 +916,7 @@ fun PlayerScreen(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF1DB954),
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     containerColor = Color(0xFF282828)
                                 )
                             )
@@ -968,7 +968,7 @@ fun PlayerScreen(
                                 if (pointB != null && pointB!! <= pointA!!) pointB = null
                             },
                             label = { Text("A: ${pointA?.let { formatTime(it) } ?: "--:--"}", color = if (pointA != null) Color.Black else Color.White, fontSize = 10.sp) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF1DB954), containerColor = Color(0xFF282828))
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, containerColor = Color(0xFF282828))
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         FilterChip(
@@ -978,7 +978,7 @@ fun PlayerScreen(
                                 if (pointA != null && pos > pointA!!) pointB = pos
                             },
                             label = { Text("B: ${pointB?.let { formatTime(it) } ?: "--:--"}", color = if (pointB != null) Color.Black else Color.White, fontSize = 10.sp) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF1DB954), containerColor = Color(0xFF282828))
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, containerColor = Color(0xFF282828))
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         FilterChip(
