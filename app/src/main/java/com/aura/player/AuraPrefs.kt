@@ -376,7 +376,7 @@ class AuraPrefs(private val context: Context) {
             subBassBoost = prefs[PrefKeys.DSP_SUB_BASS] ?: 0f,
             stereoWidth = prefs[PrefKeys.DSP_STEREO_WIDTH] ?: 1.0f,
             stereoBalance = prefs[PrefKeys.DSP_STEREO_BALANCE] ?: 0f,
-            limiterEnabled = prefs[PrefKeys.DSP_LIMITER_ENABLED] = true,
+            limiterEnabled = prefs[PrefKeys.DSP_LIMITER_ENABLED] ?: true,
             reverbMix = prefs[PrefKeys.DSP_REVERB_MIX] ?: 0f,
             reverbRoomSize = prefs[PrefKeys.DSP_REVERB_ROOM] ?: 0.55f,
             reverbDamping = prefs[PrefKeys.DSP_REVERB_DAMP] ?: 0.35f,
