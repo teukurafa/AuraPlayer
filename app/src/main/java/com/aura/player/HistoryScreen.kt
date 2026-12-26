@@ -38,13 +38,16 @@ fun HistoryScreen(
     val context = LocalContext.current
     val repo = remember { PlaylistRepository(context) }
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var history by remember { mutableStateOf<List<HistoryEntity>>(emptyList()) }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         repo.getHistory().collectLatest { history = it }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Riwayat", fontWeight = FontWeight.Bold) },
@@ -55,9 +58,7 @@ fun HistoryScreen(
                 },
                 actions = {
                     if (history.isNotEmpty()) {
-                        IconButton(onClick = {
-                            scope.launch { repo.clearHistory() }
-                        }) {
+                        IconButton(onClick = { showClearConfirm = true }) {
                             Icon(Icons.Default.DeleteSweep, "Hapus Semua", tint = Color(0xFFFF6B6B))
                         }
                     }
@@ -115,7 +116,10 @@ fun HistoryScreen(
                             Text("${item.artist} • ${formatTime(item.durationMs)}", color = Color.Gray, fontSize = 12.sp)
                         }
                         IconButton(onClick = {
-                            scope.launch { repo.deleteHistoryItem(item.id) }
+                            scope.launch {
+                                repo.deleteHistoryItem(item.id)
+                                snackbarHostState.showSnackbar("Dihapus dari riwayat: ${item.title}")
+                            }
                         }) {
                             Icon(Icons.Default.Close, "Hapus", tint = Color.Gray, modifier = Modifier.size(20.dp))
                         }
@@ -124,5 +128,35 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = Color(0xFF282828),
+            title = { Text("Hapus Semua Riwayat?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Seluruh daftar riwayat pemutaran akan dihapus.", color = Color.LightGray)
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirm = false
+                        scope.launch {
+                            repo.clearHistory()
+                            snackbarHostState.showSnackbar("Semua riwayat berhasil dihapus")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                ) {
+                    Text("Hapus Semua", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Batal", color = Color.Gray)
+                }
+            }
+        )
     }
 }
