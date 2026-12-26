@@ -11,7 +11,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PrivacyTip
@@ -22,7 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,7 +47,9 @@ fun SettingsScreen(
     onResetEffects: () -> Unit
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val auraPrefs = remember { AuraPrefs(context) }
 
     val savedSleepMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
@@ -49,6 +57,8 @@ fun SettingsScreen(
     var showBatteryGuide by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var showErrorLogDialog by remember { mutableStateOf(false) }
+    var errorLogContent by remember { mutableStateOf("") }
 
     LaunchedEffect(savedSleepMinutes) {
         sleepTimerMinutes = savedSleepMinutes
@@ -112,6 +122,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Pengaturan", fontWeight = FontWeight.Bold) },
@@ -217,7 +228,10 @@ fun SettingsScreen(
 
             Button(
                 onClick = {
-                    scope.launch { auraPrefs.resetAllEffects() }
+                    scope.launch {
+                        auraPrefs.resetAllEffects()
+                        snackbarHostState.showSnackbar("Semua efek audio direset ke netral")
+                    }
                     onResetEffects()
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -300,6 +314,27 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
 
+            // === DIAGNOSTIK & LOG ERROR ===
+            Text("Diagnostik & Log", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("Catatan crash dan error lokal untuk mempermudah pelacakan masalah.", fontSize = 12.sp, color = Color.Gray)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = {
+                    errorLogContent = AuraErrorLogger.readLogs(context)
+                    showErrorLogDialog = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))
+            ) {
+                Icon(Icons.Default.BugReport, null, tint = Color(0xFFFFB74D))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Lihat Log Error Lokal", color = Color.White)
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
+
             // === TENTANG ===
             Text("Tentang AuraPlayer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(modifier = Modifier.height(12.dp))
@@ -334,6 +369,70 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(40.dp))
         }
+    }
+
+    if (showErrorLogDialog) {
+        AlertDialog(
+            onDismissRequest = { showErrorLogDialog = false },
+            containerColor = Color(0xFF222222),
+            title = {
+                Text("Log Error Lokal", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = if (errorLogContent.isBlank()) {
+                            "Belum ada catatan error atau crash. Aplikasi berjalan lancar."
+                        } else {
+                            errorLogContent
+                        },
+                        color = if (errorLogContent.isBlank()) Color.Gray else Color.LightGray,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 16.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (errorLogContent.isNotBlank()) {
+                        TextButton(onClick = {
+                            clipboardManager.setText(AnnotatedString(errorLogContent))
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Log error disalin ke clipboard")
+                            }
+                        }) {
+                            Icon(Icons.Default.ContentCopy, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Salin", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    TextButton(onClick = { showErrorLogDialog = false }) {
+                        Text("Tutup", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                if (errorLogContent.isNotBlank()) {
+                    TextButton(onClick = {
+                        AuraErrorLogger.clearLogs(context)
+                        errorLogContent = ""
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Log error berhasil dibersihkan")
+                        }
+                    }) {
+                        Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Hapus", color = Color(0xFFFF6B6B))
+                    }
+                }
+            }
+        )
     }
 
     if (showPrivacyDialog) {
