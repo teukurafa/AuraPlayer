@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -110,7 +111,11 @@ fun LibraryScreen(
     var expandedMenuId by remember { mutableStateOf<Long?>(null) }
 
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
+    var lastPlayedUri by remember { mutableStateOf(prefs.getString("last_played_uri", null)) }
     var isCurrentlyPlaying by remember { mutableStateOf(false) }
+
+    val mediaListState = rememberLazyListState()
+    var hasAutoScrolled by remember { mutableStateOf(false) }
 
     val initialBadges = remember { LibraryBadgeCache.load(context) }
     var mediaWithLyrics by remember { mutableStateOf(initialBadges?.lrcUris ?: emptySet()) }
@@ -126,6 +131,7 @@ fun LibraryScreen(
 
     BackHandler(enabled = activeGroupKey != null) {
         activeGroupKey = null
+        hasAutoScrolled = false
     }
 
     fun savePrefs() {
@@ -303,6 +309,19 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(displayedMediaItems, currentPlayingUri, lastPlayedUri, isLoading, selectedTab, activeGroupKey) {
+        if (!isLoading && displayedMediaItems.isNotEmpty() && !hasAutoScrolled) {
+            val targetUri = currentPlayingUri ?: lastPlayedUri
+            if (!targetUri.isNullOrBlank()) {
+                val targetIndex = displayedMediaItems.indexOfFirst { it.uri == targetUri }
+                if (targetIndex >= 0) {
+                    mediaListState.scrollToItem((targetIndex - 2).coerceAtLeast(0))
+                    hasAutoScrolled = true
+                }
+            }
+        }
+    }
+
     suspend fun buildMediaItemWithLatestCover(m: ScannedMedia): MediaItem {
         val override = TagEditor.getSavedOverride(context, m.path, m.uri)
         val resolvedArtworkUri: Uri? = when {
@@ -339,6 +358,8 @@ fun LibraryScreen(
 
         val safeIndex = startIndex.coerceIn(0, list.lastIndex)
         val chosen = list[safeIndex]
+        lastPlayedUri = chosen.uri
+        prefs.edit().putString("last_played_uri", chosen.uri).apply()
 
         scope.launch {
             try {
@@ -483,14 +504,24 @@ fun LibraryScreen(
     DisposableEffect(controller) {
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                currentPlayingUri = mediaItem?.localConfiguration?.uri?.toString()
+                val uri = mediaItem?.localConfiguration?.uri?.toString()
+                currentPlayingUri = uri
+                if (!uri.isNullOrBlank()) {
+                    lastPlayedUri = uri
+                    prefs.edit().putString("last_played_uri", uri).apply()
+                }
             }
             override fun onIsPlayingChanged(playing: Boolean) {
                 isCurrentlyPlaying = playing
             }
         }
         controller?.addListener(listener)
-        currentPlayingUri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        val initialUri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        currentPlayingUri = initialUri
+        if (!initialUri.isNullOrBlank()) {
+            lastPlayedUri = initialUri
+            prefs.edit().putString("last_played_uri", initialUri).apply()
+        }
         isCurrentlyPlaying = controller?.isPlaying ?: false
         onDispose { controller?.removeListener(listener) }
     }
@@ -545,6 +576,7 @@ fun LibraryScreen(
                     IconButton(onClick = {
                         if (activeGroupKey != null) {
                             activeGroupKey = null
+                            hasAutoScrolled = false
                         } else {
                             onBack()
                         }
@@ -649,7 +681,10 @@ fun LibraryScreen(
                         val isSelected = selectedTab == tab
                         Tab(
                             selected = isSelected,
-                            onClick = { selectedTab = tab },
+                            onClick = {
+                                selectedTab = tab
+                                hasAutoScrolled = false
+                            },
                             text = {
                                 Text(
                                     text = tab.title,
@@ -793,7 +828,10 @@ fun LibraryScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { activeGroupKey = group.key }
+                                    .clickable {
+                                        activeGroupKey = group.key
+                                        hasAutoScrolled = false
+                                    }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -841,6 +879,7 @@ fun LibraryScreen(
                 EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
             } else {
                 LazyColumn(
+                    state = mediaListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
