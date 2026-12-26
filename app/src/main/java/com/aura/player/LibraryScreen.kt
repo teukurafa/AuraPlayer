@@ -1509,7 +1509,8 @@ private fun MediaCoverThumbnail(
                     .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 4.dp, vertical = 1.dp)
             ) {
-                Text("VIDEO", color = Color(0xFF1DB954), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            Text("VIDEO", color = MaterialTheme.colorScheme.primary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+
             }
         }
 
