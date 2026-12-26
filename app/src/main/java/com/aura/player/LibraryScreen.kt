@@ -103,6 +103,10 @@ fun LibraryScreen(
     var sortOption by remember { mutableStateOf(prefs.getString("sort_option", "Judul A-Z") ?: "Judul A-Z") }
     var showSortMenu by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
+    var showFolderFilterDialog by remember { mutableStateOf(false) }
+    var availableFolders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isLoadingFolders by remember { mutableStateOf(false) }
+    var excludedFolders by remember { mutableStateOf(FolderFilterPrefs.getExcludedFolders(context)) }
 
     var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var editingLyricsMedia by remember { mutableStateOf<ScannedMedia?>(null) }
@@ -363,13 +367,11 @@ fun LibraryScreen(
 
         scope.launch {
             try {
-                // Bangun MediaItem di background thread agar UI tidak macet
                 val items = withContext(Dispatchers.IO) {
                     list.map { m ->
                         try {
                             buildMediaItemWithLatestCover(m)
                         } catch (_: Exception) {
-                            // Fallback aman jika 1 file memiliki override/cover bermasalah
                             MediaItem.Builder()
                                 .setMediaId(m.uri)
                                 .setUri(m.uri)
@@ -551,14 +553,13 @@ fun LibraryScreen(
         savePrefs()
     }
 
-        Scaffold(
+    Scaffold(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier.padding(bottom = 88.dp)
             )
         },
-
         topBar = {
             TopAppBar(
                 title = {
@@ -601,7 +602,7 @@ fun LibraryScreen(
                         Icon(
                             Icons.Default.FilterList,
                             "Sembunyikan < 30 Detik",
-                            tint = if (hideShortMedia) MaterialTheme.colorScheme.primary else Color.White
+                            tint = if (hideShortMedia || excludedFolders.isNotEmpty()) MaterialTheme.colorScheme.primary else Color.White
                         )
                     }
                     Box {
@@ -1093,24 +1094,165 @@ fun LibraryScreen(
             containerColor = Color(0xFF242424),
             title = { Text("Filter Pustaka", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { hideShortMedia = !hideShortMedia },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = hideShortMedia,
-                        onCheckedChange = { hideShortMedia = it },
-                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sembunyikan audio/video pendek (< 30 detik)", color = Color.White, fontSize = 13.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { hideShortMedia = !hideShortMedia },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = hideShortMedia,
+                            onCheckedChange = { hideShortMedia = it },
+                            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sembunyikan audio/video pendek (< 30 detik)", color = Color.White, fontSize = 13.sp)
+                    }
+
+                    HorizontalDivider(color = Color(0xFF383838))
+
+                    OutlinedButton(
+                        onClick = {
+                            showFilterDialog = false
+                            excludedFolders = FolderFilterPrefs.getExcludedFolders(context)
+                            showFolderFilterDialog = true
+                            isLoadingFolders = true
+                            scope.launch {
+                                availableFolders = MediaScanner.scanAllMediaFolders(context)
+                                isLoadingFolders = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Default.FolderOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (excludedFolders.isEmpty()) {
+                                "Kelola Folder (Semua Tampil)"
+                            } else {
+                                "Kelola Folder (${excludedFolders.size} Disembunyikan)"
+                            },
+                            color = Color.White,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showFilterDialog = false }) {
                     Text("Selesai", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    if (showFolderFilterDialog) {
+        var tempExcluded by remember(excludedFolders) { mutableStateOf(excludedFolders) }
+
+        AlertDialog(
+            onDismissRequest = { showFolderFilterDialog = false },
+            containerColor = Color(0xFF242424),
+            title = {
+                Column {
+                    Text("Kelola Folder", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Hapus centang untuk menyembunyikan folder dari Pustaka",
+                        color = Color.Gray,
+                        fontSize = 11.sp
+                    )
+                }
+            },
+            text = {
+                if (isLoadingFolders) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                } else if (availableFolders.isEmpty()) {
+                    Text("Tidak ada folder media ditemukan.", color = Color.Gray, fontSize = 13.sp)
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(availableFolders, key = { it }) { folderPath ->
+                            val isIncluded = folderPath !in tempExcluded
+                            val folderName = File(folderPath).name.ifBlank { "Root Storage" }
+                            val shortPath = folderPath.replace("/storage/emulated/0", "Internal")
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        tempExcluded = if (isIncluded) {
+                                            tempExcluded + folderPath
+                                        } else {
+                                            tempExcluded - folderPath
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = isIncluded,
+                                    onCheckedChange = { checked ->
+                                        tempExcluded = if (checked) {
+                                            tempExcluded - folderPath
+                                        } else {
+                                            tempExcluded + folderPath
+                                        }
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folderName,
+                                        color = if (isIncluded) Color.White else Color.Gray,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = shortPath,
+                                        color = Color.DarkGray,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = Color(0xFF333333))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        excludedFolders = tempExcluded
+                        FolderFilterPrefs.setExcludedFolders(context, tempExcluded)
+                        showFolderFilterDialog = false
+                        activeGroupKey = null
+                        hasAutoScrolled = false
+                        performManualScan()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("Simpan", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFolderFilterDialog = false }) {
+                    Text("Batal", color = Color.Gray)
                 }
             }
         )
