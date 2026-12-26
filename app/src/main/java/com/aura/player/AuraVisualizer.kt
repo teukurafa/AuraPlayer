@@ -751,7 +751,7 @@ fun VisualizerSettingsSheet(
                         onOpenFullscreenStage()
                     },
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Color(0xFF1DB954),
+                        containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = Color.Black
                     )
                 ) {
@@ -787,7 +787,7 @@ fun VisualizerSettingsSheet(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF1DB954),
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
                             containerColor = Color(0xFF2C2C2C)
                         )
                     )
@@ -820,7 +820,7 @@ fun VisualizerSettingsSheet(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF1DB954),
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
                             containerColor = Color(0xFF2C2C2C)
                         )
                     )
@@ -878,7 +878,7 @@ fun VisualizerSettingsSheet(
             // 4. Intensitas Overlay (Opasitas)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Intensitas / Opasitas Overlay", color = Color.White, fontSize = 13.sp)
-                Text("${(intensity * 100).toInt()}%", color = Color(0xFF1DB954), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("${(intensity * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
             Slider(
                 value = intensity,
@@ -888,15 +888,15 @@ fun VisualizerSettingsSheet(
                 },
                 valueRange = 0.15f..1.0f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF1DB954),
-                    activeTrackColor = Color(0xFF1DB954)
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary
                 )
             )
 
             // 5. Sensitivitas Pantulan Frekuensi
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Sensitivitas Gelombang", color = Color.White, fontSize = 13.sp)
-                Text("${String.format("%.1f", sensitivity)}x", color = Color(0xFF1DB954), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("${String.format("%.1f", sensitivity)}x", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
             Slider(
                 value = sensitivity,
@@ -906,8 +906,8 @@ fun VisualizerSettingsSheet(
                 },
                 valueRange = 0.5f..2.5f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF1DB954),
-                    activeTrackColor = Color(0xFF1DB954)
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary
                 )
             )
 
