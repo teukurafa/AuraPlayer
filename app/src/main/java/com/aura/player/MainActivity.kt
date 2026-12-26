@@ -54,9 +54,11 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
+        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AuraErrorLogger.init(this)
         setContent {
+
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF1DB954),
