@@ -33,6 +33,7 @@ object PrefKeys {
     val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
     val SLEEP_TIMER_MINUTES = intPreferencesKey("sleep_timer_minutes")
     val AUDIO_ONLY_MODE = booleanPreferencesKey("audio_only_mode")
+    val APP_LANGUAGE = stringPreferencesKey("app_language")
 
     // State Pemutaran & Antrean Permanen
     val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
@@ -69,6 +70,7 @@ data class SavedPlaybackSnapshot(
     val reverbPreset: Int = 0,
     val playbackSpeed: Float = 1f,
     val audioOnlyMode: Boolean = false,
+    val appLanguage: String = "system",
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queueItems: List<MediaItem> = emptyList(),
@@ -102,6 +104,7 @@ class AuraPrefs(private val context: Context) {
     val playbackSpeed: Flow<Float> = context.dataStore.data.map { it[PrefKeys.PLAYBACK_SPEED] ?: 1f }
     val sleepTimerMinutes: Flow<Int> = context.dataStore.data.map { it[PrefKeys.SLEEP_TIMER_MINUTES] ?: 0 }
     val audioOnlyMode: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.AUDIO_ONLY_MODE] ?: false }
+    val appLanguage: Flow<String> = context.dataStore.data.map { it[PrefKeys.APP_LANGUAGE] ?: "system" }
     val shuffleEnabled: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.SHUFFLE_ENABLED] ?: false }
     val repeatMode: Flow<Int> = context.dataStore.data.map { it[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF }
 
@@ -165,6 +168,10 @@ class AuraPrefs(private val context: Context) {
 
     suspend fun setAudioOnlyMode(enabled: Boolean) {
         context.dataStore.edit { it[PrefKeys.AUDIO_ONLY_MODE] = enabled }
+    }
+
+    suspend fun setAppLanguage(languageCode: String) {
+        context.dataStore.edit { it[PrefKeys.APP_LANGUAGE] = languageCode }
     }
 
     suspend fun setShuffleEnabled(enabled: Boolean) {
@@ -352,6 +359,7 @@ class AuraPrefs(private val context: Context) {
             reverbPreset = prefs[PrefKeys.REVERB_PRESET] ?: 0,
             playbackSpeed = prefs[PrefKeys.PLAYBACK_SPEED] ?: 1f,
             audioOnlyMode = prefs[PrefKeys.AUDIO_ONLY_MODE] ?: false,
+            appLanguage = prefs[PrefKeys.APP_LANGUAGE] ?: "system",
             shuffleEnabled = prefs[PrefKeys.SHUFFLE_ENABLED] ?: false,
             repeatMode = prefs[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF,
             queueItems = restoredItems,
@@ -368,7 +376,7 @@ class AuraPrefs(private val context: Context) {
             subBassBoost = prefs[PrefKeys.DSP_SUB_BASS] ?: 0f,
             stereoWidth = prefs[PrefKeys.DSP_STEREO_WIDTH] ?: 1.0f,
             stereoBalance = prefs[PrefKeys.DSP_STEREO_BALANCE] ?: 0f,
-            limiterEnabled = prefs[PrefKeys.DSP_LIMITER_ENABLED] ?: true,
+            limiterEnabled = prefs[PrefKeys.DSP_LIMITER_ENABLED] = true,
             reverbMix = prefs[PrefKeys.DSP_REVERB_MIX] ?: 0f,
             reverbRoomSize = prefs[PrefKeys.DSP_REVERB_ROOM] ?: 0.55f,
             reverbDamping = prefs[PrefKeys.DSP_REVERB_DAMP] ?: 0.35f,
