@@ -90,7 +90,7 @@ fun FullscreenVideoPlayer(
     var volumeAccum by remember { mutableFloatStateOf(0f) }
     val volumeStep = 0.02f
 
-        LaunchedEffect(brightness) {
+    LaunchedEffect(brightness) {
         activity?.window?.let { window ->
             val params = window.attributes
             params.screenBrightness = brightness.coerceIn(0.01f, 1f)
@@ -107,7 +107,6 @@ fun FullscreenVideoPlayer(
             }
         }
     }
-
 
     LaunchedEffect(lastInteractionTime, isScreenLocked) {
         delay(3200)
@@ -169,14 +168,14 @@ fun FullscreenVideoPlayer(
                     modifier = Modifier
                         .size(96.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1DB954).copy(alpha = 0.15f))
-                        .border(1.5.dp, Color(0xFF1DB954), CircleShape),
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+                        .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Headphones,
                         contentDescription = null,
-                        tint = Color(0xFF1DB954),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(44.dp)
                     )
                 }
@@ -337,7 +336,7 @@ fun FullscreenVideoPlayer(
                     .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
-                Text(label, color = Color(0xFF1DB954), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(label, color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -357,7 +356,7 @@ fun FullscreenVideoPlayer(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 72.dp)
-                    .background(Color(0xFF1DB954), RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(msg, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -375,7 +374,7 @@ fun FullscreenVideoPlayer(
                     modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = Color.Black.copy(alpha = 0.78f),
-                        contentColor = Color(0xFF1DB954)
+                        contentColor = MaterialTheme.colorScheme.primary
                     ),
                     shape = RoundedCornerShape(24.dp)
                 ) {
@@ -410,11 +409,11 @@ fun FullscreenVideoPlayer(
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                                .border(1.dp, Color(0xFF1DB954).copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Timer, null, tint = Color(0xFF1DB954), modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("${sleepTimerMinutes}m", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -531,8 +530,8 @@ fun FullscreenVideoPlayer(
                             lastInteractionTime = System.currentTimeMillis()
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF1DB954),
-                            activeTrackColor = Color(0xFF1DB954),
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
                             inactiveTrackColor = Color.White.copy(alpha = 0.3f)
                         ),
                         modifier = Modifier.weight(1f).height(28.dp)
@@ -578,7 +577,7 @@ fun FullscreenVideoPlayer(
                             Icon(Icons.Default.SkipPrevious, "Sebelumnya", tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                         Box(
-                            modifier = Modifier.size(54.dp).clip(CircleShape).background(Color(0xFF1DB954)),
+                            modifier = Modifier.size(54.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
                             IconButton(onClick = {
@@ -679,8 +678,8 @@ fun FullscreenVideoPlayer(
                             valueRange = 0.25f..4.0f,
                             steps = 74,
                             colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFF1DB954),
-                                activeTrackColor = Color(0xFF1DB954),
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
                                 inactiveTrackColor = Color.White.copy(alpha = 0.3f)
                             ),
                             modifier = Modifier.fillMaxWidth()
@@ -708,7 +707,7 @@ fun FullscreenVideoPlayer(
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Color(0xFF1DB954),
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
                                         containerColor = Color.White.copy(alpha = 0.1f)
                                     )
                                 )
@@ -735,10 +734,10 @@ private fun VideoQuickPill(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(if (isActive) Color(0xFF1DB954) else Color.Black.copy(alpha = 0.62f))
+            .background(if (isActive) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.62f))
             .border(
                 width = 1.dp,
-                color = if (isActive) Color(0xFF1DB954) else Color.White.copy(alpha = 0.25f),
+                color = if (isActive) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.25f),
                 shape = RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onClick)
