@@ -33,10 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,7 +54,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-        override fun attachBaseContext(newBase: Context) {
+    override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AuraLocale.wrapContext(newBase))
     }
 
@@ -137,8 +137,10 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
             val item = ctrl.currentMediaItem
             if (item != null) {
                 miniHasMedia = true
-                miniTitle = item.mediaMetadata.title?.toString() ?: "Media Tanpa Judul"
-                miniArtist = item.mediaMetadata.artist?.toString() ?: "AuraPlayer"
+                miniTitle = item.mediaMetadata.title?.toString()
+                    ?: context.getString(R.string.player_untitled_media)
+                miniArtist = item.mediaMetadata.artist?.toString()
+                    ?: context.getString(R.string.app_name)
                 miniArtwork = item.mediaMetadata.artworkUri
                 miniIsPlaying = ctrl.isPlaying
                 val dur = ctrl.duration.coerceAtLeast(1L)
@@ -182,7 +184,10 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
                     .setUri(intentUri)
                     .setMediaMetadata(
                         MediaMetadata.Builder()
-                            .setTitle(intentUri.lastPathSegment?.substringAfterLast("/") ?: "File dari Luar")
+                            .setTitle(
+                                intentUri.lastPathSegment?.substringAfterLast("/")
+                                    ?: context.getString(R.string.main_external_file)
+                            )
                             .build()
                     ).build()
                 ctrl.setMediaItem(mediaItem)
@@ -278,14 +283,20 @@ private fun FloatingMiniPlayerBar(
     onNextClick: () -> Unit
 ) {
     val accentColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val borderColor = onSurfaceColor.copy(alpha = 0.14f)
+    val trackColor = onSurfaceColor.copy(alpha = 0.18f)
+    val mutedColor = onSurfaceColor.copy(alpha = 0.62f)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(12.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF1E1E1E))
-            .border(1.dp, Color(0xFF323232), RoundedCornerShape(14.dp))
+            .background(surfaceColor)
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(onClick = onBarClick)
     ) {
         LinearProgressIndicator(
@@ -294,7 +305,7 @@ private fun FloatingMiniPlayerBar(
                 .fillMaxWidth()
                 .height(2.5.dp),
             color = accentColor,
-            trackColor = Color(0xFF333333)
+            trackColor = trackColor
         )
 
         Row(
@@ -305,7 +316,7 @@ private fun FloatingMiniPlayerBar(
         ) {
             AsyncImage(
                 model = artworkUri,
-                contentDescription = "Mini Cover",
+                contentDescription = stringResource(R.string.player_cd_cover),
                 placeholder = painterResource(id = R.drawable.default_cover),
                 error = painterResource(id = R.drawable.default_cover),
                 fallback = painterResource(id = R.drawable.default_cover),
@@ -313,7 +324,7 @@ private fun FloatingMiniPlayerBar(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF282828))
+                    .background(surfaceVariantColor)
             )
 
             Spacer(modifier = Modifier.width(10.dp))
@@ -321,7 +332,7 @@ private fun FloatingMiniPlayerBar(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = onSurfaceColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -329,7 +340,7 @@ private fun FloatingMiniPlayerBar(
                 )
                 Text(
                     text = artist,
-                    color = Color.Gray,
+                    color = mutedColor,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -348,8 +359,8 @@ private fun FloatingMiniPlayerBar(
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = "Play/Pause",
-                    tint = Color.White,
+                    contentDescription = stringResource(R.string.player_cd_play_pause),
+                    tint = onSurfaceColor,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -360,8 +371,8 @@ private fun FloatingMiniPlayerBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.SkipNext,
-                    contentDescription = "Berikutnya",
-                    tint = Color.White,
+                    contentDescription = stringResource(R.string.player_cd_next),
+                    tint = onSurfaceColor,
                     modifier = Modifier.size(24.dp)
                 )
             }
