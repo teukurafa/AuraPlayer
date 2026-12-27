@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
@@ -87,16 +88,22 @@ fun SettingsScreen(
 
     val themeConfig by AuraThemePrefs.themeFlow.collectAsState()
     val savedSleepMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
+    val savedAutoPlayBt by auraPrefs.autoPlayBluetooth.collectAsState(initial = false)
 
     var activePage by remember { mutableStateOf(SettingsPage.MAIN) }
     var currentLang by remember { mutableStateOf(AuraLocale.getSavedLanguage(context)) }
     var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    var autoPlayBluetooth by remember { mutableStateOf(false) }
     var errorLogContent by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(savedSleepMinutes) {
         sleepTimerMinutes = savedSleepMinutes
+    }
+
+    LaunchedEffect(savedAutoPlayBt) {
+        autoPlayBluetooth = savedAutoPlayBt
     }
 
     if (activePage == SettingsPage.BATTERY) {
@@ -133,6 +140,8 @@ fun SettingsScreen(
 
     val onBgColor = MaterialTheme.colorScheme.onBackground
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     val mutedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
     val borderSubtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
@@ -295,7 +304,7 @@ fun SettingsScreen(
                             text = stringResource(R.string.theme_accent_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = primaryColor
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -354,7 +363,7 @@ fun SettingsScreen(
                             text = stringResource(R.string.theme_bg_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = primaryColor
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -374,7 +383,7 @@ fun SettingsScreen(
                                     .background(bgMode.surface)
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else borderSubtle,
+                                        color = if (isSelected) primaryColor else borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
@@ -399,7 +408,7 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (isSelected) {
-                                    Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Default.Check, null, tint = primaryColor)
                                 }
                             }
                         }
@@ -426,12 +435,12 @@ fun SettingsScreen(
                                     .padding(vertical = 4.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        if (isSelected) primaryColor.copy(alpha = 0.14f)
                                         else MaterialTheme.colorScheme.surface
                                     )
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else borderSubtle,
+                                        color = if (isSelected) primaryColor else borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
@@ -461,7 +470,7 @@ fun SettingsScreen(
                                     )
                                 }
                                 if (isSelected) {
-                                    Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Default.Check, null, tint = primaryColor)
                                 }
                             }
                         }
@@ -486,12 +495,12 @@ fun SettingsScreen(
                                     .padding(vertical = 4.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        if (isSelected) primaryColor.copy(alpha = 0.14f)
                                         else MaterialTheme.colorScheme.surface
                                     )
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else borderSubtle,
+                                        color = if (isSelected) primaryColor else borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
@@ -520,7 +529,7 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (isSelected) {
-                                    Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Default.Check, null, tint = primaryColor)
                                 }
                             }
                         }
@@ -530,12 +539,80 @@ fun SettingsScreen(
                 // === SUB-HALAMAN: AUDIO & EFEK ===
                 SettingsPage.AUDIO -> {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        val toggleAutoPlayBt: (Boolean) -> Unit = { next ->
+                            autoPlayBluetooth = next
+                            val args = Bundle().apply { putBoolean("enabled", next) }
+                            sendCommand("SET_AUTO_PLAY_BLUETOOTH", args)
+                            scope.launch {
+                                auraPrefs.setAutoPlayBluetooth(next)
+                                snackbarHostState.showSnackbar(
+                                    if (next) context.getString(R.string.audio_bt_autoplay_on_msg)
+                                    else context.getString(R.string.audio_bt_autoplay_off_msg)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, borderSubtle, RoundedCornerShape(12.dp))
+                                .clickable { toggleAutoPlayBt(!autoPlayBluetooth) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(primaryColor.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BluetoothAudio,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.audio_bt_autoplay_title),
+                                    color = onSurfaceColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.audio_bt_autoplay_desc),
+                                    color = mutedColor,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = autoPlayBluetooth,
+                                onCheckedChange = toggleAutoPlayBt,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = onPrimaryColor,
+                                    checkedTrackColor = primaryColor
+                                )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+                        HorizontalDivider(color = borderSubtle)
+                        Spacer(modifier = Modifier.height(16.dp))
+
                         Text(
                             text = stringResource(R.string.audio_reset_desc),
                             fontSize = 12.sp,
                             color = mutedColor
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         Button(
                             onClick = {
@@ -548,7 +625,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
-                            Icon(Icons.Default.Refresh, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.Refresh, null, tint = primaryColor)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(stringResource(R.string.audio_reset_btn), color = onSurfaceColor)
                         }
@@ -577,7 +654,7 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
-                                Icon(Icons.Default.ContentCopy, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.ContentCopy, null, tint = primaryColor, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(stringResource(R.string.diag_copy_btn), color = onSurfaceColor, fontSize = 12.sp)
                             }
@@ -693,7 +770,7 @@ fun SettingsScreen(
                                     text = "TEUKU FAUZI",
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = primaryColor,
                                     modifier = Modifier.padding(top = 4.dp)
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -732,7 +809,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showPrivacyDialog = false }) {
-                    Text(stringResource(R.string.action_close), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_close), color = primaryColor, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -769,7 +846,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLicensesDialog = false }) {
-                    Text(stringResource(R.string.action_close), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_close), color = primaryColor, fontWeight = FontWeight.Bold)
                 }
             }
         )
