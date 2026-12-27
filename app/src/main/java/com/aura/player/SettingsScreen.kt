@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -58,17 +59,17 @@ import kotlinx.coroutines.launch
 private const val SUPPORT_EMAIL = "auraplayer.help@gmail.com"
 private const val PRIVACY_POLICY_URL = "https://teukurafa.github.io/auraplayer-policy/privacy-policy.html"
 
-private enum class SettingsPage(val title: String) {
-    MAIN("Pengaturan"),
-    THEME("Tampilan & Tema"),
-    LANGUAGE("Bahasa"),
-    SLEEP_TIMER("Sleep Timer"),
-    AUDIO("Audio & Efek"),
-    BATTERY("Optimasi Baterai"),
-    DIAGNOSTICS("Diagnostik & Log Error"),
-    SUPPORT("Dukungan & Masukan"),
-    PRIVACY("Privasi & Legal"),
-    ABOUT("Tentang AuraPlayer")
+private enum class SettingsPage(val titleRes: Int) {
+    MAIN(R.string.settings_title),
+    THEME(R.string.settings_theme),
+    LANGUAGE(R.string.settings_language),
+    SLEEP_TIMER(R.string.settings_sleep_timer),
+    AUDIO(R.string.settings_audio),
+    BATTERY(R.string.settings_battery),
+    DIAGNOSTICS(R.string.settings_diagnostics),
+    SUPPORT(R.string.settings_support),
+    PRIVACY(R.string.settings_privacy),
+    ABOUT(R.string.settings_about)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,7 +99,6 @@ fun SettingsScreen(
         sleepTimerMinutes = savedSleepMinutes
     }
 
-    // Jika sedang membuka panduan baterai, gunakan layar penuh BatteryGuideScreen
     if (activePage == SettingsPage.BATTERY) {
         BackHandler { activePage = SettingsPage.MAIN }
         BatteryGuideScreen(onBack = { activePage = SettingsPage.MAIN })
@@ -109,14 +109,32 @@ fun SettingsScreen(
         activePage = SettingsPage.MAIN
     }
 
-    val sleepOptions = listOf("Off" to 0, "15 menit" to 15, "30 menit" to 30, "45 menit" to 45, "60 menit" to 60, "90 menit" to 90)
-    val currentSleepLabel = sleepOptions.firstOrNull { it.second == sleepTimerMinutes }?.first ?: "Off"
+    val sleepOptions = listOf(
+        stringResource(R.string.settings_sleep_off) to 0,
+        stringResource(R.string.sleep_15m) to 15,
+        stringResource(R.string.sleep_30m) to 30,
+        stringResource(R.string.sleep_45m) to 45,
+        stringResource(R.string.sleep_60m) to 60,
+        stringResource(R.string.sleep_90m) to 90
+    )
+    val currentSleepLabel = sleepOptions.firstOrNull { it.second == sleepTimerMinutes }?.first
+        ?: stringResource(R.string.settings_sleep_off)
 
     val languageOptions = listOf(
-        Triple(AuraLocale.SYSTEM, "Ikuti Sistem", "Gunakan bahasa default perangkat"),
-        Triple(AuraLocale.INDONESIAN, "Bahasa Indonesia", "Tampilkan antarmuka dalam Bahasa Indonesia"),
-        Triple(AuraLocale.ENGLISH, "English", "Display interface in English")
+        Triple(AuraLocale.SYSTEM, stringResource(R.string.lang_system), stringResource(R.string.lang_system_desc)),
+        Triple(AuraLocale.INDONESIAN, stringResource(R.string.lang_id), stringResource(R.string.lang_id_desc)),
+        Triple(AuraLocale.ENGLISH, stringResource(R.string.lang_en), stringResource(R.string.lang_en_desc))
     )
+    val currentLangLabel = when (currentLang) {
+        AuraLocale.INDONESIAN -> stringResource(R.string.lang_id)
+        AuraLocale.ENGLISH -> stringResource(R.string.lang_en)
+        else -> stringResource(R.string.lang_system)
+    }
+
+    val onBgColor = MaterialTheme.colorScheme.onBackground
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    val borderSubtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
     fun sendCommand(action: String, args: Bundle) {
         val cmd = SessionCommand(action, Bundle.EMPTY)
@@ -141,13 +159,13 @@ fun SettingsScreen(
 
     fun shareApplication() {
         val pkgName = context.packageName
-        val shareText = "Nikmati pengalaman memutar musik & video dengan Equalizer 31-Band, Lirik LRC sinkron, dan Visualizer di AuraPlayer!\n\nUnduh di Google Play Store:\nhttps://play.google.com/store/apps/details?id=$pkgName"
+        val shareText = context.getString(R.string.share_text, pkgName)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "AuraPlayer - Pemutar Musik & Video")
+            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.share_subject))
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
-        val chooser = Intent.createChooser(sendIntent, "Bagikan AuraPlayer melalui").apply {
+        val chooser = Intent.createChooser(sendIntent, context.getString(R.string.share_chooser)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(chooser) }
@@ -155,11 +173,11 @@ fun SettingsScreen(
 
     fun sendFeedbackEmail() {
         val deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})"
-        val body = "Halo Tim AuraPlayer,\n\nTuliskan saran, pertanyaan, atau laporan kendala Anda di bawah ini:\n\n\n---\nInfo Perangkat: $deviceInfo\nVersi Aplikasi: AuraPlayer v1.0.0"
+        val body = context.getString(R.string.email_body, deviceInfo)
         val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
             data = Uri.parse("mailto:")
             putExtra(Intent.EXTRA_EMAIL, arrayOf(SUPPORT_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "Masukan Pengguna - AuraPlayer v1.0.0")
+            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.email_subject))
             putExtra(Intent.EXTRA_TEXT, body)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -170,17 +188,21 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(activePage.title, fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(activePage.titleRes), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = {
                         if (activePage == SettingsPage.MAIN) onBack() else activePage = SettingsPage.MAIN
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = onBgColor
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
-                    titleContentColor = Color.White
+                    titleContentColor = onBgColor
                 )
             )
         },
@@ -193,49 +215,53 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             when (activePage) {
-                // === MENU UTAMA PENGATURAN (RINGKAS) ===
+                // === MENU UTAMA PENGATURAN ===
                 SettingsPage.MAIN -> {
                     SettingsMenuItem(
                         icon = Icons.Default.Palette,
-                        title = "Tampilan & Tema",
+                        title = stringResource(R.string.settings_theme),
                         subtitle = "${themeConfig.accent.label} • ${themeConfig.bgMode.label}",
                         onClick = { activePage = SettingsPage.THEME }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Language,
-                        title = "Bahasa",
-                        subtitle = AuraLocale.getDisplayLabel(currentLang),
+                        title = stringResource(R.string.settings_language),
+                        subtitle = currentLangLabel,
                         onClick = { activePage = SettingsPage.LANGUAGE }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Bedtime,
-                        title = "Sleep Timer",
-                        subtitle = if (sleepTimerMinutes > 0) "Aktif: $currentSleepLabel" else "Mati",
+                        title = stringResource(R.string.settings_sleep_timer),
+                        subtitle = if (sleepTimerMinutes > 0) {
+                            stringResource(R.string.settings_sleep_active, currentSleepLabel)
+                        } else {
+                            stringResource(R.string.settings_sleep_off)
+                        },
                         onClick = { activePage = SettingsPage.SLEEP_TIMER }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Equalizer,
-                        title = "Audio & Efek",
-                        subtitle = "Reset Equalizer, Bass, & Efek DSP",
+                        title = stringResource(R.string.settings_audio),
+                        subtitle = stringResource(R.string.settings_audio_subtitle),
                         onClick = { activePage = SettingsPage.AUDIO }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.BatteryChargingFull,
-                        title = "Optimasi Baterai",
-                        subtitle = "Agar musik tidak berhenti di latar belakang",
+                        title = stringResource(R.string.settings_battery),
+                        subtitle = stringResource(R.string.settings_battery_subtitle),
                         onClick = { activePage = SettingsPage.BATTERY }
                     )
 
                     HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.08f),
+                        color = borderSubtle,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                     )
 
                     SettingsMenuItem(
                         icon = Icons.Default.BugReport,
                         iconTint = Color(0xFFFFB74D),
-                        title = "Diagnostik & Log Error",
-                        subtitle = "Lihat, salin, atau hapus catatan crash lokal",
+                        title = stringResource(R.string.settings_diagnostics),
+                        subtitle = stringResource(R.string.settings_diagnostics_subtitle),
                         onClick = {
                             errorLogContent = AuraErrorLogger.readLogs(context)
                             activePage = SettingsPage.DIAGNOSTICS
@@ -243,20 +269,20 @@ fun SettingsScreen(
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.SupportAgent,
-                        title = "Dukungan & Masukan",
-                        subtitle = "Beri rating, bagikan, atau kirim email",
+                        title = stringResource(R.string.settings_support),
+                        subtitle = stringResource(R.string.settings_support_subtitle),
                         onClick = { activePage = SettingsPage.SUPPORT }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.PrivacyTip,
-                        title = "Privasi & Legal",
-                        subtitle = "Kebijakan privasi & lisensi open-source",
+                        title = stringResource(R.string.settings_privacy),
+                        subtitle = stringResource(R.string.settings_privacy_subtitle),
                         onClick = { activePage = SettingsPage.PRIVACY }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Info,
-                        title = "Tentang AuraPlayer",
-                        subtitle = "Versi 1.0.0 • Premium Edition",
+                        title = stringResource(R.string.settings_about),
+                        subtitle = stringResource(R.string.settings_about_subtitle),
                         onClick = { activePage = SettingsPage.ABOUT }
                     )
                     Spacer(modifier = Modifier.height(24.dp))
@@ -266,16 +292,16 @@ fun SettingsScreen(
                 SettingsPage.THEME -> {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
-                            text = "Warna Aksen",
+                            text = stringResource(R.string.theme_accent_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Berlaku seketika untuk tombol aktif, indikator, dan mini player.",
+                            text = stringResource(R.string.theme_accent_desc),
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = mutedColor
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -292,7 +318,7 @@ fun SettingsScreen(
                                     )
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) accent.color else Color.White.copy(alpha = 0.08f),
+                                        color = if (isSelected) accent.color else borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
@@ -306,12 +332,12 @@ fun SettingsScreen(
                                         .size(26.dp)
                                         .clip(CircleShape)
                                         .background(accent.color)
-                                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                                        .border(1.dp, onSurfaceColor.copy(alpha = 0.4f), CircleShape)
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Text(
                                     text = accent.label,
-                                    color = Color.White,
+                                    color = onSurfaceColor,
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     modifier = Modifier.weight(1f)
@@ -325,16 +351,16 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(24.dp))
 
                         Text(
-                            text = "Mode Latar Belakang",
+                            text = stringResource(R.string.theme_bg_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Pilih tingkat kegelapan layar sesuai kenyamanan mata dan baterai.",
+                            text = stringResource(R.string.theme_bg_desc),
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = mutedColor
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -348,7 +374,7 @@ fun SettingsScreen(
                                     .background(bgMode.surface)
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.08f),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
@@ -386,9 +412,9 @@ fun SettingsScreen(
                 SettingsPage.LANGUAGE -> {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
-                            text = "Pilih bahasa tampilan aplikasi. Layar akan dimuat ulang seketika untuk menerapkan perubahan.",
+                            text = stringResource(R.string.lang_page_desc),
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = mutedColor
                         )
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -405,7 +431,7 @@ fun SettingsScreen(
                                     )
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.08f),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
@@ -423,14 +449,14 @@ fun SettingsScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = label,
-                                        color = Color.White,
+                                        color = onSurfaceColor,
                                         fontSize = 14.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = desc,
-                                        color = Color.Gray,
+                                        color = mutedColor,
                                         fontSize = 11.sp
                                     )
                                 }
@@ -446,9 +472,9 @@ fun SettingsScreen(
                 SettingsPage.SLEEP_TIMER -> {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
-                            text = "Musik akan otomatis berhenti setelah waktu yang dipilih.",
+                            text = stringResource(R.string.sleep_page_desc),
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = mutedColor
                         )
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -465,7 +491,7 @@ fun SettingsScreen(
                                     )
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.08f),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
@@ -473,7 +499,11 @@ fun SettingsScreen(
                                         scope.launch {
                                             auraPrefs.setSleepTimerMinutes(minutes)
                                             snackbarHostState.showSnackbar(
-                                                if (minutes > 0) "Sleep timer diatur: $label" else "Sleep timer dimatikan"
+                                                if (minutes > 0) {
+                                                    context.getString(R.string.sleep_set_msg, label)
+                                                } else {
+                                                    context.getString(R.string.sleep_off_msg)
+                                                }
                                             )
                                         }
                                         val args = Bundle().apply { putInt("minutes", minutes) }
@@ -484,7 +514,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = label,
-                                    color = Color.White,
+                                    color = onSurfaceColor,
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     modifier = Modifier.weight(1f)
@@ -501,9 +531,9 @@ fun SettingsScreen(
                 SettingsPage.AUDIO -> {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
-                            text = "Kembalikan seluruh pengaturan Equalizer, Bass Boost, Virtualizer, dan Reverb ke posisi netral (Flat).",
+                            text = stringResource(R.string.audio_reset_desc),
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = mutedColor
                         )
                         Spacer(modifier = Modifier.height(16.dp))
 
@@ -511,7 +541,7 @@ fun SettingsScreen(
                             onClick = {
                                 scope.launch {
                                     auraPrefs.resetAllEffects()
-                                    snackbarHostState.showSnackbar("Semua efek audio direset ke netral")
+                                    snackbarHostState.showSnackbar(context.getString(R.string.audio_reset_msg))
                                 }
                                 onResetEffects()
                             },
@@ -520,7 +550,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.Refresh, null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Reset Semua Efek Audio", color = Color.White)
+                            Text(stringResource(R.string.audio_reset_btn), color = onSurfaceColor)
                         }
                     }
                 }
@@ -529,9 +559,9 @@ fun SettingsScreen(
                 SettingsPage.DIAGNOSTICS -> {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
-                            text = "Catatan crash dan error lokal untuk mempermudah pelacakan masalah.",
+                            text = stringResource(R.string.diag_page_desc),
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = mutedColor
                         )
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -540,7 +570,7 @@ fun SettingsScreen(
                                 onClick = {
                                     clipboardManager.setText(AnnotatedString(errorLogContent))
                                     scope.launch {
-                                        snackbarHostState.showSnackbar("Log error disalin ke clipboard")
+                                        snackbarHostState.showSnackbar(context.getString(R.string.diag_copied_msg))
                                     }
                                 },
                                 enabled = errorLogContent.isNotBlank(),
@@ -549,7 +579,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Default.ContentCopy, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Salin Log", color = Color.White, fontSize = 12.sp)
+                                Text(stringResource(R.string.diag_copy_btn), color = onSurfaceColor, fontSize = 12.sp)
                             }
 
                             Button(
@@ -557,7 +587,7 @@ fun SettingsScreen(
                                     AuraErrorLogger.clearLogs(context)
                                     errorLogContent = ""
                                     scope.launch {
-                                        snackbarHostState.showSnackbar("Log error berhasil dibersihkan")
+                                        snackbarHostState.showSnackbar(context.getString(R.string.diag_cleared_msg))
                                     }
                                 },
                                 enabled = errorLogContent.isNotBlank(),
@@ -566,7 +596,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Hapus Log", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                                Text(stringResource(R.string.diag_clear_btn), color = Color(0xFFFF6B6B), fontSize = 12.sp)
                             }
                         }
 
@@ -579,11 +609,11 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = if (errorLogContent.isBlank()) {
-                                    "Belum ada catatan error atau crash. Aplikasi berjalan lancar."
+                                    stringResource(R.string.diag_empty)
                                 } else {
                                     errorLogContent
                                 },
-                                color = if (errorLogContent.isBlank()) Color.Gray else Color.LightGray,
+                                color = if (errorLogContent.isBlank()) mutedColor else onSurfaceColor.copy(alpha = 0.85f),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 lineHeight = 16.sp,
@@ -599,19 +629,19 @@ fun SettingsScreen(
                     SettingsMenuItem(
                         icon = Icons.Default.Star,
                         iconTint = Color(0xFFFFD700),
-                        title = "Beri Rating 5 Bintang",
-                        subtitle = "Buka halaman AuraPlayer di Google Play Store",
+                        title = stringResource(R.string.support_rate_title),
+                        subtitle = stringResource(R.string.support_rate_subtitle),
                         onClick = { openPlayStoreRating() }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Share,
-                        title = "Bagikan Aplikasi",
-                        subtitle = "Rekomendasikan AuraPlayer ke teman",
+                        title = stringResource(R.string.support_share_title),
+                        subtitle = stringResource(R.string.support_share_subtitle),
                         onClick = { shareApplication() }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Email,
-                        title = "Kirim Saran / Laporkan Kendala",
+                        title = stringResource(R.string.support_email_title),
                         subtitle = SUPPORT_EMAIL,
                         onClick = { sendFeedbackEmail() }
                     )
@@ -621,15 +651,15 @@ fun SettingsScreen(
                 SettingsPage.PRIVACY -> {
                     SettingsMenuItem(
                         icon = Icons.Default.PrivacyTip,
-                        title = "Kebijakan Privasi",
-                        subtitle = "Pemrosesan 100% lokal tanpa pengumpulan data",
+                        title = stringResource(R.string.privacy_policy_title),
+                        subtitle = stringResource(R.string.privacy_policy_subtitle),
                         onClick = { showPrivacyDialog = true }
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Code,
-                        iconTint = Color.LightGray,
-                        title = "Lisensi Pustaka Open-Source",
-                        subtitle = "Daftar pustaka yang digunakan AuraPlayer",
+                        iconTint = mutedColor,
+                        title = stringResource(R.string.licenses_title),
+                        subtitle = stringResource(R.string.licenses_subtitle),
                         onClick = { showLicensesDialog = true }
                     )
                 }
@@ -653,12 +683,12 @@ fun SettingsScreen(
                                     .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("AuraPlayer v1.0.0", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("AuraPlayer v1.0.0", color = onSurfaceColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text("Pemutar audio & video premium all-in-one.", fontSize = 13.sp, color = Color.Gray)
+                                Text(stringResource(R.string.about_tagline), fontSize = 13.sp, color = mutedColor)
                                 Spacer(modifier = Modifier.height(24.dp))
 
-                                Text(text = "Created by", fontSize = 12.sp, color = Color.Gray)
+                                Text(text = stringResource(R.string.about_created_by), fontSize = 12.sp, color = mutedColor)
                                 Text(
                                     text = "TEUKU FAUZI",
                                     fontSize = 26.sp,
@@ -668,7 +698,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "✦ Premium Edition ✦",
+                                    text = stringResource(R.string.about_edition),
                                     fontSize = 13.sp,
                                     color = Color(0xFFFFD700),
                                     fontWeight = FontWeight.Medium
@@ -686,25 +716,15 @@ fun SettingsScreen(
     if (showPrivacyDialog) {
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
-            containerColor = Color(0xFF222222),
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
-                Text("Kebijakan Privasi AuraPlayer", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.privacy_dialog_title), color = onSurfaceColor, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "Pembaruan Terakhir: Desember 2026\n\n" +
-                            "1. Pemrosesan Lokal 100% Offline\n" +
-                            "AuraPlayer memindai dan memutar berkas audio serta video yang tersimpan secara lokal di perangkat Anda. Seluruh daftar putar, lirik (.LRC), bookmark, dan pengaturan equalizer disimpan secara lokal di memori internal aplikasi.\n\n" +
-                            "2. Tidak Ada Pengumpulan Data Pribadi\n" +
-                            "Kami tidak mengumpulkan, menyimpan, menjual, maupun mengirimkan berkas media, riwayat pemutaran, atau data identitas pribadi Anda ke server eksternal mana pun.\n\n" +
-                            "3. Penggunaan Izin Perangkat\n" +
-                            "• Akses Media (Audio & Video): Hanya digunakan untuk menampilkan dan memutar koleksi lagu serta video di perangkat Anda.\n" +
-                            "• Notifikasi & Layanan Latar Belakang: Digunakan agar musik tetap berjalan saat layar mati dan menampilkan kontrol pemutar di layar kunci.\n" +
-                            "• Ubah Pengaturan Audio: Digunakan untuk memproses Equalizer 31-Band, Bass Boost, dan Virtualizer secara real-time.\n\n" +
-                            "4. Kontak Pengembang\n" +
-                            "Pertanyaan mengenai privasi dapat dikirimkan ke: $SUPPORT_EMAIL",
-                        color = Color.LightGray,
+                        text = stringResource(R.string.privacy_dialog_body, SUPPORT_EMAIL),
+                        color = onSurfaceColor.copy(alpha = 0.85f),
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
@@ -712,7 +732,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showPrivacyDialog = false }) {
-                    Text("Tutup", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_close), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -722,9 +742,9 @@ fun SettingsScreen(
                     }
                     runCatching { context.startActivity(intent) }
                 }) {
-                    Icon(Icons.Default.OpenInBrowser, null, tint = Color.Gray, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.OpenInBrowser, null, tint = mutedColor, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Versi Web", color = Color.Gray)
+                    Text(stringResource(R.string.privacy_web_version), color = mutedColor)
                 }
             }
         )
@@ -733,23 +753,15 @@ fun SettingsScreen(
     if (showLicensesDialog) {
         AlertDialog(
             onDismissRequest = { showLicensesDialog = false },
-            containerColor = Color(0xFF222222),
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
-                Text("Lisensi Pustaka Open-Source", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.licenses_title), color = onSurfaceColor, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "AuraPlayer dibangun menggunakan pustaka perangkat lunak sumber terbuka berikut:\n\n" +
-                            "• AndroidX Media3 (ExoPlayer & MediaSession) — Apache License 2.0\n" +
-                            "• Jetpack Compose & Material 3 — Apache License 2.0\n" +
-                            "• AndroidX Room & DataStore — Apache License 2.0\n" +
-                            "• Coil Image Loading — Apache License 2.0\n" +
-                            "• Kotlin Coroutines — Apache License 2.0\n" +
-                            "• JAudioTagger — LGPL License\n" +
-                            "• mp3agic — MIT License\n" +
-                            "• Compose Reorderable — Apache License 2.0",
-                        color = Color.LightGray,
+                        text = stringResource(R.string.licenses_dialog_body),
+                        color = onSurfaceColor.copy(alpha = 0.85f),
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
@@ -757,7 +769,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLicensesDialog = false }) {
-                    Text("Tutup", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_close), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -772,6 +784,9 @@ private fun SettingsMenuItem(
     iconTint: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit
 ) {
+    val onSurfaceColor = MaterialTheme.colorScheme.onBackground
+    val mutedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -797,7 +812,7 @@ private fun SettingsMenuItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = onSurfaceColor,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -806,7 +821,7 @@ private fun SettingsMenuItem(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = Color.Gray,
+                color = mutedColor,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -815,7 +830,7 @@ private fun SettingsMenuItem(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color.Gray
+            tint = mutedColor
         )
     }
 }
