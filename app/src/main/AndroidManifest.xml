@@ -40,6 +40,21 @@
             </intent-filter>
         </receiver>
 
+                <receiver
+            android:name=".AuraWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.aura.player.ACTION_WIDGET_PLAY_PAUSE" />
+                <action android:name="com.aura.player.ACTION_WIDGET_NEXT" />
+                <action android:name="com.aura.player.ACTION_WIDGET_PREV" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/aura_widget_info" />
+        </receiver>
+
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
