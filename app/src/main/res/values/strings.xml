@@ -485,4 +485,10 @@
     <string name="audio_skip_silence_desc">Automatically skip long silent sections in songs, podcasts, or recordings</string>
     <string name="audio_skip_silence_on_msg">Skip Silence enabled</string>
     <string name="audio_skip_silence_off_msg">Skip Silence disabled</string>
+
+        <!-- Volume Normalization -->
+    <string name="audio_normalize_title">Volume Normalization</string>
+    <string name="audio_normalize_desc">Balance loudness levels across tracks using dynamic loudness enhancement</string>
+    <string name="audio_normalize_on_msg">Volume Normalization enabled</string>
+    <string name="audio_normalize_off_msg">Volume Normalization disabled</string>
 </resources>
