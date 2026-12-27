@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,14 +41,26 @@ fun PlaylistScreen(
     val repo = remember { PlaylistRepository(context) }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val onBackgroundColor = MaterialTheme.colorScheme.onBackground
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val errorColor = MaterialTheme.colorScheme.error
+    val mutedColor = onBackgroundColor.copy(alpha = 0.62f)
+    val subtleMutedColor = onBackgroundColor.copy(alpha = 0.45f)
+    val dividerColor = onBackgroundColor.copy(alpha = 0.12f)
+
     var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
-    
+
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
-    
+
     DisposableEffect(controller) {
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -68,29 +81,57 @@ fun PlaylistScreen(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = { Text("Playlist Saya", fontWeight = FontWeight.Bold) },
+                    title = {
+                        Text(
+                            stringResource(R.string.pl_title),
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                stringResource(R.string.action_back),
+                                tint = onBackgroundColor
+                            )
                         }
                     },
                     actions = {
                         IconButton(onClick = { showCreateDialog = true }) {
-                            Icon(Icons.Default.Add, "Buat Playlist", tint = Color.White)
+                            Icon(
+                                Icons.Default.Add,
+                                stringResource(R.string.pl_create_cd),
+                                tint = onBackgroundColor
+                            )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = onBackgroundColor
+                    )
                 )
             },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = backgroundColor
         ) { padding ->
             if (playlists.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.PlaylistPlay, null, tint = Color.Gray, modifier = Modifier.size(64.dp))
+                        Icon(
+                            Icons.Default.PlaylistPlay,
+                            null,
+                            tint = mutedColor,
+                            modifier = Modifier.size(64.dp)
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Belum ada playlist", color = Color.Gray)
-                        Text("Tekan + untuk membuat playlist baru", color = Color.DarkGray, fontSize = 12.sp)
+                        Text(stringResource(R.string.pl_empty_title), color = mutedColor)
+                        Text(
+                            stringResource(R.string.pl_empty_subtitle),
+                            color = subtleMutedColor,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             } else {
@@ -103,21 +144,36 @@ fun PlaylistScreen(
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.QueueMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
+                            Icon(
+                                Icons.Default.QueueMusic,
+                                null,
+                                tint = primaryColor,
+                                modifier = Modifier.size(40.dp)
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(playlist.name, color = Color.White, fontWeight = FontWeight.Medium)
+                                Text(
+                                    playlist.name,
+                                    color = onBackgroundColor,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                             IconButton(onClick = {
                                 scope.launch {
                                     repo.deletePlaylist(playlist.id)
-                                    snackbarHostState.showSnackbar("Playlist \"${playlist.name}\" dihapus")
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.pl_deleted_snack, playlist.name)
+                                    )
                                 }
                             }) {
-                                Icon(Icons.Default.Delete, "Hapus", tint = Color(0xFFFF6B6B))
+                                Icon(
+                                    Icons.Default.Delete,
+                                    stringResource(R.string.pl_delete_cd),
+                                    tint = errorColor
+                                )
                             }
                         }
-                        Divider(color = Color(0xFF282828))
+                        HorizontalDivider(color = dividerColor)
                     }
                 }
             }
@@ -125,11 +181,11 @@ fun PlaylistScreen(
     } else {
         val playlist = selectedPlaylist!!
         var items by remember { mutableStateOf<List<PlaylistItemEntity>>(emptyList()) }
-        
+
         LaunchedEffect(playlist.id) {
             repo.getItems(playlist.id).collectLatest { items = it }
         }
-        
+
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -137,7 +193,11 @@ fun PlaylistScreen(
                     title = { Text(playlist.name, fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = { selectedPlaylist = null }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                stringResource(R.string.action_back),
+                                tint = onBackgroundColor
+                            )
                         }
                     },
                     actions = {
@@ -159,25 +219,43 @@ fun PlaylistScreen(
                                 controller?.prepare()
                                 controller?.play()
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Memutar ${items.size} media dari \"${playlist.name}\"")
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(
+                                            R.string.pl_playing_all_snack,
+                                            items.size,
+                                            playlist.name
+                                        )
+                                    )
                                 }
                             } else {
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Playlist masih kosong")
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.pl_empty_items)
+                                    )
                                 }
                             }
                         }) {
-                            Icon(Icons.Default.PlayArrow, "Putar Semua", tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                stringResource(R.string.lib_play_all),
+                                tint = primaryColor
+                            )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = onBackgroundColor
+                    )
                 )
             },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = backgroundColor
         ) { padding ->
             if (items.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    Text("Playlist masih kosong", color = Color.Gray)
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(stringResource(R.string.pl_empty_items), color = mutedColor)
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -187,7 +265,7 @@ fun PlaylistScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) 
+                                    if (isThisPlaying) primaryColor.copy(alpha = 0.15f)
                                     else Color.Transparent
                                 )
                                 .clickable {
@@ -215,7 +293,10 @@ fun PlaylistScreen(
                                 AsyncImage(
                                     model = item.albumArtUri,
                                     contentDescription = null,
-                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(surfaceVariantColor),
                                     contentScale = ContentScale.Crop
                                 )
                                 if (isThisPlaying) {
@@ -237,10 +318,10 @@ fun PlaylistScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        item.title, 
-                                        color = if (isThisPlaying) MaterialTheme.colorScheme.primary else Color.White,
+                                        item.title,
+                                        color = if (isThisPlaying) primaryColor else onBackgroundColor,
                                         fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1, 
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
@@ -252,18 +333,31 @@ fun PlaylistScreen(
                                         )
                                     }
                                 }
-                                Text(item.artist, color = Color.Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    item.artist,
+                                    color = mutedColor,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             IconButton(onClick = {
                                 scope.launch {
                                     repo.removeItem(item.id)
-                                    snackbarHostState.showSnackbar("Dihapus dari playlist: ${item.title}")
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.pl_item_removed_snack, item.title)
+                                    )
                                 }
                             }) {
-                                Icon(Icons.Default.Close, "Hapus", tint = Color.Gray, modifier = Modifier.size(20.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    stringResource(R.string.pl_delete_cd),
+                                    tint = mutedColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
-                        Divider(color = Color(0xFF282828))
+                        HorizontalDivider(color = dividerColor)
                     }
                 }
             }
@@ -273,17 +367,22 @@ fun PlaylistScreen(
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            containerColor = Color(0xFF282828),
-            title = { Text("Buat Playlist Baru", color = Color.White) },
+            containerColor = surfaceColor,
+            title = {
+                Text(
+                    stringResource(R.string.pl_create_dialog_title),
+                    color = onSurfaceColor
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
-                    label = { Text("Nama Playlist") },
+                    label = { Text(stringResource(R.string.pl_name_label)) },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                        focusedTextColor = onSurfaceColor,
+                        unfocusedTextColor = onSurfaceColor,
+                        focusedBorderColor = primaryColor
                     )
                 )
             },
@@ -296,15 +395,27 @@ fun PlaylistScreen(
                                 repo.createPlaylist(trimmedName)
                                 newPlaylistName = ""
                                 showCreateDialog = false
-                                snackbarHostState.showSnackbar("Playlist \"$trimmedName\" dibuat")
+                                snackbarHostState.showSnackbar(
+                                    context.getString(R.string.pl_created_snack, trimmedName)
+                                )
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("Buat", color = Color.Black) }
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
+                ) {
+                    Text(stringResource(R.string.pl_create_btn), color = onPrimaryColor)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Batal", color = Color.Gray) }
+                TextButton(onClick = { showCreateDialog = false }) {
+                    Text(
+                        stringResource(R.string.tag_cancel),
+                        color = onSurfaceColor.copy(alpha = 0.65f)
+                    )
+                }
             }
         )
     }
