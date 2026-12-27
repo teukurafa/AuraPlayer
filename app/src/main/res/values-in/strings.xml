@@ -228,6 +228,34 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Studio Tag & Sampul -->
+    <string name="tag_dialog_title">Tag &amp; Cover Studio</string>
+    <string name="tag_cover_section_title">Gambar Album / Sampul</string>
+    <string name="tag_cover_preview_cd">Pratinjau Cover</string>
+    <string name="tag_cover_default_cd">Default Cover</string>
+    <string name="tag_cover_status_remove">Akan dihapus saat disimpan</string>
+    <string name="tag_cover_status_new">Gambar baru siap disimpan</string>
+    <string name="tag_cover_status_available">Sampul tersedia</string>
+    <string name="tag_cover_status_default">Menggunakan sampul bawaan</string>
+    <string name="tag_cover_change">Ganti</string>
+    <string name="tag_cover_remove">Hapus</string>
+    <string name="tag_cover_load_error">Gagal memuat gambar sampul dari galeri.</string>
+    <string name="tag_field_title">Judul</string>
+    <string name="tag_field_artist">Artis</string>
+    <string name="tag_field_album">Album</string>
+    <string name="tag_field_album_artist">Artis Album</string>
+    <string name="tag_field_year">Tahun</string>
+    <string name="tag_field_genre">Genre</string>
+    <string name="tag_field_track">No. Trek</string>
+    <string name="tag_field_disc">No. Disk</string>
+    <string name="tag_field_composer">Komposer</string>
+    <string name="tag_field_comment">Komentar / Catatan</string>
+    <string name="tag_save_error">Gagal menyimpan tag.</string>
+    <string name="tag_saving">Menyimpan...</string>
+    <string name="tag_save">Simpan</string>
+    <string name="tag_cancel">Batal</string>
+
+
         <!-- Izin -->
     <string name="perm_notif_title">Izin Notifikasi</string>
     <string name="perm_notif_desc">Menampilkan kontrol pemutar musik dan video di bilah notifikasi serta layar kunci.</string>
