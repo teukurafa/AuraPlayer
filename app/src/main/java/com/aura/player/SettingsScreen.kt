@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BluetoothAudio
@@ -91,12 +92,14 @@ fun SettingsScreen(
     val savedSleepMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
     val savedAutoPlayBt by auraPrefs.autoPlayBluetooth.collectAsState(initial = false)
     val savedSkipSilence by auraPrefs.skipSilenceEnabled.collectAsState(initial = false)
+    val savedVolumeNormalize by auraPrefs.volumeNormalizeEnabled.collectAsState(initial = false)
 
     var activePage by remember { mutableStateOf(SettingsPage.MAIN) }
     var currentLang by remember { mutableStateOf(AuraLocale.getSavedLanguage(context)) }
     var sleepTimerMinutes by remember { mutableIntStateOf(0) }
     var autoPlayBluetooth by remember { mutableStateOf(false) }
     var skipSilenceEnabled by remember { mutableStateOf(false) }
+    var volumeNormalizeEnabled by remember { mutableStateOf(false) }
     var errorLogContent by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -111,6 +114,10 @@ fun SettingsScreen(
 
     LaunchedEffect(savedSkipSilence) {
         skipSilenceEnabled = savedSkipSilence
+    }
+
+    LaunchedEffect(savedVolumeNormalize) {
+        volumeNormalizeEnabled = savedVolumeNormalize
     }
 
     if (activePage == SettingsPage.BATTERY) {
@@ -559,56 +566,13 @@ fun SettingsScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, borderSubtle, RoundedCornerShape(12.dp))
-                                .clickable { toggleAutoPlayBt(!autoPlayBluetooth) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(primaryColor.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.BluetoothAudio,
-                                    contentDescription = null,
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.audio_bt_autoplay_title),
-                                    color = onSurfaceColor,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = stringResource(R.string.audio_bt_autoplay_desc),
-                                    color = mutedColor,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = autoPlayBluetooth,
-                                onCheckedChange = toggleAutoPlayBt,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = onPrimaryColor,
-                                    checkedTrackColor = primaryColor
-                                )
-                            )
-                        }
+                        AudioToggleCard(
+                            icon = Icons.Default.BluetoothAudio,
+                            title = stringResource(R.string.audio_bt_autoplay_title),
+                            description = stringResource(R.string.audio_bt_autoplay_desc),
+                            checked = autoPlayBluetooth,
+                            onCheckedChange = toggleAutoPlayBt
+                        )
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -625,56 +589,36 @@ fun SettingsScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, borderSubtle, RoundedCornerShape(12.dp))
-                                .clickable { toggleSkipSilence(!skipSilenceEnabled) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(primaryColor.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FastForward,
-                                    contentDescription = null,
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(20.dp)
+                        AudioToggleCard(
+                            icon = Icons.Default.FastForward,
+                            title = stringResource(R.string.audio_skip_silence_title),
+                            description = stringResource(R.string.audio_skip_silence_desc),
+                            checked = skipSilenceEnabled,
+                            onCheckedChange = toggleSkipSilence
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val toggleVolumeNormalize: (Boolean) -> Unit = { next ->
+                            volumeNormalizeEnabled = next
+                            val args = Bundle().apply { putBoolean("enabled", next) }
+                            sendCommand("SET_VOLUME_NORMALIZE", args)
+                            scope.launch {
+                                auraPrefs.setVolumeNormalizeEnabled(next)
+                                snackbarHostState.showSnackbar(
+                                    if (next) context.getString(R.string.audio_normalize_on_msg)
+                                    else context.getString(R.string.audio_normalize_off_msg)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.audio_skip_silence_title),
-                                    color = onSurfaceColor,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = stringResource(R.string.audio_skip_silence_desc),
-                                    color = mutedColor,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = skipSilenceEnabled,
-                                onCheckedChange = toggleSkipSilence,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = onPrimaryColor,
-                                    checkedTrackColor = primaryColor
-                                )
-                            )
                         }
+
+                        AudioToggleCard(
+                            icon = Icons.AutoMirrored.Filled.VolumeUp,
+                            title = stringResource(R.string.audio_normalize_title),
+                            description = stringResource(R.string.audio_normalize_desc),
+                            checked = volumeNormalizeEnabled,
+                            onCheckedChange = toggleVolumeNormalize
+                        )
 
                         Spacer(modifier = Modifier.height(20.dp))
                         HorizontalDivider(color = borderSubtle)
@@ -922,6 +866,72 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_close), color = primaryColor, fontWeight = FontWeight.Bold)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun AudioToggleCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    val borderSubtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, borderSubtle, RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(primaryColor.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = primaryColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = onSurfaceColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = description,
+                color = mutedColor,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = onPrimaryColor,
+                checkedTrackColor = primaryColor
+            )
         )
     }
 }
