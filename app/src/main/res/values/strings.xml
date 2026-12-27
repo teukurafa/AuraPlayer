@@ -75,7 +75,7 @@
     <string name="video_aspect_cd">Aspect Ratio</string>
     <string name="video_rotate_cd">Rotate Screen</string>
 
-    <!-- Visualizer -->
+        <!-- Visualizer -->
     <string name="vis_settings_title">Visualizer Pro Settings</string>
     <string name="vis_fullscreen">Fullscreen</string>
     <string name="vis_style_title">Visualizer Style</string>
@@ -83,6 +83,22 @@
     <string name="vis_theme_title">Color &amp; Glow Theme</string>
     <string name="vis_intensity">Overlay Intensity / Opacity</string>
     <string name="vis_sensitivity">Wave Sensitivity</string>
+    <string name="vis_style_spectrum">Spectrum Bars</string>
+    <string name="vis_style_mirror">Mirror Wave</string>
+    <string name="vis_style_halo">Circular Halo</string>
+    <string name="vis_style_nebula">Nebula Particles</string>
+    <string name="vis_style_silk">Silk Wave</string>
+    <string name="vis_style_off">Disabled</string>
+    <string name="vis_place_both">Album + Seekbar</string>
+    <string name="vis_place_album">Album Overlay Only</string>
+    <string name="vis_place_seekbar">Poweramp Seekbar Only</string>
+    <string name="vis_place_hide">Hidden</string>
+    <string name="vis_stage_close">Close Fullscreen</string>
+    <string name="vis_stage_title">AURA VISUAL STAGE</string>
+    <string name="vis_stage_fallback">Spectrum</string>
+    <string name="vis_stage_settings">Visualizer Settings</string>
+    <string name="vis_album_cover_cd">Album Cover</string>
+
 
     <!-- Settings Pages -->
     <string name="settings_title">Settings</string>
