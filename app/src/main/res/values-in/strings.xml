@@ -459,4 +459,18 @@
     <string name="perm_media_desc">Memindai file lagu dan video lokal di perangkat Anda agar siap diputar.</string>
     <string name="perm_allow">Izinkan</string>
     <string name="perm_later">Nanti Saja</string>
+
+        <!-- True Crossfade -->
+    <string name="crossfade_title">True Crossfade</string>
+    <string name="crossfade_subtitle">Overlap dua lagu secara halus dengan DSP tersinkron</string>
+    <string name="crossfade_status_on">AKTIF</string>
+    <string name="crossfade_status_off">MATI</string>
+    <string name="crossfade_off">Mati</string>
+    <string name="crossfade_seconds_short">%1$ds</string>
+    <string name="crossfade_seconds_label">%1$d detik</string>
+    <string name="crossfade_fade_out_label">Fade-Out (Akhir Lagu)</string>
+    <string name="crossfade_fade_in_label">Fade-In (Awal Lagu Berikutnya)</string>
+    <string name="crossfade_smooth_title">Kurva Halus (Equal-Power)</string>
+    <string name="crossfade_smooth_desc">Volume turun/naik secara logaritmik agar terasa natural</string>
+    <string name="crossfade_done">Selesai</string>
 </resources>
