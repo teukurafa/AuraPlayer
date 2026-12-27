@@ -227,6 +227,42 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- DSP Studio Pro -->
+    <string name="dsp_pro_badge">AURA DSP STUDIO PRO</string>
+    <string name="dsp_sheet_title">31-Band EQ &amp; Studio Reverb</string>
+    <string name="dsp_status_active">ACTIVE</string>
+    <string name="dsp_status_bypass">BYPASS</string>
+    <string name="dsp_tab_eq">31-Band EQ</string>
+    <string name="dsp_tab_reverb">Reverb &amp; Echo</string>
+    <string name="dsp_tab_bass">Bass &amp; Stage</string>
+    <string name="dsp_preset_audiophile">Audiophile Preset (%1$s)</string>
+    <string name="dsp_preset_custom">Custom</string>
+    <string name="dsp_eq_scroll_hint">Scroll 31 Frequency Bands (20Hz – 20kHz)</string>
+    <string name="dsp_eq_range_hint">-15 dB to +15 dB</string>
+    <string name="dsp_room_presets_title">Quick Room Reverb Presets</string>
+    <string name="dsp_room_dry">Dry (Off)</string>
+    <string name="dsp_room_studio">Bedroom Studio</string>
+    <string name="dsp_room_hall">Mosque / Hall</string>
+    <string name="dsp_room_stadium">Concert Stadium</string>
+    <string name="dsp_room_karaoke">Karaoke Echo</string>
+    <string name="dsp_reverb_mix">Reverb Amount (Wet / Dry Mix)</string>
+    <string name="dsp_reverb_room_size">Room Size &amp; Decay Tail</string>
+    <string name="dsp_reverb_damping">High-Frequency Damping</string>
+    <string name="dsp_echo_delay">Stereo Echo Delay</string>
+    <string name="dsp_sub_bass">Sub-Bass Harmonic Boost (68Hz)</string>
+    <string name="dsp_stereo_widener">Stereo Widener (3D Stage)</string>
+    <string name="dsp_preamp_gain">Pre-Amp Master Gain</string>
+    <string name="dsp_balance_left">Left %1$d%%</string>
+    <string name="dsp_balance_right">Right %1$d%%</string>
+    <string name="dsp_balance_center">Center (0%)</string>
+    <string name="dsp_stereo_balance">Channel Balance (L/R)</string>
+    <string name="dsp_limiter_title">Anti-Clipping Limiter</string>
+    <string name="dsp_limiter_desc">Prevents distortion when Bass &amp; EQ are high</string>
+    <string name="dsp_reset_snackbar">DSP effects reset to Flat</string>
+    <string name="dsp_reset_flat">Reset Flat</string>
+    <string name="dsp_done">Done</string>
+
+
         <!-- Lyrics Editor -->
     <string name="lyrics_editor_title">Lyrics — %1$s</string>
     <string name="lyrics_mark_time">Mark Time</string>
