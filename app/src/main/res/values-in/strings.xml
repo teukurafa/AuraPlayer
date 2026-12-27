@@ -11,6 +11,7 @@
     <string name="action_lyrics">Lirik</string>
     <string name="action_effects">Efek Audio</string>
     <string name="action_close">Tutup</string>
+    <string name="action_back">Kembali</string>
 
     <!-- Kontrol Pemutar -->
     <string name="player_tap_library">Tekan Pustaka</string>
@@ -36,9 +37,90 @@
     <string name="vis_intensity">Intensitas / Opasitas Overlay</string>
     <string name="vis_sensitivity">Sensitivitas Gelombang</string>
 
-    <!-- Pengaturan Bahasa -->
+    <!-- Halaman Pengaturan -->
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_theme">Tampilan &amp; Tema</string>
     <string name="settings_language">Bahasa</string>
+    <string name="settings_sleep_timer">Sleep Timer</string>
+    <string name="settings_audio">Audio &amp; Efek</string>
+    <string name="settings_battery">Optimasi Baterai</string>
+    <string name="settings_diagnostics">Diagnostik &amp; Log Error</string>
+    <string name="settings_support">Dukungan &amp; Masukan</string>
+    <string name="settings_privacy">Privasi &amp; Legal</string>
+    <string name="settings_about">Tentang AuraPlayer</string>
+
+    <!-- Subjudul Menu Utama -->
+    <string name="settings_sleep_active">Aktif: %1$s</string>
+    <string name="settings_sleep_off">Mati</string>
+    <string name="settings_audio_subtitle">Reset Equalizer, Bass, &amp; Efek DSP</string>
+    <string name="settings_battery_subtitle">Agar musik tidak berhenti di latar belakang</string>
+    <string name="settings_diagnostics_subtitle">Lihat, salin, atau hapus catatan crash lokal</string>
+    <string name="settings_support_subtitle">Beri rating, bagikan, atau kirim email</string>
+    <string name="settings_privacy_subtitle">Kebijakan privasi &amp; lisensi open-source</string>
+    <string name="settings_about_subtitle">Versi 1.0.0 • Premium Edition</string>
+
+    <!-- Sub-halaman Tema -->
+    <string name="theme_accent_title">Warna Aksen</string>
+    <string name="theme_accent_desc">Berlaku seketika untuk tombol aktif, indikator, dan mini player.</string>
+    <string name="theme_bg_title">Mode Latar Belakang</string>
+    <string name="theme_bg_desc">Pilih tingkat kegelapan layar sesuai kenyamanan mata dan baterai.</string>
+
+    <!-- Sub-halaman Bahasa -->
     <string name="lang_system">Ikuti Sistem</string>
+    <string name="lang_system_desc">Gunakan bahasa default perangkat</string>
     <string name="lang_id">Bahasa Indonesia</string>
+    <string name="lang_id_desc">Tampilkan antarmuka dalam Bahasa Indonesia</string>
     <string name="lang_en">English</string>
+    <string name="lang_en_desc">Display interface in English</string>
+    <string name="lang_page_desc">Pilih bahasa tampilan aplikasi. Layar akan dimuat ulang seketika untuk menerapkan perubahan.</string>
+
+    <!-- Sub-halaman Sleep Timer -->
+    <string name="sleep_page_desc">Musik akan otomatis berhenti setelah waktu yang dipilih.</string>
+    <string name="sleep_15m">15 menit</string>
+    <string name="sleep_30m">30 menit</string>
+    <string name="sleep_45m">45 menit</string>
+    <string name="sleep_60m">60 menit</string>
+    <string name="sleep_90m">90 menit</string>
+    <string name="sleep_set_msg">Sleep timer diatur: %1$s</string>
+    <string name="sleep_off_msg">Sleep timer dimatikan</string>
+
+    <!-- Sub-halaman Audio -->
+    <string name="audio_reset_desc">Kembalikan seluruh pengaturan Equalizer, Bass Boost, Virtualizer, dan Reverb ke posisi netral (Flat).</string>
+    <string name="audio_reset_btn">Reset Semua Efek Audio</string>
+    <string name="audio_reset_msg">Semua efek audio direset ke netral</string>
+
+    <!-- Sub-halaman Diagnostik -->
+    <string name="diag_page_desc">Catatan crash dan error lokal untuk mempermudah pelacakan masalah.</string>
+    <string name="diag_copy_btn">Salin Log</string>
+    <string name="diag_clear_btn">Hapus Log</string>
+    <string name="diag_copied_msg">Log error disalin ke clipboard</string>
+    <string name="diag_cleared_msg">Log error berhasil dibersihkan</string>
+    <string name="diag_empty">Belum ada catatan error atau crash. Aplikasi berjalan lancar.</string>
+
+    <!-- Dukungan & Bagikan -->
+    <string name="support_rate_title">Beri Rating 5 Bintang</string>
+    <string name="support_rate_subtitle">Buka halaman AuraPlayer di Google Play Store</string>
+    <string name="support_share_title">Bagikan Aplikasi</string>
+    <string name="support_share_subtitle">Rekomendasikan AuraPlayer ke teman</string>
+    <string name="support_email_title">Kirim Saran / Laporkan Kendala</string>
+    <string name="share_subject">AuraPlayer - Pemutar Musik &amp; Video</string>
+    <string name="share_chooser">Bagikan AuraPlayer melalui</string>
+    <string name="share_text">Nikmati pengalaman memutar musik &amp; video dengan Equalizer 31-Band, Lirik LRC sinkron, dan Visualizer di AuraPlayer!\n\nUnduh di Google Play Store:\nhttps://play.google.com/store/apps/details?id=%1$s</string>
+    <string name="email_subject">Masukan Pengguna - AuraPlayer v1.0.0</string>
+    <string name="email_body">Halo Tim AuraPlayer,\n\nTuliskan saran, pertanyaan, atau laporan kendala Anda di bawah ini:\n\n\n---\nInfo Perangkat: %1$s\nVersi Aplikasi: AuraPlayer v1.0.0</string>
+
+    <!-- Privasi & Legal -->
+    <string name="privacy_policy_title">Kebijakan Privasi</string>
+    <string name="privacy_policy_subtitle">Pemrosesan 100% lokal tanpa pengumpulan data</string>
+    <string name="privacy_dialog_title">Kebijakan Privasi AuraPlayer</string>
+    <string name="privacy_dialog_body">Pembaruan Terakhir: Desember 2026\n\n1. Pemrosesan Lokal 100% Offline\nAuraPlayer memindai dan memutar berkas audio serta video yang tersimpan secara lokal di perangkat Anda. Seluruh daftar putar, lirik (.LRC), bookmark, dan pengaturan equalizer disimpan secara lokal di memori internal aplikasi.\n\n2. Tidak Ada Pengumpulan Data Pribadi\nKami tidak mengumpulkan, menyimpan, menjual, maupun mengirimkan berkas media, riwayat pemutaran, atau data identitas pribadi Anda ke server eksternal mana pun.\n\n3. Penggunaan Izin Perangkat\n• Akses Media (Audio &amp; Video): Hanya digunakan untuk menampilkan dan memutar koleksi lagu serta video di perangkat Anda.\n• Notifikasi &amp; Layanan Latar Belakang: Digunakan agar musik tetap berjalan saat layar mati dan menampilkan kontrol pemutar di layar kunci.\n• Ubah Pengaturan Audio: Digunakan untuk memproses Equalizer 31-Band, Bass Boost, dan Virtualizer secara real-time.\n\n4. Kontak Pengembang\nPertanyaan mengenai privasi dapat dikirimkan ke: %1$s</string>
+    <string name="privacy_web_version">Versi Web</string>
+    <string name="licenses_title">Lisensi Pustaka Open-Source</string>
+    <string name="licenses_subtitle">Daftar pustaka yang digunakan AuraPlayer</string>
+    <string name="licenses_dialog_body">AuraPlayer dibangun menggunakan pustaka perangkat lunak sumber terbuka berikut:\n\n• AndroidX Media3 (ExoPlayer &amp; MediaSession) — Apache License 2.0\n• Jetpack Compose &amp; Material 3 — Apache License 2.0\n• AndroidX Room &amp; DataStore — Apache License 2.0\n• Coil Image Loading — Apache License 2.0\n• Kotlin Coroutines — Apache License 2.0\n• JAudioTagger — LGPL License\n• mp3agic — MIT License\n• Compose Reorderable — Apache License 2.0</string>
+
+    <!-- Tentang -->
+    <string name="about_tagline">Pemutar audio &amp; video premium all-in-one.</string>
+    <string name="about_created_by">Created by</string>
+    <string name="about_edition">✦ Premium Edition ✦</string>
 </resources>
