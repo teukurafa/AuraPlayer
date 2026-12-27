@@ -56,7 +56,7 @@
     <string name="player_cd_next">Next</string>
     <string name="player_cd_play_pause">Play/Pause</string>
 
-        <!-- Fullscreen Video -->
+    <!-- Fullscreen Video -->
     <string name="video_unlock_screen">Unlock Screen</string>
     <string name="video_exit_fullscreen">Exit Fullscreen</string>
     <string name="video_playback_speed">Playback Speed: %1$sx</string>
@@ -75,7 +75,7 @@
     <string name="video_aspect_cd">Aspect Ratio</string>
     <string name="video_rotate_cd">Rotate Screen</string>
 
-        <!-- Visualizer -->
+    <!-- Visualizer -->
     <string name="vis_settings_title">Visualizer Pro Settings</string>
     <string name="vis_fullscreen">Fullscreen</string>
     <string name="vis_style_title">Visualizer Style</string>
@@ -98,7 +98,6 @@
     <string name="vis_stage_fallback">Spectrum</string>
     <string name="vis_stage_settings">Visualizer Settings</string>
     <string name="vis_album_cover_cd">Album Cover</string>
-
 
     <!-- Settings Pages -->
     <string name="settings_title">Settings</string>
@@ -152,7 +151,7 @@
     <string name="audio_reset_btn">Reset All Audio Effects</string>
     <string name="audio_reset_msg">All audio effects reset to neutral</string>
 
-        <!-- Battery Guide -->
+    <!-- Battery Guide -->
     <string name="battery_title">Battery Optimization</string>
     <string name="battery_back_cd">Back</string>
     <string name="battery_status_active">Battery Optimization: Exempted</string>
@@ -191,7 +190,6 @@
     <string name="battery_other_1">1. Open Settings → Apps → AuraPlayer → Battery → \'Unrestricted\'</string>
     <string name="battery_other_2">2. Lock AuraPlayer in Recent Apps (if available)</string>
 
-
     <!-- Diagnostics Sub-page -->
     <string name="diag_page_desc">Local crash and error records to help trace issues.</string>
     <string name="diag_copy_btn">Copy Log</string>
@@ -216,7 +214,7 @@
     <string name="privacy_policy_title">Privacy Policy</string>
     <string name="privacy_policy_subtitle">100% local processing with zero data collection</string>
     <string name="privacy_dialog_title">AuraPlayer Privacy Policy</string>
-    <string name="privacy_dialog_body">Last Updated: December 2026\n\n1. 100% Offline Local Processing\nAuraPlayer scans and plays audio and video files stored locally on your device. All playlists, lyrics (.LRC), bookmarks, and equalizer settings are saved locally in app storage.\n\n2. No Personal Data Collection\nWe do not collect, store, sell, or transmit your media files, playback history, or personal identity data to any external server.\n\n3. Device Permissions\n• Media Access (Audio &amp; Video): Used only to display and play your local collection.\n• Notifications &amp; Background Service: Used to keep music playing with the screen off and show lock screen controls.\n• Modify Audio Settings: Used to process the 31-Band Equalizer, Bass Boost, and Virtualizer in real time.\n\n4. Developer Contact\nQuestions regarding privacy can be sent to: %1$s</string>
+    <string name="privacy_dialog_body">Last Updated: December 2026\n\n1. 100%% Offline Local Processing\nAuraPlayer scans and plays audio and video files stored locally on your device. All playlists, lyrics (.LRC), bookmarks, and equalizer settings are saved locally in app storage.\n\n2. No Personal Data Collection\nWe do not collect, store, sell, or transmit your media files, playback history, or personal identity data to any external server.\n\n3. Device Permissions\n• Media Access (Audio &amp; Video): Used only to display and play your local collection.\n• Notifications &amp; Background Service: Used to keep music playing with the screen off and show lock screen controls.\n• Modify Audio Settings: Used to process the 31-Band Equalizer, Bass Boost, and Virtualizer in real time.\n\n4. Developer Contact\nQuestions regarding privacy can be sent to: %1$s</string>
     <string name="privacy_web_version">Web Version</string>
     <string name="licenses_title">Open-Source Licenses</string>
     <string name="licenses_subtitle">Libraries used in AuraPlayer</string>
@@ -227,7 +225,7 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
-        <!-- Library Screen -->
+    <!-- Library Screen -->
     <string name="lib_title">Media Library</string>
     <string name="lib_tab_all">All</string>
     <string name="lib_tab_audio">Audio</string>
@@ -325,8 +323,7 @@
     <string name="lib_pl_create_add_btn">Create &amp; Add</string>
     <string name="lib_pl_new_btn">New Playlist</string>
 
-
-        <!-- Queue Sheet -->
+    <!-- Queue Sheet -->
     <string name="queue_title">Play Queue</string>
     <string name="queue_count">%1$d tracks queued</string>
     <string name="queue_shuffle_cd">Shuffle</string>
@@ -340,8 +337,7 @@
     <string name="queue_removed_snackbar">Removed from queue: %1$s</string>
     <string name="queue_remove_cd">Remove from queue</string>
 
-
-        <!-- DSP Studio Pro -->
+    <!-- DSP Studio Pro -->
     <string name="dsp_pro_badge">AURA DSP STUDIO PRO</string>
     <string name="dsp_sheet_title">31-Band EQ &amp; Studio Reverb</string>
     <string name="dsp_status_active">ACTIVE</string>
@@ -376,8 +372,7 @@
     <string name="dsp_reset_flat">Reset Flat</string>
     <string name="dsp_done">Done</string>
 
-
-        <!-- Lyrics Editor -->
+    <!-- Lyrics Editor -->
     <string name="lyrics_editor_title">Lyrics — %1$s</string>
     <string name="lyrics_mark_time">Mark Time</string>
     <string name="lyrics_upload_lrc">Upload .lrc</string>
@@ -387,8 +382,7 @@
     <string name="lyrics_download_desc">Downloading lyrics from the internet will arrive in a future version.\n\nFor now, you can:\n• Write lyrics manually\n• Upload an .lrc file\n• Use the \'Mark Time\' button</string>
     <string name="lyrics_ok">OK</string>
 
-
-        <!-- Tag & Cover Studio -->
+    <!-- Tag & Cover Studio -->
     <string name="tag_dialog_title">Tag &amp; Cover Studio</string>
     <string name="tag_cover_section_title">Album Art / Cover</string>
     <string name="tag_cover_preview_cd">Cover Preview</string>
@@ -415,8 +409,7 @@
     <string name="tag_save">Save</string>
     <string name="tag_cancel">Cancel</string>
 
-
-        <!-- Permissions -->
+    <!-- Permissions -->
     <string name="perm_notif_title">Notification Permission</string>
     <string name="perm_notif_desc">Shows music and video playback controls in the notification shade and lock screen.</string>
     <string name="perm_media_title">Music &amp; Video Access</string>
