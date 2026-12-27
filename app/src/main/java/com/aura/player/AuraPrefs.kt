@@ -34,6 +34,7 @@ object PrefKeys {
     val SLEEP_TIMER_MINUTES = intPreferencesKey("sleep_timer_minutes")
     val AUDIO_ONLY_MODE = booleanPreferencesKey("audio_only_mode")
     val APP_LANGUAGE = stringPreferencesKey("app_language")
+    val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
 
     // State Pemutaran & Antrean Permanen
     val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
@@ -71,6 +72,7 @@ data class SavedPlaybackSnapshot(
     val playbackSpeed: Float = 1f,
     val audioOnlyMode: Boolean = false,
     val appLanguage: String = "system",
+    val crossfadeSeconds: Int = 0,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queueItems: List<MediaItem> = emptyList(),
@@ -105,6 +107,7 @@ class AuraPrefs(private val context: Context) {
     val sleepTimerMinutes: Flow<Int> = context.dataStore.data.map { it[PrefKeys.SLEEP_TIMER_MINUTES] ?: 0 }
     val audioOnlyMode: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.AUDIO_ONLY_MODE] ?: false }
     val appLanguage: Flow<String> = context.dataStore.data.map { it[PrefKeys.APP_LANGUAGE] ?: "system" }
+    val crossfadeSeconds: Flow<Int> = context.dataStore.data.map { it[PrefKeys.CROSSFADE_SECONDS] ?: 0 }
     val shuffleEnabled: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.SHUFFLE_ENABLED] ?: false }
     val repeatMode: Flow<Int> = context.dataStore.data.map { it[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF }
 
@@ -172,6 +175,10 @@ class AuraPrefs(private val context: Context) {
 
     suspend fun setAppLanguage(languageCode: String) {
         context.dataStore.edit { it[PrefKeys.APP_LANGUAGE] = languageCode }
+    }
+
+    suspend fun setCrossfadeSeconds(seconds: Int) {
+        context.dataStore.edit { it[PrefKeys.CROSSFADE_SECONDS] = seconds.coerceIn(0, 12) }
     }
 
     suspend fun setShuffleEnabled(enabled: Boolean) {
@@ -360,6 +367,7 @@ class AuraPrefs(private val context: Context) {
             playbackSpeed = prefs[PrefKeys.PLAYBACK_SPEED] ?: 1f,
             audioOnlyMode = prefs[PrefKeys.AUDIO_ONLY_MODE] ?: false,
             appLanguage = prefs[PrefKeys.APP_LANGUAGE] ?: "system",
+            crossfadeSeconds = prefs[PrefKeys.CROSSFADE_SECONDS] ?: 0,
             shuffleEnabled = prefs[PrefKeys.SHUFFLE_ENABLED] ?: false,
             repeatMode = prefs[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF,
             queueItems = restoredItems,
