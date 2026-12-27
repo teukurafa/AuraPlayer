@@ -153,6 +153,46 @@
     <string name="audio_reset_btn">Reset Semua Efek Audio</string>
     <string name="audio_reset_msg">Semua efek audio direset ke netral</string>
 
+        <!-- Panduan Baterai -->
+    <string name="battery_title">Optimasi Baterai</string>
+    <string name="battery_back_cd">Kembali</string>
+    <string name="battery_status_active">Optimasi Baterai: Aktif</string>
+    <string name="battery_status_inactive">Optimasi Baterai: Nonaktif</string>
+    <string name="battery_status_active_desc">AuraPlayer dikecualikan dari optimasi.</string>
+    <string name="battery_status_inactive_desc">AuraPlayer bisa dihentikan oleh sistem.</string>
+    <string name="battery_open_settings">Buka Pengaturan Optimasi Baterai</string>
+    <string name="battery_vendor_title">Panduan Khusus %1$s</string>
+    <string name="battery_vendor_desc">HP %1$s memiliki manajemen baterai agresif. Ikuti langkah berikut:</string>
+    <string name="battery_open_app_settings">Buka Pengaturan Aplikasi</string>
+
+    <string name="battery_xiaomi_1">1. Buka Pengaturan → Aplikasi → Kelola Aplikasi → AuraPlayer</string>
+    <string name="battery_xiaomi_2">2. Aktifkan \'Autostart\'</string>
+    <string name="battery_xiaomi_3">3. Buka \'Hemat Baterai\' → pilih \'Tidak Ada Batasan\'</string>
+    <string name="battery_xiaomi_4">4. Buka \'Izin Lainnya\' → aktifkan \'Tampilkan di Latar Belakang\'</string>
+    <string name="battery_xiaomi_5">5. Kunci AuraPlayer di Recent Apps (swipe ke bawah pada kartu aplikasi)</string>
+
+    <string name="battery_oppo_1">1. Buka Pengaturan → Baterai → Hemat Baterai → AuraPlayer</string>
+    <string name="battery_oppo_2">2. Pilih \'Izinkan Aktivitas Latar Belakang\'</string>
+    <string name="battery_oppo_3">3. Buka \'Manajemen Peluncuran Otomatis\' → aktifkan AuraPlayer</string>
+    <string name="battery_oppo_4">4. Kunci AuraPlayer di Recent Apps</string>
+
+    <string name="battery_vivo_1">1. Buka Pengaturan → Baterai → Konsumsi Daya Latar Belakang</string>
+    <string name="battery_vivo_2">2. Pilih AuraPlayer → \'Izinkan\'</string>
+    <string name="battery_vivo_3">3. Buka \'Autostart\' → aktifkan AuraPlayer</string>
+    <string name="battery_vivo_4">4. Kunci AuraPlayer di Recent Apps</string>
+
+    <string name="battery_samsung_1">1. Buka Pengaturan → Baterai → Batas Penggunaan Latar Belakang</string>
+    <string name="battery_samsung_2">2. Pilih \'Aplikasi yang Tidak Pernah Tidur\' → tambahkan AuraPlayer</string>
+    <string name="battery_samsung_3">3. Buka Pengaturan → Aplikasi → AuraPlayer → Baterai → \'Tidak Dibatasi\'</string>
+
+    <string name="battery_huawei_1">1. Buka Pengaturan → Baterai → Peluncuran Aplikasi</string>
+    <string name="battery_huawei_2">2. Kelola AuraPlayer → matikan \'Kelola Otomatis\'</string>
+    <string name="battery_huawei_3">3. Aktifkan \'Peluncuran Otomatis\', \'Peluncuran Sekunder\', \'Berjalan di Latar Belakang\'</string>
+
+    <string name="battery_other_1">1. Buka Pengaturan → Aplikasi → AuraPlayer → Baterai → \'Tidak Dibatasi\'</string>
+    <string name="battery_other_2">2. Kunci AuraPlayer di Recent Apps (jika ada)</string>
+
+
     <!-- Sub-halaman Diagnostik -->
     <string name="diag_page_desc">Catatan crash dan error lokal untuk mempermudah pelacakan masalah.</string>
     <string name="diag_copy_btn">Salin Log</string>
