@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -89,11 +90,13 @@ fun SettingsScreen(
     val themeConfig by AuraThemePrefs.themeFlow.collectAsState()
     val savedSleepMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
     val savedAutoPlayBt by auraPrefs.autoPlayBluetooth.collectAsState(initial = false)
+    val savedSkipSilence by auraPrefs.skipSilenceEnabled.collectAsState(initial = false)
 
     var activePage by remember { mutableStateOf(SettingsPage.MAIN) }
     var currentLang by remember { mutableStateOf(AuraLocale.getSavedLanguage(context)) }
     var sleepTimerMinutes by remember { mutableIntStateOf(0) }
     var autoPlayBluetooth by remember { mutableStateOf(false) }
+    var skipSilenceEnabled by remember { mutableStateOf(false) }
     var errorLogContent by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -104,6 +107,10 @@ fun SettingsScreen(
 
     LaunchedEffect(savedAutoPlayBt) {
         autoPlayBluetooth = savedAutoPlayBt
+    }
+
+    LaunchedEffect(savedSkipSilence) {
+        skipSilenceEnabled = savedSkipSilence
     }
 
     if (activePage == SettingsPage.BATTERY) {
@@ -596,6 +603,72 @@ fun SettingsScreen(
                             Switch(
                                 checked = autoPlayBluetooth,
                                 onCheckedChange = toggleAutoPlayBt,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = onPrimaryColor,
+                                    checkedTrackColor = primaryColor
+                                )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val toggleSkipSilence: (Boolean) -> Unit = { next ->
+                            skipSilenceEnabled = next
+                            val args = Bundle().apply { putBoolean("enabled", next) }
+                            sendCommand("SET_SKIP_SILENCE", args)
+                            scope.launch {
+                                auraPrefs.setSkipSilenceEnabled(next)
+                                snackbarHostState.showSnackbar(
+                                    if (next) context.getString(R.string.audio_skip_silence_on_msg)
+                                    else context.getString(R.string.audio_skip_silence_off_msg)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, borderSubtle, RoundedCornerShape(12.dp))
+                                .clickable { toggleSkipSilence(!skipSilenceEnabled) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(primaryColor.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FastForward,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.audio_skip_silence_title),
+                                    color = onSurfaceColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.audio_skip_silence_desc),
+                                    color = mutedColor,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = skipSilenceEnabled,
+                                onCheckedChange = toggleSkipSilence,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = onPrimaryColor,
                                     checkedTrackColor = primaryColor
