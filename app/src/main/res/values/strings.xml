@@ -227,6 +227,105 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Library Screen -->
+    <string name="lib_title">Media Library</string>
+    <string name="lib_tab_all">All</string>
+    <string name="lib_tab_audio">Audio</string>
+    <string name="lib_tab_video">Video</string>
+    <string name="lib_tab_folder">Folders</string>
+    <string name="lib_tab_album">Albums</string>
+    <string name="lib_tab_artist">Artists</string>
+
+    <string name="lib_sort_title_asc">Title A-Z</string>
+    <string name="lib_sort_title_desc">Title Z-A</string>
+    <string name="lib_sort_artist_asc">Artist A-Z</string>
+    <string name="lib_sort_artist_desc">Artist Z-A</string>
+    <string name="lib_sort_newest">Newest First</string>
+    <string name="lib_sort_oldest">Oldest First</string>
+    <string name="lib_sort_longest">Longest Duration</string>
+    <string name="lib_sort_shortest">Shortest Duration</string>
+    <string name="lib_sort_largest">Largest Size</string>
+    <string name="lib_sort_smallest">Smallest Size</string>
+
+    <string name="lib_root_storage">Root Storage</string>
+    <string name="lib_main_storage">Main Storage</string>
+    <string name="lib_main_parent">Main</string>
+    <string name="lib_folder_subtitle">%1$d files • %2$s</string>
+    <string name="lib_unknown_album">Unknown Album</string>
+    <string name="lib_various_artists">Various Artists</string>
+    <string name="lib_album_subtitle">%1$s • %2$d tracks</string>
+    <string name="lib_artist_subtitle">%1$d albums • %2$d tracks</string>
+
+    <string name="lib_count_items">%1$d items</string>
+    <string name="lib_count_folders">%1$d folders</string>
+    <string name="lib_count_albums">%1$d albums</string>
+    <string name="lib_count_artists">%1$d artists</string>
+    <string name="lib_count_media">%1$d media</string>
+    <string name="lib_sort_prefix">Sort: %1$s</string>
+
+    <string name="lib_search_placeholder">Search songs, videos, folders, albums, artists...</string>
+    <string name="lib_pick_manual_cd">Pick File Manually</string>
+    <string name="lib_scan_manual_cd">Manual Scan</string>
+    <string name="lib_filter_cd">Hide &lt; 30 Seconds</string>
+    <string name="lib_sort_cd">Sort</string>
+    <string name="lib_play_all">Play All</string>
+    <string name="lib_shuffle">Shuffle</string>
+    <string name="lib_play_group_cd">Play Group</string>
+    <string name="lib_menu_cd">Menu</string>
+
+    <string name="lib_loading_title">Loading Media Library</string>
+    <string name="lib_loading_desc">Please wait a moment while we organize your music and video collection for a smoother playback experience.</string>
+    <string name="lib_empty_search">No results for \"%1$s\"</string>
+    <string name="lib_empty_default">No media found yet</string>
+    <string name="lib_pick_manual_btn">Pick File Manually</string>
+    <string name="lib_manual_file_title">Manual File</string>
+
+    <string name="lib_player_not_ready">Player is not ready yet, please tap again</string>
+    <string name="lib_play_error">Failed to play: %1$s</string>
+    <string name="lib_unknown_error">unknown error</string>
+    <string name="lib_scan_done">Scan complete: %1$d media</string>
+    <string name="lib_scan_error">Scan failed: %1$s</string>
+    <string name="lib_perm_denied">Media access permission denied.</string>
+    <string name="lib_delete_success">File permanently deleted</string>
+    <string name="lib_delete_cancelled">Deletion cancelled</string>
+    <string name="lib_delete_error">Failed to delete: %1$s</string>
+
+    <string name="lib_menu_play_next">Play Next</string>
+    <string name="lib_menu_add_queue">Add to Queue</string>
+    <string name="lib_menu_add_playlist">Add to Playlist</string>
+    <string name="lib_menu_toggle_fav">Toggle Favorite</string>
+    <string name="lib_menu_edit_lyrics">Edit Lyrics (.LRC)</string>
+    <string name="lib_menu_edit_tag">Edit Tag &amp; Cover</string>
+    <string name="lib_menu_delete_device">Delete from Device</string>
+
+    <string name="lib_snack_play_next">Queued next: %1$s</string>
+    <string name="lib_snack_added_queue">Added to queue: %1$s</string>
+    <string name="lib_snack_fav_updated">Favorite updated: %1$s</string>
+    <string name="lib_snack_lyrics_saved">Lyrics saved for %1$s</string>
+
+    <string name="lib_filter_dialog_title">Library Filter</string>
+    <string name="lib_filter_hide_short">Hide short audio/video (&lt; 30 seconds)</string>
+    <string name="lib_filter_manage_folders_all">Manage Folders (All Visible)</string>
+    <string name="lib_filter_manage_folders_count">Manage Folders (%1$d Hidden)</string>
+
+    <string name="lib_folder_dialog_title">Manage Folders</string>
+    <string name="lib_folder_dialog_desc">Uncheck to hide folders from the Library</string>
+    <string name="lib_folder_empty">No media folders found.</string>
+
+    <string name="lib_delete_dialog_title">Delete File?</string>
+    <string name="lib_delete_dialog_prefix">You are about to delete:</string>
+    <string name="lib_delete_dialog_warning">This file will be PERMANENTLY deleted from your device. This action cannot be undone.</string>
+    <string name="lib_delete_confirm_btn">Delete Permanently</string>
+
+    <string name="lib_pl_dialog_title">Add to Playlist</string>
+    <string name="lib_pl_empty">No playlists yet. Create a new one?</string>
+    <string name="lib_pl_new_label">New Playlist Name</string>
+    <string name="lib_pl_added_snack">Added to playlist \"%1$s\"</string>
+    <string name="lib_pl_created_snack">Playlist \"%1$s\" created &amp; media added</string>
+    <string name="lib_pl_create_add_btn">Create &amp; Add</string>
+    <string name="lib_pl_new_btn">New Playlist</string>
+
+
         <!-- Queue Sheet -->
     <string name="queue_title">Play Queue</string>
     <string name="queue_count">%1$d tracks queued</string>
