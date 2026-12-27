@@ -15,13 +15,46 @@
 
     <!-- Kontrol Pemutar -->
     <string name="player_tap_library">Tekan Pustaka</string>
+    <string name="player_untitled_media">Media Tanpa Judul</string>
     <string name="player_unknown_artist">Unknown Artist</string>
     <string name="player_speed_label">Kecepatan: %1$sx</string>
     <string name="player_audio_only">Audio-Only</string>
     <string name="player_audio_only_active">Mode Audio-Only Aktif</string>
+    <string name="player_audio_only_active_short">Audio-Only: Aktif</string>
     <string name="player_select_subtitle">Pilih .SRT/.VTT</string>
+    <string name="player_sub_active">Sub: %1$s (%2$s ms)</string>
+    <string name="player_subtitle_loaded">Subtitle dimuat (%1$d baris)</string>
+    <string name="player_subtitle_invalid">Berkas subtitle .srt/.vtt tidak valid atau kosong</string>
+    <string name="player_pip_android_version">PiP memerlukan Android 8.0 ke atas</string>
+    <string name="player_pip_unsupported">Perangkat ini tidak mendukung mode PiP</string>
+    <string name="player_pip_video_only">Mode PiP hanya tersedia saat video tampil (bukan Audio-Only)</string>
+    <string name="player_pip_failed_now">Tidak dapat masuk ke mode PiP saat ini</string>
+    <string name="player_pip_error">Gagal masuk PiP: %1$s</string>
+    <string name="player_internal_error">kesalahan internal</string>
+    <string name="player_ab_on">AB ON</string>
+    <string name="player_ab_off">AB OFF</string>
     <string name="player_ab_reset">A-B Repeat direset</string>
+    <string name="player_bookmark">Bookmark</string>
+    <string name="player_bookmark_at">Bookmark di %1$s</string>
     <string name="player_bookmark_saved">Bookmark tersimpan di %1$s</string>
+    <string name="player_active_label">Aktif</string>
+
+    <!-- Deskripsi Aksesibilitas Pemutar -->
+    <string name="player_cd_pip">PiP</string>
+    <string name="player_cd_visualizer">Visualizer</string>
+    <string name="player_cd_shuffle">Shuffle</string>
+    <string name="player_cd_repeat">Repeat</string>
+    <string name="player_cd_dsp">DSP Studio Pro</string>
+    <string name="player_cd_cover">Cover</string>
+    <string name="player_cd_default_cover">Default Cover</string>
+    <string name="player_cd_vis_stage">Panggung Visualizer</string>
+    <string name="player_cd_bookmarks">Daftar Bookmark</string>
+    <string name="player_cd_reset_ab">Reset AB</string>
+    <string name="player_cd_rewind_10">Mundur 10s</string>
+    <string name="player_cd_forward_10">Maju 10s</string>
+    <string name="player_cd_prev">Prev</string>
+    <string name="player_cd_next">Next</string>
+    <string name="player_cd_play_pause">Play/Pause</string>
 
     <!-- Video Layar Penuh -->
     <string name="video_unlock_screen">Buka Kunci Layar</string>
