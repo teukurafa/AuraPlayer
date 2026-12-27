@@ -491,4 +491,9 @@
     <string name="audio_normalize_desc">Balance loudness levels across tracks using dynamic loudness enhancement</string>
     <string name="audio_normalize_on_msg">Volume Normalization enabled</string>
     <string name="audio_normalize_off_msg">Volume Normalization disabled</string>
+
+        <!-- Home Screen Widget -->
+    <string name="widget_description">AuraPlayer compact playback controls for your home screen</string>
+    <string name="widget_no_track">No track playing</string>
+    <string name="widget_tap_to_open">Tap to open AuraPlayer</string>
 </resources>
