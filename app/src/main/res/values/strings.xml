@@ -56,10 +56,24 @@
     <string name="player_cd_next">Next</string>
     <string name="player_cd_play_pause">Play/Pause</string>
 
-    <!-- Fullscreen Video -->
+        <!-- Fullscreen Video -->
     <string name="video_unlock_screen">Unlock Screen</string>
     <string name="video_exit_fullscreen">Exit Fullscreen</string>
     <string name="video_playback_speed">Playback Speed: %1$sx</string>
+    <string name="video_audio_only_desc">Video plays as audio to save battery</string>
+    <string name="video_audio_only_on">Audio-Only ON</string>
+    <string name="video_seek_back_10">⏪ -10 sec</string>
+    <string name="video_seek_forward_10">+10 sec ⏩</string>
+    <string name="video_unlock_cd">Unlock</string>
+    <string name="video_lock_screen">Lock Screen</string>
+    <string name="video_ab_set_b">A: %1$s (Set B)</string>
+    <string name="video_ab_short">A-B</string>
+    <string name="video_subtitle_lyrics">Subtitle/Lyrics</string>
+    <string name="video_aspect_zoom">Ratio: Zoom (Crop Edges)</string>
+    <string name="video_aspect_stretch">Ratio: Stretch (Full)</string>
+    <string name="video_aspect_fit">Ratio: Fit (Original)</string>
+    <string name="video_aspect_cd">Aspect Ratio</string>
+    <string name="video_rotate_cd">Rotate Screen</string>
 
     <!-- Visualizer -->
     <string name="vis_settings_title">Visualizer Pro Settings</string>
