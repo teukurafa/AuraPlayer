@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,16 @@ fun HistoryScreen(
     var history by remember { mutableStateOf<List<HistoryEntity>>(emptyList()) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val onBackgroundColor = MaterialTheme.colorScheme.onBackground
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val errorColor = MaterialTheme.colorScheme.error
+    val onErrorColor = MaterialTheme.colorScheme.onError
+    val mutedColor = onBackgroundColor.copy(alpha = 0.62f)
+    val dividerColor = onBackgroundColor.copy(alpha = 0.12f)
+
     LaunchedEffect(Unit) {
         repo.getHistory().collectLatest { history = it }
     }
@@ -50,30 +61,54 @@ fun HistoryScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Riwayat", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        stringResource(R.string.nav_history),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            stringResource(R.string.action_back),
+                            tint = onBackgroundColor
+                        )
                     }
                 },
                 actions = {
                     if (history.isNotEmpty()) {
                         IconButton(onClick = { showClearConfirm = true }) {
-                            Icon(Icons.Default.DeleteSweep, "Hapus Semua", tint = Color(0xFFFF6B6B))
+                            Icon(
+                                Icons.Default.DeleteSweep,
+                                stringResource(R.string.history_clear_all_cd),
+                                tint = errorColor
+                            )
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    titleContentColor = onBackgroundColor
+                )
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = backgroundColor
     ) { padding ->
         if (history.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.History, null, tint = Color.Gray, modifier = Modifier.size(64.dp))
+                    Icon(
+                        Icons.Default.History,
+                        null,
+                        tint = mutedColor,
+                        modifier = Modifier.size(64.dp)
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Belum ada riwayat", color = Color.Gray)
+                    Text(stringResource(R.string.history_empty), color = mutedColor)
                 }
             }
         } else {
@@ -107,24 +142,44 @@ fun HistoryScreen(
                         AsyncImage(
                             model = item.albumArtUri,
                             contentDescription = null,
-                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray),
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(surfaceVariantColor),
                             contentScale = ContentScale.Crop
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(item.title, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${item.artist} • ${formatTime(item.durationMs)}", color = Color.Gray, fontSize = 12.sp)
+                            Text(
+                                item.title,
+                                color = onBackgroundColor,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${item.artist} • ${formatTime(item.durationMs)}",
+                                color = mutedColor,
+                                fontSize = 12.sp
+                            )
                         }
                         IconButton(onClick = {
                             scope.launch {
                                 repo.deleteHistoryItem(item.id)
-                                snackbarHostState.showSnackbar("Dihapus dari riwayat: ${item.title}")
+                                snackbarHostState.showSnackbar(
+                                    context.getString(R.string.history_removed_snack, item.title)
+                                )
                             }
                         }) {
-                            Icon(Icons.Default.Close, "Hapus", tint = Color.Gray, modifier = Modifier.size(20.dp))
+                            Icon(
+                                Icons.Default.Close,
+                                stringResource(R.string.pl_delete_cd),
+                                tint = mutedColor,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
-                    Divider(color = Color(0xFF282828))
+                    HorizontalDivider(color = dividerColor)
                 }
             }
         }
@@ -133,10 +188,19 @@ fun HistoryScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            containerColor = Color(0xFF282828),
-            title = { Text("Hapus Semua Riwayat?", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = surfaceColor,
+            title = {
+                Text(
+                    stringResource(R.string.history_clear_dialog_title),
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
-                Text("Seluruh daftar riwayat pemutaran akan dihapus.", color = Color.LightGray)
+                Text(
+                    stringResource(R.string.history_clear_dialog_desc),
+                    color = onSurfaceColor.copy(alpha = 0.78f)
+                )
             },
             confirmButton = {
                 Button(
@@ -144,17 +208,25 @@ fun HistoryScreen(
                         showClearConfirm = false
                         scope.launch {
                             repo.clearHistory()
-                            snackbarHostState.showSnackbar("Semua riwayat berhasil dihapus")
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.history_cleared_snack)
+                            )
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = errorColor,
+                        contentColor = onErrorColor
+                    )
                 ) {
-                    Text("Hapus Semua", color = Color.White)
+                    Text(stringResource(R.string.history_clear_all_cd), color = onErrorColor)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Batal", color = Color.Gray)
+                    Text(
+                        stringResource(R.string.tag_cancel),
+                        color = onSurfaceColor.copy(alpha = 0.65f)
+                    )
                 }
             }
         )
