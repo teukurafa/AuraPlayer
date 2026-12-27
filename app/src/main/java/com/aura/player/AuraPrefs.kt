@@ -31,6 +31,7 @@ object PrefKeys {
     val EQ_BAND_4 = floatPreferencesKey("eq_band_4")
     val REVERB_PRESET = intPreferencesKey("reverb_preset")
     val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
+    val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
     val SLEEP_TIMER_MINUTES = intPreferencesKey("sleep_timer_minutes")
     val AUDIO_ONLY_MODE = booleanPreferencesKey("audio_only_mode")
     val APP_LANGUAGE = stringPreferencesKey("app_language")
@@ -76,6 +77,7 @@ data class SavedPlaybackSnapshot(
     val eqBands: List<Float> = listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f),
     val reverbPreset: Int = 0,
     val playbackSpeed: Float = 1f,
+    val playbackPitch: Float = 1f,
     val audioOnlyMode: Boolean = false,
     val appLanguage: String = "system",
     val crossfadeSeconds: Int = 0,
@@ -116,6 +118,7 @@ class AuraPrefs(private val context: Context) {
     val eqPreset: Flow<Int> = context.dataStore.data.map { it[PrefKeys.EQ_PRESET] ?: 0 }
     val reverbPreset: Flow<Int> = context.dataStore.data.map { it[PrefKeys.REVERB_PRESET] ?: 0 }
     val playbackSpeed: Flow<Float> = context.dataStore.data.map { it[PrefKeys.PLAYBACK_SPEED] ?: 1f }
+    val playbackPitch: Flow<Float> = context.dataStore.data.map { it[PrefKeys.PLAYBACK_PITCH] ?: 1f }
     val sleepTimerMinutes: Flow<Int> = context.dataStore.data.map { it[PrefKeys.SLEEP_TIMER_MINUTES] ?: 0 }
     val audioOnlyMode: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.AUDIO_ONLY_MODE] ?: false }
     val appLanguage: Flow<String> = context.dataStore.data.map { it[PrefKeys.APP_LANGUAGE] ?: "system" }
@@ -181,6 +184,10 @@ class AuraPrefs(private val context: Context) {
 
     suspend fun setPlaybackSpeed(v: Float) {
         context.dataStore.edit { it[PrefKeys.PLAYBACK_SPEED] = v }
+    }
+
+    suspend fun setPlaybackPitch(v: Float) {
+        context.dataStore.edit { it[PrefKeys.PLAYBACK_PITCH] = v.coerceIn(0.5f, 2.0f) }
     }
 
     suspend fun setSleepTimerMinutes(v: Int) {
@@ -412,6 +419,7 @@ class AuraPrefs(private val context: Context) {
             ),
             reverbPreset = prefs[PrefKeys.REVERB_PRESET] ?: 0,
             playbackSpeed = prefs[PrefKeys.PLAYBACK_SPEED] ?: 1f,
+            playbackPitch = prefs[PrefKeys.PLAYBACK_PITCH] ?: 1f,
             audioOnlyMode = prefs[PrefKeys.AUDIO_ONLY_MODE] ?: false,
             appLanguage = prefs[PrefKeys.APP_LANGUAGE] ?: "system",
             crossfadeSeconds = legacyCrossfade,
