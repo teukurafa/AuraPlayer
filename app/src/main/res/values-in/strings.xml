@@ -496,4 +496,14 @@
     <string name="widget_description">Kontrol pemutar musik ringkas AuraPlayer untuk layar utama</string>
     <string name="widget_no_track">Belum ada lagu diputar</string>
     <string name="widget_tap_to_open">Ketuk untuk membuka AuraPlayer</string>
+
+        <!-- DSP Pitch & Voice Style -->
+    <string name="dsp_tab_voice">Pitch &amp; Gaya</string>
+    <string name="dsp_voice_presets_title">Preset Gaya Suara Studio</string>
+    <string name="dsp_speed_label">Kecepatan Putar (Tempo)</string>
+    <string name="dsp_pitch_label">Pitch Shift (Nada)</string>
+    <string name="dsp_link_tape_title">Kunci Speed &amp; Pitch (Mode Kaset)</string>
+    <string name="dsp_link_tape_desc">Menyamakan tempo dan nada seperti piringan hitam / kaset analog</string>
+    <string name="dsp_voice_reset_btn">Reset Normal (1.0x)</string>
+    <string name="dsp_voice_note">Tips: Slowed + Reverb otomatis memadukan reverb ruang hangat dengan tempo &amp; nada turun agar vokal tetap natural.</string>
 </resources>
