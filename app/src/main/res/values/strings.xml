@@ -152,6 +152,46 @@
     <string name="audio_reset_btn">Reset All Audio Effects</string>
     <string name="audio_reset_msg">All audio effects reset to neutral</string>
 
+        <!-- Battery Guide -->
+    <string name="battery_title">Battery Optimization</string>
+    <string name="battery_back_cd">Back</string>
+    <string name="battery_status_active">Battery Optimization: Exempted</string>
+    <string name="battery_status_inactive">Battery Optimization: Active</string>
+    <string name="battery_status_active_desc">AuraPlayer is excluded from battery optimization.</string>
+    <string name="battery_status_inactive_desc">AuraPlayer may be stopped by the system.</string>
+    <string name="battery_open_settings">Open Battery Optimization Settings</string>
+    <string name="battery_vendor_title">%1$s Specific Guide</string>
+    <string name="battery_vendor_desc">%1$s devices use aggressive battery management. Follow these steps:</string>
+    <string name="battery_open_app_settings">Open App Settings</string>
+
+    <string name="battery_xiaomi_1">1. Open Settings → Apps → Manage Apps → AuraPlayer</string>
+    <string name="battery_xiaomi_2">2. Enable \'Autostart\'</string>
+    <string name="battery_xiaomi_3">3. Open \'Battery Saver\' → select \'No Restrictions\'</string>
+    <string name="battery_xiaomi_4">4. Open \'Other Permissions\' → enable \'Display in Background\'</string>
+    <string name="battery_xiaomi_5">5. Lock AuraPlayer in Recent Apps (swipe down on the app card)</string>
+
+    <string name="battery_oppo_1">1. Open Settings → Battery → Battery Saver → AuraPlayer</string>
+    <string name="battery_oppo_2">2. Select \'Allow Background Activity\'</string>
+    <string name="battery_oppo_3">3. Open \'Auto-Launch Management\' → enable AuraPlayer</string>
+    <string name="battery_oppo_4">4. Lock AuraPlayer in Recent Apps</string>
+
+    <string name="battery_vivo_1">1. Open Settings → Battery → Background Power Consumption</string>
+    <string name="battery_vivo_2">2. Select AuraPlayer → \'Allow\'</string>
+    <string name="battery_vivo_3">3. Open \'Autostart\' → enable AuraPlayer</string>
+    <string name="battery_vivo_4">4. Lock AuraPlayer in Recent Apps</string>
+
+    <string name="battery_samsung_1">1. Open Settings → Battery → Background Usage Limits</string>
+    <string name="battery_samsung_2">2. Select \'Never Sleeping Apps\' → add AuraPlayer</string>
+    <string name="battery_samsung_3">3. Open Settings → Apps → AuraPlayer → Battery → \'Unrestricted\'</string>
+
+    <string name="battery_huawei_1">1. Open Settings → Battery → App Launch</string>
+    <string name="battery_huawei_2">2. Manage AuraPlayer → turn off \'Manage Automatically\'</string>
+    <string name="battery_huawei_3">3. Enable \'Auto-Launch\', \'Secondary Launch\', \'Run in Background\'</string>
+
+    <string name="battery_other_1">1. Open Settings → Apps → AuraPlayer → Battery → \'Unrestricted\'</string>
+    <string name="battery_other_2">2. Lock AuraPlayer in Recent Apps (if available)</string>
+
+
     <!-- Diagnostics Sub-page -->
     <string name="diag_page_desc">Local crash and error records to help trace issues.</string>
     <string name="diag_copy_btn">Copy Log</string>
