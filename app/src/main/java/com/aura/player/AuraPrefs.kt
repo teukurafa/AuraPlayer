@@ -39,6 +39,7 @@ object PrefKeys {
     val FADE_OUT_SECONDS = intPreferencesKey("fade_out_seconds")
     val FADE_SMOOTH_CURVE = booleanPreferencesKey("fade_smooth_curve")
     val AUTO_PLAY_BLUETOOTH = booleanPreferencesKey("auto_play_bluetooth")
+    val SKIP_SILENCE_ENABLED = booleanPreferencesKey("skip_silence_enabled")
 
     // State Pemutaran & Antrean Permanen
     val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
@@ -81,6 +82,7 @@ data class SavedPlaybackSnapshot(
     val fadeOutSeconds: Int = 0,
     val fadeSmoothCurve: Boolean = true,
     val autoPlayBluetooth: Boolean = false,
+    val skipSilenceEnabled: Boolean = false,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queueItems: List<MediaItem> = emptyList(),
@@ -120,6 +122,7 @@ class AuraPrefs(private val context: Context) {
     val fadeOutSeconds: Flow<Int> = context.dataStore.data.map { it[PrefKeys.FADE_OUT_SECONDS] ?: 0 }
     val fadeSmoothCurve: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.FADE_SMOOTH_CURVE] ?: true }
     val autoPlayBluetooth: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.AUTO_PLAY_BLUETOOTH] ?: false }
+    val skipSilenceEnabled: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.SKIP_SILENCE_ENABLED] ?: false }
     val shuffleEnabled: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.SHUFFLE_ENABLED] ?: false }
     val repeatMode: Flow<Int> = context.dataStore.data.map { it[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF }
 
@@ -211,6 +214,10 @@ class AuraPrefs(private val context: Context) {
 
     suspend fun setAutoPlayBluetooth(enabled: Boolean) {
         context.dataStore.edit { it[PrefKeys.AUTO_PLAY_BLUETOOTH] = enabled }
+    }
+
+    suspend fun setSkipSilenceEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[PrefKeys.SKIP_SILENCE_ENABLED] = enabled }
     }
 
     suspend fun setShuffleEnabled(enabled: Boolean) {
@@ -405,6 +412,7 @@ class AuraPrefs(private val context: Context) {
             fadeOutSeconds = prefs[PrefKeys.FADE_OUT_SECONDS] ?: legacyCrossfade,
             fadeSmoothCurve = prefs[PrefKeys.FADE_SMOOTH_CURVE] ?: true,
             autoPlayBluetooth = prefs[PrefKeys.AUTO_PLAY_BLUETOOTH] ?: false,
+            skipSilenceEnabled = prefs[PrefKeys.SKIP_SILENCE_ENABLED] ?: false,
             shuffleEnabled = prefs[PrefKeys.SHUFFLE_ENABLED] ?: false,
             repeatMode = prefs[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF,
             queueItems = restoredItems,
