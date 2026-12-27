@@ -228,6 +228,17 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Editor Lirik -->
+    <string name="lyrics_editor_title">Lirik — %1$s</string>
+    <string name="lyrics_mark_time">Tandai Waktu</string>
+    <string name="lyrics_upload_lrc">Upload .lrc</string>
+    <string name="lyrics_download_coming_soon">Download Lirik (Segera Hadir)</string>
+    <string name="lyrics_placeholder">Ketik lirik di sini…\n\nTekan \'Tandai Waktu\' saat lagu mencapai baris tertentu.\n\nFormat otomatis:\n[00:12.50] Baris lirik</string>
+    <string name="lyrics_download_title">Download Lirik</string>
+    <string name="lyrics_download_desc">Fitur download lirik dari internet akan hadir di versi mendatang.\n\nSaat ini, Anda bisa:\n• Menulis lirik manual\n• Upload file .lrc\n• Menggunakan tombol \'Tandai Waktu\'</string>
+    <string name="lyrics_ok">OK</string>
+
+
         <!-- Studio Tag & Sampul -->
     <string name="tag_dialog_title">Tag &amp; Cover Studio</string>
     <string name="tag_cover_section_title">Gambar Album / Sampul</string>
