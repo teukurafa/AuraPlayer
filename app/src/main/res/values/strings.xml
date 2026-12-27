@@ -225,6 +225,12 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Bookmarks Screen -->
+    <string name="bm_empty_title">No bookmarks yet</string>
+    <string name="bm_empty_subtitle">Tap the Bookmark icon in the player to add</string>
+    <string name="bm_deleted_snack">Bookmark deleted: %1$s</string>
+
+
         <!-- History Screen -->
     <string name="history_clear_all_cd">Clear All</string>
     <string name="history_empty">No playback history yet</string>
