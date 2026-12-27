@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,7 +42,16 @@ fun EditTagDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val accentGreen = Color(0xFF1DB954)
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val errorColor = MaterialTheme.colorScheme.error
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val borderSubtle = onSurfaceColor.copy(alpha = 0.14f)
+    val fieldUnfocusedBorder = onSurfaceColor.copy(alpha = 0.25f)
 
     var title by remember { mutableStateOf(media.title) }
     var artist by remember { mutableStateOf(media.artist) }
@@ -79,7 +89,7 @@ fun EditTagDialog(
                     removeCover = false
                     statusError = null
                 } else {
-                    statusError = "Gagal memuat gambar sampul dari galeri."
+                    statusError = context.getString(R.string.tag_cover_load_error)
                 }
             }
         }
@@ -120,16 +130,16 @@ fun EditTagDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        containerColor = Color(0xFF1A1C20),
+        containerColor = surfaceColor,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.EditNote, contentDescription = null, tint = accentGreen)
+                Icon(Icons.Default.EditNote, contentDescription = null, tint = primaryColor)
                 Text(
-                    text = "Tag & Cover Studio",
-                    color = Color.White,
+                    text = stringResource(R.string.tag_dialog_title),
+                    color = onSurfaceColor,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
@@ -143,7 +153,7 @@ fun EditTagDialog(
                         .height(180.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = accentGreen)
+                    CircularProgressIndicator(color = primaryColor)
                 }
             } else {
                 Column(
@@ -158,8 +168,8 @@ fun EditTagDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF121417))
-                            .border(1.dp, Color(0xFF2B2F36), RoundedCornerShape(12.dp))
+                            .background(surfaceVariantColor.copy(alpha = 0.55f))
+                            .border(1.dp, borderSubtle, RoundedCornerShape(12.dp))
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -167,20 +177,20 @@ fun EditTagDialog(
                             modifier = Modifier
                                 .size(76.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF24272E)),
+                                .background(surfaceVariantColor),
                             contentAlignment = Alignment.Center
                         ) {
                             if (previewBitmap != null) {
                                 Image(
                                     bitmap = previewBitmap.asImageBitmap(),
-                                    contentDescription = "Pratinjau Cover",
+                                    contentDescription = stringResource(R.string.tag_cover_preview_cd),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
                                 Image(
                                     painter = painterResource(id = R.drawable.default_cover),
-                                    contentDescription = "Default Cover",
+                                    contentDescription = stringResource(R.string.tag_cover_default_cd),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -191,19 +201,19 @@ fun EditTagDialog(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Gambar Album / Sampul",
-                                color = Color.White,
+                                text = stringResource(R.string.tag_cover_section_title),
+                                color = onSurfaceColor,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp
                             )
                             Text(
                                 text = when {
-                                    removeCover -> "Akan dihapus saat disimpan"
-                                    pickedCoverBitmap != null -> "Gambar baru siap disimpan"
-                                    existingCoverBitmap != null -> "Sampul tersedia"
-                                    else -> "Menggunakan sampul bawaan"
+                                    removeCover -> stringResource(R.string.tag_cover_status_remove)
+                                    pickedCoverBitmap != null -> stringResource(R.string.tag_cover_status_new)
+                                    existingCoverBitmap != null -> stringResource(R.string.tag_cover_status_available)
+                                    else -> stringResource(R.string.tag_cover_status_default)
                                 },
-                                color = if (removeCover) Color(0xFFFF6B6B) else Color.Gray,
+                                color = if (removeCover) errorColor else mutedColor,
                                 fontSize = 11.sp
                             )
                             Spacer(modifier = Modifier.height(6.dp))
@@ -213,9 +223,9 @@ fun EditTagDialog(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.height(32.dp)
                                 ) {
-                                    Icon(Icons.Default.Image, null, tint = accentGreen, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Default.Image, null, tint = primaryColor, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ganti", color = Color.White, fontSize = 11.sp)
+                                    Text(stringResource(R.string.tag_cover_change), color = onSurfaceColor, fontSize = 11.sp)
                                 }
 
                                 if (previewBitmap != null || existingCoverBitmap != null) {
@@ -227,59 +237,119 @@ fun EditTagDialog(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp)
                                     ) {
-                                        Icon(Icons.Default.DeleteOutline, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.DeleteOutline, null, tint = errorColor, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(2.dp))
-                                        Text("Hapus", color = Color(0xFFFF6B6B), fontSize = 11.sp)
+                                        Text(stringResource(R.string.tag_cover_remove), color = errorColor, fontSize = 11.sp)
                                     }
                                 }
                             }
                         }
                     }
 
-                    TagField(label = "Judul", value = title, onValueChange = { title = it }, accentGreen = accentGreen)
-                    TagField(label = "Artis", value = artist, onValueChange = { artist = it }, accentGreen = accentGreen)
-                    TagField(label = "Album", value = album, onValueChange = { album = it }, accentGreen = accentGreen)
-                    TagField(label = "Artis Album", value = albumArtist, onValueChange = { albumArtist = it }, accentGreen = accentGreen)
+                    TagField(
+                        label = stringResource(R.string.tag_field_title),
+                        value = title,
+                        onValueChange = { title = it },
+                        primaryColor = primaryColor,
+                        textColor = onSurfaceColor,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
+                        mutedColor = mutedColor
+                    )
+                    TagField(
+                        label = stringResource(R.string.tag_field_artist),
+                        value = artist,
+                        onValueChange = { artist = it },
+                        primaryColor = primaryColor,
+                        textColor = onSurfaceColor,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
+                        mutedColor = mutedColor
+                    )
+                    TagField(
+                        label = stringResource(R.string.tag_field_album),
+                        value = album,
+                        onValueChange = { album = it },
+                        primaryColor = primaryColor,
+                        textColor = onSurfaceColor,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
+                        mutedColor = mutedColor
+                    )
+                    TagField(
+                        label = stringResource(R.string.tag_field_album_artist),
+                        value = albumArtist,
+                        onValueChange = { albumArtist = it },
+                        primaryColor = primaryColor,
+                        textColor = onSurfaceColor,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
+                        mutedColor = mutedColor
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TagField(
-                            label = "Tahun",
+                            label = stringResource(R.string.tag_field_year),
                             value = year,
                             onValueChange = { year = it },
-                            accentGreen = accentGreen,
+                            primaryColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            unfocusedBorderColor = fieldUnfocusedBorder,
+                            mutedColor = mutedColor,
                             modifier = Modifier.weight(1f)
                         )
                         TagField(
-                            label = "Genre",
+                            label = stringResource(R.string.tag_field_genre),
                             value = genre,
                             onValueChange = { genre = it },
-                            accentGreen = accentGreen,
+                            primaryColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            unfocusedBorderColor = fieldUnfocusedBorder,
+                            mutedColor = mutedColor,
                             modifier = Modifier.weight(1f)
                         )
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TagField(
-                            label = "No. Trek",
+                            label = stringResource(R.string.tag_field_track),
                             value = trackNumber,
                             onValueChange = { trackNumber = it },
-                            accentGreen = accentGreen,
+                            primaryColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            unfocusedBorderColor = fieldUnfocusedBorder,
+                            mutedColor = mutedColor,
                             modifier = Modifier.weight(1f)
                         )
                         TagField(
-                            label = "No. Disk",
+                            label = stringResource(R.string.tag_field_disc),
                             value = discNumber,
                             onValueChange = { discNumber = it },
-                            accentGreen = accentGreen,
+                            primaryColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            unfocusedBorderColor = fieldUnfocusedBorder,
+                            mutedColor = mutedColor,
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    TagField(label = "Komposer", value = composer, onValueChange = { composer = it }, accentGreen = accentGreen)
-                    TagField(label = "Komentar / Catatan", value = comment, onValueChange = { comment = it }, accentGreen = accentGreen)
+                    TagField(
+                        label = stringResource(R.string.tag_field_composer),
+                        value = composer,
+                        onValueChange = { composer = it },
+                        primaryColor = primaryColor,
+                        textColor = onSurfaceColor,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
+                        mutedColor = mutedColor
+                    )
+                    TagField(
+                        label = stringResource(R.string.tag_field_comment),
+                        value = comment,
+                        onValueChange = { comment = it },
+                        primaryColor = primaryColor,
+                        textColor = onSurfaceColor,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
+                        mutedColor = mutedColor
+                    )
 
                     statusError?.let { err ->
-                        Text(err, color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                        Text(err, color = errorColor, fontSize = 12.sp)
                     }
                 }
             }
@@ -313,25 +383,27 @@ fun EditTagDialog(
                         isSaving = false
                         result.fold(
                             onSuccess = { msg -> onSaved(msg) },
-                            onFailure = { err -> statusError = err.message ?: "Gagal menyimpan tag." }
+                            onFailure = { err ->
+                                statusError = err.message ?: context.getString(R.string.tag_save_error)
+                            }
                         )
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = accentGreen,
-                    contentColor = Color.Black
+                    containerColor = primaryColor,
+                    contentColor = onPrimaryColor
                 )
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
-                        color = Color.Black,
+                        color = onPrimaryColor,
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Menyimpan...", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(stringResource(R.string.tag_saving), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 } else {
-                    Text("Simpan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(stringResource(R.string.tag_save), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         },
@@ -340,7 +412,7 @@ fun EditTagDialog(
                 enabled = !isSaving,
                 onClick = onDismiss
             ) {
-                Text("Batal", color = Color.Gray)
+                Text(stringResource(R.string.tag_cancel), color = mutedColor)
             }
         }
     )
@@ -351,7 +423,10 @@ private fun TagField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
-    accentGreen: Color,
+    primaryColor: Color,
+    textColor: Color,
+    unfocusedBorderColor: Color,
+    mutedColor: Color,
     modifier: Modifier = Modifier
 ) {
     OutlinedTextField(
@@ -362,12 +437,12 @@ private fun TagField(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            focusedBorderColor = accentGreen,
-            unfocusedBorderColor = Color(0xFF343840),
-            focusedLabelColor = accentGreen,
-            unfocusedLabelColor = Color.Gray
+            focusedTextColor = textColor,
+            unfocusedTextColor = textColor,
+            focusedBorderColor = primaryColor,
+            unfocusedBorderColor = unfocusedBorderColor,
+            focusedLabelColor = primaryColor,
+            unfocusedLabelColor = mutedColor
         )
     )
 }
