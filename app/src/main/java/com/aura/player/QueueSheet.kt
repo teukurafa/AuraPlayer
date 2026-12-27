@@ -20,10 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,7 +54,15 @@ fun QueueSheet(
     val auraPrefs = remember { AuraPrefs(context) }
     val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val accentGreen = MaterialTheme.colorScheme.primary
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val dividerColor = onSurfaceColor.copy(alpha = 0.14f)
+    val cardBgNormal = surfaceVariantColor.copy(alpha = 0.45f)
+    val borderSubtle = onSurfaceColor.copy(alpha = 0.12f)
 
     var queueEntries by remember { mutableStateOf<List<QueueEntry>>(emptyList()) }
     var currentIndex by remember { mutableIntStateOf(0) }
@@ -152,8 +160,8 @@ fun QueueSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF121212),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.Gray) }
+        containerColor = surfaceColor,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = mutedColor) }
     ) {
         Box(
             modifier = Modifier
@@ -178,19 +186,23 @@ fun QueueSheet(
                         modifier = Modifier.weight(1f)
                     ) {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, "Tutup", tint = Color.White)
+                            Icon(
+                                Icons.Default.Close,
+                                stringResource(R.string.action_close),
+                                tint = onSurfaceColor
+                            )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Column {
                             Text(
-                                text = "Antrean Main",
-                                color = Color.White,
+                                text = stringResource(R.string.queue_title),
+                                color = onSurfaceColor,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${queueEntries.size} lagu tersusun",
-                                color = Color.Gray,
+                                text = stringResource(R.string.queue_count, queueEntries.size),
+                                color = mutedColor,
                                 fontSize = 12.sp
                             )
                         }
@@ -212,8 +224,8 @@ fun QueueSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shuffle,
-                                contentDescription = "Acak",
-                                tint = if (shuffleMode) accentGreen else Color.Gray,
+                                contentDescription = stringResource(R.string.queue_shuffle_cd),
+                                tint = if (shuffleMode) primaryColor else mutedColor,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -231,21 +243,21 @@ fun QueueSheet(
                                 scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
                             },
                             colors = ButtonDefaults.textButtonColors(
-                                containerColor = Color(0xFF1E1E1E),
-                                contentColor = if (repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.White
+                                containerColor = surfaceVariantColor,
+                                contentColor = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else onSurfaceColor
                             ),
                             shape = RoundedCornerShape(20.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             val (label, icon) = when (repeatMode) {
-                                Player.REPEAT_MODE_ONE -> "Ulangi 1" to Icons.Default.RepeatOne
-                                Player.REPEAT_MODE_ALL -> "Ulang Semua" to Icons.Default.Repeat
-                                else -> "Normal" to Icons.Default.Repeat
+                                Player.REPEAT_MODE_ONE -> stringResource(R.string.queue_repeat_one) to Icons.Default.RepeatOne
+                                Player.REPEAT_MODE_ALL -> stringResource(R.string.queue_repeat_all) to Icons.Default.Repeat
+                                else -> stringResource(R.string.queue_repeat_off) to Icons.Default.Repeat
                             }
                             Icon(
                                 imageVector = icon,
                                 contentDescription = label,
-                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.Gray,
+                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else mutedColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -253,13 +265,13 @@ fun QueueSheet(
                                 text = label,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = if (repeatMode != Player.REPEAT_MODE_OFF) accentGreen else Color.White
+                                color = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else onSurfaceColor
                             )
                         }
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF282828), thickness = 1.dp)
+                HorizontalDivider(color = dividerColor, thickness = 1.dp)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Daftar Antrean Lagu
@@ -288,9 +300,9 @@ fun QueueSheet(
 
                             val cardBgColor by animateColorAsState(
                                 targetValue = when {
-                                    isDragging -> Color(0xFF2A2A2A)
-                                    isCurrent -> accentGreen.copy(alpha = 0.14f)
-                                    else -> Color(0xFF191919)
+                                    isDragging -> surfaceVariantColor
+                                    isCurrent -> primaryColor.copy(alpha = 0.14f)
+                                    else -> cardBgNormal
                                 },
                                 animationSpec = tween(150),
                                 label = "card_bg"
@@ -298,9 +310,9 @@ fun QueueSheet(
 
                             val borderColor by animateColorAsState(
                                 targetValue = when {
-                                    isDragging -> accentGreen
-                                    isCurrent -> accentGreen.copy(alpha = 0.45f)
-                                    else -> Color(0xFF262626)
+                                    isDragging -> primaryColor
+                                    isCurrent -> primaryColor.copy(alpha = 0.45f)
+                                    else -> borderSubtle
                                 },
                                 animationSpec = tween(150),
                                 label = "card_border"
@@ -346,15 +358,15 @@ fun QueueSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DragHandle,
-                                        contentDescription = "Geser urutan",
-                                        tint = if (isDragging) accentGreen else Color.Gray,
+                                        contentDescription = stringResource(R.string.queue_drag_cd),
+                                        tint = if (isDragging) primaryColor else mutedColor,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
 
                                 Text(
                                     text = "${index + 1}",
-                                    color = if (isCurrent) accentGreen else Color.Gray,
+                                    color = if (isCurrent) primaryColor else mutedColor,
                                     fontSize = 12.sp,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                     modifier = Modifier.width(26.dp)
@@ -366,8 +378,9 @@ fun QueueSheet(
                                         .padding(end = 8.dp)
                                 ) {
                                     Text(
-                                        text = item.mediaMetadata.title?.toString() ?: "Unknown Title",
-                                        color = if (isCurrent) accentGreen else Color.White,
+                                        text = item.mediaMetadata.title?.toString()
+                                            ?: stringResource(R.string.queue_unknown_title),
+                                        color = if (isCurrent) primaryColor else onSurfaceColor,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -375,10 +388,11 @@ fun QueueSheet(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     val artistName = item.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
-                                        ?: "Artis Tidak Diketahui"
+                                        ?: stringResource(R.string.queue_unknown_artist)
                                     Text(
-                                        text = if (isCurrent) "Sedang diputar • $artistName" else artistName,
-                                        color = if (isCurrent) accentGreen.copy(alpha = 0.85f) else Color.Gray,
+                                        text = if (isCurrent) stringResource(R.string.queue_now_playing, artistName)
+                                        else artistName,
+                                        color = if (isCurrent) primaryColor.copy(alpha = 0.85f) else mutedColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         fontSize = 12.sp
@@ -394,17 +408,20 @@ fun QueueSheet(
                                     ) {
                                         AnimatedEqualizer(
                                             isPlaying = isPlaying,
-                                            color = accentGreen
+                                            color = primaryColor
                                         )
                                     }
                                 } else {
                                     IconButton(
                                         onClick = {
-                                            val removedTitle = item.mediaMetadata.title?.toString() ?: "Unknown Title"
+                                            val removedTitle = item.mediaMetadata.title?.toString()
+                                                ?: context.getString(R.string.queue_unknown_title)
                                             if (index in 0 until controller.mediaItemCount) {
                                                 controller.removeMediaItem(index)
                                                 scope.launch {
-                                                    snackbarHostState.showSnackbar("Dihapus dari antrean: $removedTitle")
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.queue_removed_snackbar, removedTitle)
+                                                    )
                                                 }
                                             }
                                         },
@@ -412,8 +429,8 @@ fun QueueSheet(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "Hapus dari antrean",
-                                            tint = Color.Gray,
+                                            contentDescription = stringResource(R.string.queue_remove_cd),
+                                            tint = mutedColor,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
