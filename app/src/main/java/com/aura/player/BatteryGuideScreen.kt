@@ -5,10 +5,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -21,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,24 +30,39 @@ fun BatteryGuideScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as PowerManager
     var isIgnoringBattery by remember { mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName)) }
-    
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val onBackgroundColor = MaterialTheme.colorScheme.onBackground
+    val mutedColor = onBackgroundColor.copy(alpha = 0.65f)
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val warningColor = Color(0xFFFFAA00)
+
     val manufacturer = Build.MANUFACTURER.lowercase()
     val isXiaomi = manufacturer.contains("xiaomi")
     val isOppo = manufacturer.contains("oppo") || manufacturer.contains("realme")
     val isVivo = manufacturer.contains("vivo")
     val isSamsung = manufacturer.contains("samsung")
     val isHuawei = manufacturer.contains("huawei") || manufacturer.contains("honor")
-    
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Optimasi Baterai", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.battery_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            stringResource(R.string.battery_back_cd),
+                            tint = onBackgroundColor
+                        )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    titleContentColor = onBackgroundColor
+                )
             )
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -64,7 +78,8 @@ fun BatteryGuideScreen(onBack: () -> Unit) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isIgnoringBattery) Color(0xFF1B3D1B) else Color(0xFF3D2817)
+                    containerColor = if (isIgnoringBattery) primaryColor.copy(alpha = 0.16f)
+                    else warningColor.copy(alpha = 0.16f)
                 )
             ) {
                 Row(
@@ -74,27 +89,29 @@ fun BatteryGuideScreen(onBack: () -> Unit) {
                     Icon(
                         imageVector = if (isIgnoringBattery) Icons.Default.CheckCircle else Icons.Default.Warning,
                         contentDescription = null,
-                        tint = if (isIgnoringBattery) Color(0xFF1DB954) else Color(0xFFFFAA00),
+                        tint = if (isIgnoringBattery) primaryColor else warningColor,
                         modifier = Modifier.size(32.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            if (isIgnoringBattery) "Optimasi Baterai: Aktif" else "Optimasi Baterai: Nonaktif",
-                            color = Color.White,
+                            if (isIgnoringBattery) stringResource(R.string.battery_status_active)
+                            else stringResource(R.string.battery_status_inactive),
+                            color = onBackgroundColor,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            if (isIgnoringBattery) "AuraPlayer dikecualikan dari optimasi." else "AuraPlayer bisa dihentikan oleh sistem.",
-                            color = Color.Gray,
+                            if (isIgnoringBattery) stringResource(R.string.battery_status_active_desc)
+                            else stringResource(R.string.battery_status_inactive_desc),
+                            color = mutedColor,
                             fontSize = 12.sp
                         )
                     }
                 }
             }
-            
+
             Spacer(modifier = Modifier.height(16.dp))
-            
+
             // Tombol Minta Izin
             Button(
                 onClick = {
@@ -107,60 +124,72 @@ fun BatteryGuideScreen(onBack: () -> Unit) {
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954))
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryColor,
+                    contentColor = onPrimaryColor
+                )
             ) {
-                Text("Buka Pengaturan Optimasi Baterai", color = Color.Black)
+                Text(stringResource(R.string.battery_open_settings), color = onPrimaryColor)
             }
-            
+
             Spacer(modifier = Modifier.height(24.dp))
-            
-            Divider(color = Color(0xFF282828))
+
+            Divider(color = onBackgroundColor.copy(alpha = 0.14f))
             Spacer(modifier = Modifier.height(16.dp))
-            
+
             // Panduan Vendor
-            Text("Panduan Khusus ${Build.MANUFACTURER}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(
+                stringResource(R.string.battery_vendor_title, Build.MANUFACTURER),
+                color = onBackgroundColor,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            Text("HP ${Build.MANUFACTURER} memiliki manajemen baterai agresif. Ikuti langkah berikut:", color = Color.Gray, fontSize = 12.sp)
+            Text(
+                stringResource(R.string.battery_vendor_desc, Build.MANUFACTURER),
+                color = mutedColor,
+                fontSize = 12.sp
+            )
             Spacer(modifier = Modifier.height(16.dp))
-            
+
             when {
                 isXiaomi -> {
-                    VendorGuideItem("1. Buka Pengaturan → Aplikasi → Kelola Aplikasi → AuraPlayer")
-                    VendorGuideItem("2. Aktifkan 'Autostart'")
-                    VendorGuideItem("3. Buka 'Hemat Baterai' → pilih 'Tidak Ada Batasan'")
-                    VendorGuideItem("4. Buka 'Izin Lainnya' → aktifkan 'Tampilkan di Latar Belakang'")
-                    VendorGuideItem("5. Kunci AuraPlayer di Recent Apps (swipe ke bawah pada kartu aplikasi)")
+                    VendorGuideItem(stringResource(R.string.battery_xiaomi_1))
+                    VendorGuideItem(stringResource(R.string.battery_xiaomi_2))
+                    VendorGuideItem(stringResource(R.string.battery_xiaomi_3))
+                    VendorGuideItem(stringResource(R.string.battery_xiaomi_4))
+                    VendorGuideItem(stringResource(R.string.battery_xiaomi_5))
                 }
                 isOppo -> {
-                    VendorGuideItem("1. Buka Pengaturan → Baterai → Hemat Baterai → AuraPlayer")
-                    VendorGuideItem("2. Pilih 'Izinkan Aktivitas Latar Belakang'")
-                    VendorGuideItem("3. Buka 'Manajemen Peluncuran Otomatis' → aktifkan AuraPlayer")
-                    VendorGuideItem("4. Kunci AuraPlayer di Recent Apps")
+                    VendorGuideItem(stringResource(R.string.battery_oppo_1))
+                    VendorGuideItem(stringResource(R.string.battery_oppo_2))
+                    VendorGuideItem(stringResource(R.string.battery_oppo_3))
+                    VendorGuideItem(stringResource(R.string.battery_oppo_4))
                 }
                 isVivo -> {
-                    VendorGuideItem("1. Buka Pengaturan → Baterai → Konsumsi Daya Latar Belakang")
-                    VendorGuideItem("2. Pilih AuraPlayer → 'Izinkan'")
-                    VendorGuideItem("3. Buka 'Autostart' → aktifkan AuraPlayer")
-                    VendorGuideItem("4. Kunci AuraPlayer di Recent Apps")
+                    VendorGuideItem(stringResource(R.string.battery_vivo_1))
+                    VendorGuideItem(stringResource(R.string.battery_vivo_2))
+                    VendorGuideItem(stringResource(R.string.battery_vivo_3))
+                    VendorGuideItem(stringResource(R.string.battery_vivo_4))
                 }
                 isSamsung -> {
-                    VendorGuideItem("1. Buka Pengaturan → Baterai → Batas Penggunaan Latar Belakang")
-                    VendorGuideItem("2. Pilih 'Aplikasi yang Tidak Pernah Tidur' → tambahkan AuraPlayer")
-                    VendorGuideItem("3. Buka Pengaturan → Aplikasi → AuraPlayer → Baterai → 'Tidak Dibatasi'")
+                    VendorGuideItem(stringResource(R.string.battery_samsung_1))
+                    VendorGuideItem(stringResource(R.string.battery_samsung_2))
+                    VendorGuideItem(stringResource(R.string.battery_samsung_3))
                 }
                 isHuawei -> {
-                    VendorGuideItem("1. Buka Pengaturan → Baterai → Peluncuran Aplikasi")
-                    VendorGuideItem("2. Kelola AuraPlayer → matikan 'Kelola Otomatis'")
-                    VendorGuideItem("3. Aktifkan 'Peluncuran Otomatis', 'Peluncuran Sekunder', 'Berjalan di Latar Belakang'")
+                    VendorGuideItem(stringResource(R.string.battery_huawei_1))
+                    VendorGuideItem(stringResource(R.string.battery_huawei_2))
+                    VendorGuideItem(stringResource(R.string.battery_huawei_3))
                 }
                 else -> {
-                    VendorGuideItem("1. Buka Pengaturan → Aplikasi → AuraPlayer → Baterai → 'Tidak Dibatasi'")
-                    VendorGuideItem("2. Kunci AuraPlayer di Recent Apps (jika ada)")
+                    VendorGuideItem(stringResource(R.string.battery_other_1))
+                    VendorGuideItem(stringResource(R.string.battery_other_2))
                 }
             }
-            
+
             Spacer(modifier = Modifier.height(32.dp))
-            
+
             // Tombol Buka Pengaturan Aplikasi
             Button(
                 onClick = {
@@ -173,13 +202,16 @@ fun BatteryGuideScreen(onBack: () -> Unit) {
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828))
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = surfaceVariantColor,
+                    contentColor = onSurfaceVariantColor
+                )
             ) {
-                Icon(Icons.Default.OpenInNew, null, tint = Color.White)
+                Icon(Icons.Default.OpenInNew, null, tint = onSurfaceVariantColor)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Buka Pengaturan Aplikasi", color = Color.White)
+                Text(stringResource(R.string.battery_open_app_settings), color = onSurfaceVariantColor)
             }
-            
+
             Spacer(modifier = Modifier.height(40.dp))
         }
     }
@@ -189,11 +221,11 @@ fun BatteryGuideScreen(onBack: () -> Unit) {
 fun VendorGuideItem(text: String) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF282828))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Text(
             text = text,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             modifier = Modifier.padding(12.dp)
         )
