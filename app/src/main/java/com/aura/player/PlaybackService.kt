@@ -35,6 +35,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
@@ -43,16 +46,28 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var secondaryPlayer: ExoPlayer? = null
     private lateinit var auraPrefs: AuraPrefs
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    // Mesin DSP Profesional 31-Band & Studio Reverb/Echo
+    // Mesin DSP Profesional 31-Band & Studio Reverb/Echo (tersinkron di kedua player)
     private val auraDspProcessor = AuraDspProcessor()
+    private val secondaryDspProcessor = AuraDspProcessor()
     private var activePresetIndex: Int = 0
+
+    // Pengaturan True Crossfade (overlap 2 ExoPlayer)
+    private var fadeInSeconds: Int = 0
+    private var fadeOutSeconds: Int = 0
+    private var fadeSmoothCurve: Boolean = true
 
     private var currentAudioSessionId: Int = 0
     private var sleepTimerJob: Job? = null
     private var positionSaverJob: Job? = null
+    private var crossfadeMonitorJob: Job? = null
+    private var crossfadeJob: Job? = null
+    private var isCrossfading: Boolean = false
+    private var isPerformingHandoff: Boolean = false
+    private var crossfadeTargetIndex: Int = C.INDEX_UNSET
     private var isRestoringState = false
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -70,29 +85,20 @@ class PlaybackService : MediaSessionService() {
             }
         setMediaNotificationProvider(notificationProvider)
 
-        val renderersFactory = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(false)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(auraDspProcessor))
-                    .build()
-            }
-        }
-
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // Gunakan built-in AudioFocus dari ExoPlayer (handleAudioFocus = true) agar sinkron dengan MediaSession
-        exoPlayer = ExoPlayer.Builder(this, renderersFactory)
+        // Primary player memegang AudioFocus dan terhubung ke MediaSession
+        exoPlayer = ExoPlayer.Builder(this, buildDspRenderersFactory(auraDspProcessor))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .build()
+
+        // Secondary player khusus untuk overlap True Crossfade (tanpa mengambil alih AudioFocus)
+        secondaryPlayer = ExoPlayer.Builder(this, buildDspRenderersFactory(secondaryDspProcessor))
+            .setAudioAttributes(audioAttributes, false)
             .build()
 
         exoPlayer?.addListener(object : Player.Listener {
@@ -107,10 +113,30 @@ class PlaybackService : MediaSessionService() {
                 if (isPlaying) {
                     acquireLocks()
                     startPeriodicPositionSaver()
+                    startCrossfadeMonitor()
                 } else {
+                    if (!isPerformingHandoff) {
+                        cancelCrossfade(restorePrimaryVolume = true)
+                    }
+                    crossfadeMonitorJob?.cancel()
                     releaseLocks()
                     positionSaverJob?.cancel()
                     persistCurrentPositionOnly()
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                // Jika user melakukan seek manual atau skip lagu saat overlap, batalkan crossfade
+                if (isCrossfading && !isPerformingHandoff &&
+                    (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                        reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT ||
+                        reason == Player.DISCONTINUITY_REASON_SKIP)
+                ) {
+                    cancelCrossfade(restorePrimaryVolume = true)
                 }
             }
 
@@ -121,6 +147,9 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (!isPerformingHandoff && isCrossfading) {
+                    cancelCrossfade(restorePrimaryVolume = true)
+                }
                 if (!isRestoringState) {
                     persistCurrentPositionOnly()
                 }
@@ -139,6 +168,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                secondaryPlayer?.setPlaybackSpeed(playbackParameters.speed)
                 if (!isRestoringState) {
                     serviceScope.launch { auraPrefs.setPlaybackSpeed(playbackParameters.speed) }
                 }
@@ -165,6 +195,183 @@ class PlaybackService : MediaSessionService() {
         restoreSavedPlaybackAndDspState()
     }
 
+    private fun buildDspRenderersFactory(processor: AuraDspProcessor): DefaultRenderersFactory {
+        return object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(processor))
+                    .build()
+            }
+        }
+    }
+
+    private fun syncDspToSecondary() {
+        secondaryDspProcessor.dspEnabled = auraDspProcessor.dspEnabled
+        secondaryDspProcessor.preampDb = auraDspProcessor.preampDb
+        secondaryDspProcessor.setSubBass(auraDspProcessor.subBassBoost)
+        secondaryDspProcessor.stereoWidth = auraDspProcessor.stereoWidth
+        secondaryDspProcessor.stereoBalance = auraDspProcessor.stereoBalance
+        secondaryDspProcessor.limiterEnabled = auraDspProcessor.limiterEnabled
+        secondaryDspProcessor.reverbMix = auraDspProcessor.reverbMix
+        secondaryDspProcessor.reverbRoomSize = auraDspProcessor.reverbRoomSize
+        secondaryDspProcessor.reverbDamping = auraDspProcessor.reverbDamping
+        secondaryDspProcessor.echoDelayMs = auraDspProcessor.echoDelayMs
+        secondaryDspProcessor.setAllBandsDb(auraDspProcessor.getAllBandsDb())
+    }
+
+    private fun computeFadeOutVolume(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return if (fadeSmoothCurve) {
+            cos(p * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
+        } else {
+            (1f - p).coerceIn(0f, 1f)
+        }
+    }
+
+    private fun computeFadeInVolume(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return if (fadeSmoothCurve) {
+            sin(p * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
+        } else {
+            p.coerceIn(0f, 1f)
+        }
+    }
+
+    private fun isCrossfadeEnabled(): Boolean = fadeInSeconds > 0 || fadeOutSeconds > 0
+
+    private fun startCrossfadeMonitor() {
+        crossfadeMonitorJob?.cancel()
+        crossfadeMonitorJob = serviceScope.launch {
+            while (isActive) {
+                delay(150L)
+                val primary = exoPlayer ?: continue
+                if (!primary.isPlaying || isCrossfading || isPerformingHandoff) continue
+                if (!isCrossfadeEnabled()) continue
+                if (primary.mediaItemCount <= 1 && primary.repeatMode != Player.REPEAT_MODE_ALL) continue
+
+                val duration = primary.duration
+                if (duration == C.TIME_UNSET || duration <= 4000L) continue
+
+                val fadeOutMs = fadeOutSeconds.coerceAtLeast(1) * 1000L
+                val minRequiredDuration = maxOf(fadeOutMs, fadeInSeconds * 1000L) + 2500L
+                if (duration <= minRequiredDuration) continue
+
+                val remaining = duration - primary.currentPosition
+                if (remaining in 400L..fadeOutMs) {
+                    val nextIdx = primary.nextMediaItemIndex
+                    if (nextIdx != C.INDEX_UNSET && nextIdx in 0 until primary.mediaItemCount) {
+                        beginTrueCrossfade(nextIdx, remaining)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun beginTrueCrossfade(nextIndex: Int, remainingMs: Long) {
+        val primary = exoPlayer ?: return
+        val secondary = secondaryPlayer ?: return
+        val nextItem = runCatching { primary.getMediaItemAt(nextIndex) }.getOrNull() ?: return
+
+        isCrossfading = true
+        crossfadeTargetIndex = nextIndex
+        syncDspToSecondary()
+
+        val fadeOutDurationMs = remainingMs.coerceAtLeast(400L)
+        val fadeInDurationMs = if (fadeInSeconds > 0) {
+            (fadeInSeconds * 1000L).coerceAtMost(fadeOutDurationMs)
+        } else {
+            150L
+        }
+
+        crossfadeJob?.cancel()
+        crossfadeJob = serviceScope.launch {
+            try {
+                secondary.stop()
+                secondary.clearMediaItems()
+                secondary.setMediaItem(nextItem)
+                secondary.setPlaybackSpeed(primary.playbackParameters.speed)
+                secondary.volume = if (fadeInSeconds > 0) 0f else 1f
+                secondary.prepare()
+                secondary.play()
+
+                val tickMs = 40L
+                val startTime = System.currentTimeMillis()
+                while (isActive && isCrossfading) {
+                    val elapsed = System.currentTimeMillis() - startTime
+                    val outProgress = (elapsed.toFloat() / fadeOutDurationMs.toFloat()).coerceIn(0f, 1f)
+                    val inProgress = (elapsed.toFloat() / fadeInDurationMs.toFloat()).coerceIn(0f, 1f)
+
+                    primary.volume = if (fadeOutSeconds > 0) computeFadeOutVolume(outProgress) else 1f
+                    secondary.volume = if (fadeInSeconds > 0) computeFadeInVolume(inProgress) else 1f
+
+                    if (elapsed >= fadeOutDurationMs) break
+                    delay(tickMs)
+                }
+
+                if (!isActive || !isCrossfading) return@launch
+
+                // Handoff mulus ke primary player pada posisi yang sama dengan secondary player
+                isPerformingHandoff = true
+                val handoffPos = secondary.currentPosition.coerceAtLeast(0L)
+                primary.seekTo(nextIndex, handoffPos)
+                primary.volume = 1f
+                if (!primary.isPlaying) primary.play()
+
+                // Beri jeda mikro agar buffer primary langsung terdengar sebelum secondary dilepas
+                delay(40L)
+                secondary.stop()
+                secondary.clearMediaItems()
+                secondary.volume = 1f
+
+                // Jika fadeInSeconds lebih panjang dari fadeOutSeconds, lanjutkan sisa fade-in di primary
+                val remainingFadeInMs = (fadeInSeconds * 1000L) - fadeOutDurationMs
+                if (remainingFadeInMs > 100L) {
+                    val startExtra = System.currentTimeMillis()
+                    while (isActive) {
+                        val elapsedExtra = System.currentTimeMillis() - startExtra
+                        val totalProgress = ((fadeOutDurationMs + elapsedExtra).toFloat() / (fadeInSeconds * 1000L).toFloat()).coerceIn(0f, 1f)
+                        primary.volume = computeFadeInVolume(totalProgress)
+                        if (elapsedExtra >= remainingFadeInMs) break
+                        delay(tickMs)
+                    }
+                    primary.volume = 1f
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Crossfade error: ${e.message}")
+                primary.volume = 1f
+                secondary.stop()
+                secondary.clearMediaItems()
+            } finally {
+                isPerformingHandoff = false
+                isCrossfading = false
+                crossfadeTargetIndex = C.INDEX_UNSET
+            }
+        }
+    }
+
+    private fun cancelCrossfade(restorePrimaryVolume: Boolean) {
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+        isCrossfading = false
+        isPerformingHandoff = false
+        crossfadeTargetIndex = C.INDEX_UNSET
+
+        secondaryPlayer?.let {
+            it.stop()
+            it.clearMediaItems()
+            it.volume = 1f
+        }
+        if (restorePrimaryVolume) {
+            exoPlayer?.volume = 1f
+        }
+    }
+
     private fun restoreSavedPlaybackAndDspState() {
         serviceScope.launch {
             val player = exoPlayer ?: return@launch
@@ -185,8 +392,14 @@ class PlaybackService : MediaSessionService() {
                 auraDspProcessor.reverbDamping = snapshot.reverbDamping
                 auraDspProcessor.echoDelayMs = snapshot.echoDelayMs
                 auraDspProcessor.setAllBandsDb(snapshot.eq31BandsDb)
+                syncDspToSecondary()
 
-                // 2. Pulihkan antrean, posisi detik, shuffle, repeat, & kecepatan putar
+                // 2. Pulihkan pengaturan True Crossfade (Fade-In / Fade-Out / Kurva)
+                fadeInSeconds = snapshot.fadeInSeconds
+                fadeOutSeconds = snapshot.fadeOutSeconds
+                fadeSmoothCurve = snapshot.fadeSmoothCurve
+
+                // 3. Pulihkan antrean, posisi detik, shuffle, repeat, & kecepatan putar
                 player.shuffleModeEnabled = snapshot.shuffleEnabled
                 player.repeatMode = snapshot.repeatMode
                 player.setPlaybackSpeed(snapshot.playbackSpeed.coerceIn(0.25f, 4.0f))
@@ -207,6 +420,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun persistCurrentDspToPrefs() {
+        syncDspToSecondary()
         val bandsSnapshot = auraDspProcessor.getAllBandsDb()
         serviceScope.launch {
             auraPrefs.saveFullDspState(
@@ -299,6 +513,7 @@ class PlaybackService : MediaSessionService() {
         if (minutes > 0) {
             sleepTimerJob = serviceScope.launch {
                 delay(minutes * 60 * 1000L)
+                cancelCrossfade(restorePrimaryVolume = true)
                 exoPlayer?.pause()
                 auraPrefs.setSleepTimerMinutes(0)
             }
@@ -322,6 +537,8 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_PREAMP", Bundle.EMPTY))
                 .add(SessionCommand("RESET_EFFECTS", Bundle.EMPTY))
                 .add(SessionCommand("GET_AUDIO_SESSION_ID", Bundle.EMPTY))
+                .add(SessionCommand("SET_FADE_CONFIG", Bundle.EMPTY))
+                .add(SessionCommand("GET_FADE_CONFIG", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -347,9 +564,18 @@ class PlaybackService : MediaSessionService() {
                     }
                     KeyEvent.KEYCODE_MEDIA_PLAY -> { exoPlayer?.play(); return true }
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> { exoPlayer?.pause(); return true }
-                    KeyEvent.KEYCODE_MEDIA_NEXT -> { exoPlayer?.seekToNextMediaItem(); return true }
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { exoPlayer?.seekToPreviousMediaItem(); return true }
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                        cancelCrossfade(restorePrimaryVolume = true)
+                        exoPlayer?.seekToNextMediaItem()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                        cancelCrossfade(restorePrimaryVolume = true)
+                        exoPlayer?.seekToPreviousMediaItem()
+                        return true
+                    }
                     KeyEvent.KEYCODE_MEDIA_STOP -> {
+                        cancelCrossfade(restorePrimaryVolume = true)
                         exoPlayer?.pause()
                         exoPlayer?.seekTo(0)
                         return true
@@ -374,6 +600,29 @@ class PlaybackService : MediaSessionService() {
                     return Futures.immediateFuture(
                         SessionResult(SessionResult.RESULT_SUCCESS, resultBundle)
                     )
+                }
+
+                "GET_FADE_CONFIG" -> {
+                    val resultBundle = Bundle().apply {
+                        putInt("fade_in_seconds", fadeInSeconds)
+                        putInt("fade_out_seconds", fadeOutSeconds)
+                        putBoolean("smooth_curve", fadeSmoothCurve)
+                    }
+                    return Futures.immediateFuture(
+                        SessionResult(SessionResult.RESULT_SUCCESS, resultBundle)
+                    )
+                }
+
+                "SET_FADE_CONFIG" -> {
+                    fadeInSeconds = args.getInt("fade_in_seconds", fadeInSeconds).coerceIn(0, 12)
+                    fadeOutSeconds = args.getInt("fade_out_seconds", fadeOutSeconds).coerceIn(0, 12)
+                    fadeSmoothCurve = args.getBoolean("smooth_curve", fadeSmoothCurve)
+                    if (!isCrossfadeEnabled()) {
+                        cancelCrossfade(restorePrimaryVolume = true)
+                    }
+                    serviceScope.launch {
+                        auraPrefs.setFadeConfig(fadeInSeconds, fadeOutSeconds, fadeSmoothCurve)
+                    }
                 }
 
                 "UPDATE_DSP_STATE" -> {
@@ -462,6 +711,7 @@ class PlaybackService : MediaSessionService() {
                 "RESET_EFFECTS" -> {
                     activePresetIndex = 0
                     auraDspProcessor.resetAll()
+                    syncDspToSecondary()
                     serviceScope.launch { auraPrefs.resetAllEffects() }
                 }
             }
@@ -484,9 +734,13 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         persistFullQueueState()
+        crossfadeMonitorJob?.cancel()
+        cancelCrossfade(restorePrimaryVolume = false)
         positionSaverJob?.cancel()
         sleepTimerJob?.cancel()
         releaseLocks()
+        secondaryPlayer?.release()
+        secondaryPlayer = null
         mediaSession?.run {
             player.release()
             release()
