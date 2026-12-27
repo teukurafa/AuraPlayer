@@ -160,6 +160,10 @@ class PlaybackService : MediaSessionService() {
     private val dspB = AuraDspProcessor()
     private var activePresetIndex: Int = 0
 
+    // State Tempo (Speed) & Nada (Pitch) independen untuk kedua deck
+    private var currentPlaybackSpeed: Float = 1.0f
+    private var currentPlaybackPitch: Float = 1.0f
+
     // Pengaturan True Crossfade (Fade-In / Fade-Out / Kurva Halus)
     private var fadeInSeconds: Int = 0
     private var fadeOutSeconds: Int = 0
@@ -186,6 +190,20 @@ class PlaybackService : MediaSessionService() {
 
     private fun getActiveDsp(): AuraDspProcessor {
         return if (activePlayer === playerA) dspA else dspB
+    }
+
+    private fun applyPlaybackSpeedAndPitch(speed: Float, pitch: Float) {
+        val safeSpeed = speed.coerceIn(0.25f, 4.0f)
+        val safePitch = pitch.coerceIn(0.5f, 2.0f)
+        currentPlaybackSpeed = safeSpeed
+        currentPlaybackPitch = safePitch
+        val params = PlaybackParameters(safeSpeed, safePitch)
+        playerA?.playbackParameters = params
+        playerB?.playbackParameters = params
+        serviceScope.launch {
+            auraPrefs.setPlaybackSpeed(safeSpeed)
+            auraPrefs.setPlaybackPitch(safePitch)
+        }
     }
 
     override fun onCreate() {
@@ -363,9 +381,14 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
                 if (deck !== activePlayer || isSwappingSession) return
-                getIdlePlayer()?.setPlaybackSpeed(playbackParameters.speed)
+                currentPlaybackSpeed = playbackParameters.speed
+                currentPlaybackPitch = playbackParameters.pitch
+                getIdlePlayer()?.playbackParameters = playbackParameters
                 if (!isRestoringState) {
-                    serviceScope.launch { auraPrefs.setPlaybackSpeed(playbackParameters.speed) }
+                    serviceScope.launch {
+                        auraPrefs.setPlaybackSpeed(playbackParameters.speed)
+                        auraPrefs.setPlaybackPitch(playbackParameters.pitch)
+                    }
                 }
             }
         }
@@ -462,7 +485,7 @@ class PlaybackService : MediaSessionService() {
         idle.volume = if (fadeInSeconds > 0) 0f else 1f
         idle.shuffleModeEnabled = active.shuffleModeEnabled
         idle.repeatMode = active.repeatMode
-        idle.setPlaybackSpeed(active.playbackParameters.speed)
+        idle.playbackParameters = active.playbackParameters
         idle.setMediaItems(queueItems, nextIndex, 0L)
         idle.prepare()
         idle.pause()
@@ -698,10 +721,14 @@ class PlaybackService : MediaSessionService() {
                 playerB?.skipSilenceEnabled = skipSilenceEnabled
                 updateLoudnessEnhancer(player.audioSessionId)
 
-                // 3. Pulihkan antrean, posisi detik, shuffle, repeat, & kecepatan putar
+                // 3. Pulihkan antrean, posisi detik, shuffle, repeat, speed, & pitch
                 player.shuffleModeEnabled = snapshot.shuffleEnabled
                 player.repeatMode = snapshot.repeatMode
-                player.setPlaybackSpeed(snapshot.playbackSpeed.coerceIn(0.25f, 4.0f))
+                currentPlaybackSpeed = snapshot.playbackSpeed.coerceIn(0.25f, 4.0f)
+                currentPlaybackPitch = snapshot.playbackPitch.coerceIn(0.5f, 2.0f)
+                val restoredParams = PlaybackParameters(currentPlaybackSpeed, currentPlaybackPitch)
+                playerA?.playbackParameters = restoredParams
+                playerB?.playbackParameters = restoredParams
 
                 if (player.mediaItemCount == 0 && snapshot.queueItems.isNotEmpty()) {
                     val safeIndex = snapshot.lastIndex.coerceIn(0, snapshot.queueItems.lastIndex)
@@ -843,6 +870,8 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_AUTO_PLAY_BLUETOOTH", Bundle.EMPTY))
                 .add(SessionCommand("SET_SKIP_SILENCE", Bundle.EMPTY))
                 .add(SessionCommand("SET_VOLUME_NORMALIZE", Bundle.EMPTY))
+                .add(SessionCommand("SET_PLAYBACK_PITCH", Bundle.EMPTY))
+                .add(SessionCommand("SET_VOICE_STYLE", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -955,6 +984,30 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
 
+                "SET_PLAYBACK_PITCH" -> {
+                    val speed = args.getFloat("speed", currentPlaybackSpeed)
+                    val pitch = args.getFloat("pitch", currentPlaybackPitch)
+                    applyPlaybackSpeedAndPitch(speed, pitch)
+                }
+
+                "SET_VOICE_STYLE" -> {
+                    val speed = args.getFloat("speed", 1.0f)
+                    val pitch = args.getFloat("pitch", 1.0f)
+                    val revMix = args.getFloat("reverb_mix", 0f)
+                    val revRoom = args.getFloat("reverb_room", 0.55f)
+                    val revDamp = args.getFloat("reverb_damp", 0.35f)
+                    val echoMs = args.getFloat("echo_delay_ms", 140f)
+                    applyPlaybackSpeedAndPitch(speed, pitch)
+                    applyDspToBoth { dsp ->
+                        dsp.dspEnabled = true
+                        dsp.reverbMix = revMix.coerceIn(0f, 1f)
+                        dsp.reverbRoomSize = revRoom.coerceIn(0.1f, 0.98f)
+                        dsp.reverbDamping = revDamp.coerceIn(0.05f, 0.9f)
+                        dsp.echoDelayMs = echoMs.coerceIn(30f, 450f)
+                    }
+                    persistCurrentDspToPrefs()
+                }
+
                 "UPDATE_DSP_STATE" -> {
                     applyDspToBoth { dsp ->
                         if (args.containsKey("dsp_enabled")) {
@@ -1045,6 +1098,7 @@ class PlaybackService : MediaSessionService() {
                 "RESET_EFFECTS" -> {
                     activePresetIndex = 0
                     applyDspToBoth { it.resetAll() }
+                    applyPlaybackSpeedAndPitch(1.0f, 1.0f)
                     serviceScope.launch { auraPrefs.resetAllEffects() }
                 }
             }
