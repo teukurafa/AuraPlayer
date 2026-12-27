@@ -479,4 +479,10 @@
     <string name="audio_bt_autoplay_desc">Automatically resume playback when Bluetooth headphones or car audio connects</string>
     <string name="audio_bt_autoplay_on_msg">Auto-Play Bluetooth enabled</string>
     <string name="audio_bt_autoplay_off_msg">Auto-Play Bluetooth disabled</string>
+
+        <!-- Skip Silence -->
+    <string name="audio_skip_silence_title">Skip Silence</string>
+    <string name="audio_skip_silence_desc">Automatically skip long silent sections in songs, podcasts, or recordings</string>
+    <string name="audio_skip_silence_on_msg">Skip Silence enabled</string>
+    <string name="audio_skip_silence_off_msg">Skip Silence disabled</string>
 </resources>
