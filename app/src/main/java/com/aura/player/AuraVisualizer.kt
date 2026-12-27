@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,20 +54,20 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 object VisualizerCatalog {
-    val styles = listOf(
-        "Spectrum Bars",
-        "Mirror Wave",
-        "Circular Halo",
-        "Nebula Particles",
-        "Silk Wave",
-        "Nonaktif"
+    val styleResIds = listOf(
+        R.string.vis_style_spectrum,
+        R.string.vis_style_mirror,
+        R.string.vis_style_halo,
+        R.string.vis_style_nebula,
+        R.string.vis_style_silk,
+        R.string.vis_style_off
     )
 
-    val placements = listOf(
-        "Album + Seekbar",
-        "Overlay Album Saja",
-        "Seekbar Poweramp Saja",
-        "Sembunyikan"
+    val placementResIds = listOf(
+        R.string.vis_place_both,
+        R.string.vis_place_album,
+        R.string.vis_place_seekbar,
+        R.string.vis_place_hide
     )
 
     data class ThemePalette(
@@ -489,6 +490,7 @@ fun PowerampWaveformSeekbar(
 ) {
     val palette = VisualizerCatalog.getPalette(themeIndex)
     val clampedProgress = progress.coerceIn(0f, 1f)
+    val unplayedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
 
     Box(
         modifier = modifier
@@ -519,7 +521,6 @@ fun PowerampWaveformSeekbar(
 
             for (i in 0 until count) {
                 val barFraction = i.toFloat() / count.toFloat()
-                // Kombinasi bentuk gelombang statis + pantulan audio aktif
                 val baseWave = (sin(i * 0.55f) * 0.25f + 0.38f).coerceIn(0.18f, 0.65f)
                 val liveBoost = if (i < magnitudes.size) magnitudes[i] * 0.55f else 0f
                 val totalHeight = ((baseWave + liveBoost) * h).coerceIn(4.dp.toPx(), h * 0.92f)
@@ -528,7 +529,7 @@ fun PowerampWaveformSeekbar(
                 val left = i * (barWidth + gap)
 
                 drawRoundRect(
-                    color = if (isPlayed) palette.primary else Color.White.copy(alpha = 0.22f),
+                    color = if (isPlayed) palette.primary else unplayedColor,
                     topLeft = Offset(left, centerY - totalHeight / 2f),
                     size = Size(barWidth, totalHeight),
                     cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
@@ -564,6 +565,7 @@ fun FullscreenVisualizerStage(
 ) {
     val palette = VisualizerCatalog.getPalette(visTheme)
     val effectiveStyle = if (visStyle == 5) 0 else visStyle
+    val styleResId = VisualizerCatalog.styleResIds.getOrElse(effectiveStyle) { R.string.vis_stage_fallback }
 
     Box(
         modifier = Modifier
@@ -603,19 +605,19 @@ fun FullscreenVisualizerStage(
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.5f))
             ) {
-                Icon(Icons.Default.CloseFullscreen, "Tutup Layar Penuh", tint = Color.White)
+                Icon(Icons.Default.CloseFullscreen, stringResource(R.string.vis_stage_close), tint = Color.White)
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "AURA VISUAL STAGE",
+                    text = stringResource(R.string.vis_stage_title),
                     color = palette.primary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp
                 )
                 Text(
-                    text = VisualizerCatalog.styles.getOrElse(effectiveStyle) { "Spectrum" },
+                    text = stringResource(styleResId),
                     color = Color.White.copy(alpha = 0.75f),
                     fontSize = 12.sp
                 )
@@ -627,7 +629,7 @@ fun FullscreenVisualizerStage(
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.5f))
             ) {
-                Icon(Icons.Default.Tune, "Pengaturan Visualizer", tint = palette.primary)
+                Icon(Icons.Default.Tune, stringResource(R.string.vis_stage_settings), tint = palette.primary)
             }
         }
 
@@ -646,7 +648,7 @@ fun FullscreenVisualizerStage(
         ) {
             AsyncImage(
                 model = artworkUri,
-                contentDescription = "Album Cover",
+                contentDescription = stringResource(R.string.vis_album_cover_cd),
                 placeholder = painterResource(id = R.drawable.default_cover),
                 error = painterResource(id = R.drawable.default_cover),
                 fallback = painterResource(id = R.drawable.default_cover),
@@ -680,7 +682,7 @@ fun FullscreenVisualizerStage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onPrev) {
-                    Icon(Icons.Default.SkipPrevious, "Sebelumnya", tint = Color.White, modifier = Modifier.size(34.dp))
+                    Icon(Icons.Default.SkipPrevious, stringResource(R.string.player_cd_prev), tint = Color.White, modifier = Modifier.size(34.dp))
                 }
                 Box(
                     modifier = Modifier
@@ -692,14 +694,14 @@ fun FullscreenVisualizerStage(
                     IconButton(onClick = onPlayPause) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause",
+                            contentDescription = stringResource(R.string.player_cd_play_pause),
                             tint = Color.Black,
                             modifier = Modifier.size(36.dp)
                         )
                     }
                 }
                 IconButton(onClick = onNext) {
-                    Icon(Icons.Default.SkipNext, "Berikutnya", tint = Color.White, modifier = Modifier.size(34.dp))
+                    Icon(Icons.Default.SkipNext, stringResource(R.string.player_cd_next), tint = Color.White, modifier = Modifier.size(34.dp))
                 }
             }
         }
@@ -718,6 +720,13 @@ fun VisualizerSettingsSheet(
     onOpenFullscreenStage: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val chipContainerColor = onSurfaceColor.copy(alpha = 0.08f)
+    val borderSubtle = onSurfaceColor.copy(alpha = 0.14f)
+
     var style by remember { mutableIntStateOf(currentStyle) }
     var placement by remember { mutableIntStateOf(currentPlacement) }
     var intensity by remember { mutableFloatStateOf(currentIntensity) }
@@ -726,7 +735,7 @@ fun VisualizerSettingsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E)
+        containerColor = surfaceColor
     ) {
         Column(
             modifier = Modifier
@@ -740,8 +749,8 @@ fun VisualizerSettingsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Pengaturan Visualizer Pro",
-                    color = Color.White,
+                    text = stringResource(R.string.vis_settings_title),
+                    color = onSurfaceColor,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -751,20 +760,20 @@ fun VisualizerSettingsSheet(
                         onOpenFullscreenStage()
                     },
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = Color.Black
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
                     )
                 ) {
                     Icon(Icons.Default.Fullscreen, null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Layar Penuh", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(stringResource(R.string.vis_fullscreen), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // 1. Model / Jenis Visualizer
-            Text("Model / Gaya Visualizer", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(stringResource(R.string.vis_style_title), color = onSurfaceColor, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
@@ -772,7 +781,7 @@ fun VisualizerSettingsSheet(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                VisualizerCatalog.styles.forEachIndexed { idx, label ->
+                VisualizerCatalog.styleResIds.forEachIndexed { idx, resId ->
                     FilterChip(
                         selected = style == idx,
                         onClick = {
@@ -781,14 +790,14 @@ fun VisualizerSettingsSheet(
                         },
                         label = {
                             Text(
-                                text = label,
-                                color = if (style == idx) Color.Black else Color.White,
+                                text = stringResource(resId),
+                                color = if (style == idx) onPrimaryColor else onSurfaceColor,
                                 fontSize = 12.sp
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            containerColor = Color(0xFF2C2C2C)
+                            selectedContainerColor = primaryColor,
+                            containerColor = chipContainerColor
                         )
                     )
                 }
@@ -797,7 +806,7 @@ fun VisualizerSettingsSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             // 2. Penempatan Tampilan
-            Text("Penempatan Tampilan", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(stringResource(R.string.vis_placement_title), color = onSurfaceColor, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
@@ -805,7 +814,7 @@ fun VisualizerSettingsSheet(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                VisualizerCatalog.placements.forEachIndexed { idx, label ->
+                VisualizerCatalog.placementResIds.forEachIndexed { idx, resId ->
                     FilterChip(
                         selected = placement == idx,
                         onClick = {
@@ -814,14 +823,14 @@ fun VisualizerSettingsSheet(
                         },
                         label = {
                             Text(
-                                text = label,
-                                color = if (placement == idx) Color.Black else Color.White,
+                                text = stringResource(resId),
+                                color = if (placement == idx) onPrimaryColor else onSurfaceColor,
                                 fontSize = 12.sp
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            containerColor = Color(0xFF2C2C2C)
+                            selectedContainerColor = primaryColor,
+                            containerColor = chipContainerColor
                         )
                     )
                 }
@@ -830,7 +839,7 @@ fun VisualizerSettingsSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             // 3. Tema Warna Visualizer
-            Text("Tema Warna & Cahaya", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(stringResource(R.string.vis_theme_title), color = onSurfaceColor, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
@@ -843,10 +852,10 @@ fun VisualizerSettingsSheet(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (isSelected) palette.primary.copy(alpha = 0.25f) else Color(0xFF2C2C2C))
+                            .background(if (isSelected) palette.primary.copy(alpha = 0.25f) else chipContainerColor)
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) palette.primary else Color(0xFF3E3E3E),
+                                color = if (isSelected) palette.primary else borderSubtle,
                                 shape = RoundedCornerShape(20.dp)
                             )
                             .clickable {
@@ -865,7 +874,7 @@ fun VisualizerSettingsSheet(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = palette.name,
-                            color = Color.White,
+                            color = onSurfaceColor,
                             fontSize = 12.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                         )
@@ -877,8 +886,8 @@ fun VisualizerSettingsSheet(
 
             // 4. Intensitas Overlay (Opasitas)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Intensitas / Opasitas Overlay", color = Color.White, fontSize = 13.sp)
-                Text("${(intensity * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(stringResource(R.string.vis_intensity), color = onSurfaceColor, fontSize = 13.sp)
+                Text("${(intensity * 100).toInt()}%", color = primaryColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
             Slider(
                 value = intensity,
@@ -888,15 +897,15 @@ fun VisualizerSettingsSheet(
                 },
                 valueRange = 0.15f..1.0f,
                 colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary
+                    thumbColor = primaryColor,
+                    activeTrackColor = primaryColor
                 )
             )
 
             // 5. Sensitivitas Pantulan Frekuensi
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Sensitivitas Gelombang", color = Color.White, fontSize = 13.sp)
-                Text("${String.format("%.1f", sensitivity)}x", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(stringResource(R.string.vis_sensitivity), color = onSurfaceColor, fontSize = 13.sp)
+                Text("${String.format("%.1f", sensitivity)}x", color = primaryColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
             Slider(
                 value = sensitivity,
@@ -906,8 +915,8 @@ fun VisualizerSettingsSheet(
                 },
                 valueRange = 0.5f..2.5f,
                 colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary
+                    thumbColor = primaryColor,
+                    activeTrackColor = primaryColor
                 )
             )
 
