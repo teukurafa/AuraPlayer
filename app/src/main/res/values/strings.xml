@@ -496,4 +496,14 @@
     <string name="widget_description">AuraPlayer compact playback controls for your home screen</string>
     <string name="widget_no_track">No track playing</string>
     <string name="widget_tap_to_open">Tap to open AuraPlayer</string>
+
+        <!-- DSP Pitch & Voice Style -->
+    <string name="dsp_tab_voice">Pitch &amp; Style</string>
+    <string name="dsp_voice_presets_title">Studio Voice &amp; Mood Presets</string>
+    <string name="dsp_speed_label">Playback Speed (Tempo)</string>
+    <string name="dsp_pitch_label">Pitch Shift (Tone)</string>
+    <string name="dsp_link_tape_title">Link Speed &amp; Pitch (Tape Mode)</string>
+    <string name="dsp_link_tape_desc">Lock tempo and tone together like analog vinyl or cassette</string>
+    <string name="dsp_voice_reset_btn">Reset Normal (1.0x)</string>
+    <string name="dsp_voice_note">Tip: Slowed + Reverb automatically blends warm room reverb with lower tempo &amp; tone for natural vocals.</string>
 </resources>
