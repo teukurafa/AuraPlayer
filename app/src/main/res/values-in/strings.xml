@@ -228,6 +228,105 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Layar Pustaka -->
+    <string name="lib_title">Pustaka Media</string>
+    <string name="lib_tab_all">Semua</string>
+    <string name="lib_tab_audio">Audio</string>
+    <string name="lib_tab_video">Video</string>
+    <string name="lib_tab_folder">Folder</string>
+    <string name="lib_tab_album">Album</string>
+    <string name="lib_tab_artist">Artis</string>
+
+    <string name="lib_sort_title_asc">Judul A-Z</string>
+    <string name="lib_sort_title_desc">Judul Z-A</string>
+    <string name="lib_sort_artist_asc">Artis A-Z</string>
+    <string name="lib_sort_artist_desc">Artis Z-A</string>
+    <string name="lib_sort_newest">Terbaru Dulu</string>
+    <string name="lib_sort_oldest">Terlama Dulu</string>
+    <string name="lib_sort_longest">Durasi Terpanjang</string>
+    <string name="lib_sort_shortest">Durasi Terpendek</string>
+    <string name="lib_sort_largest">Ukuran Terbesar</string>
+    <string name="lib_sort_smallest">Ukuran Terkecil</string>
+
+    <string name="lib_root_storage">Root Storage</string>
+    <string name="lib_main_storage">Penyimpanan Utama</string>
+    <string name="lib_main_parent">Utama</string>
+    <string name="lib_folder_subtitle">%1$d file • %2$s</string>
+    <string name="lib_unknown_album">Album Tidak Diketahui</string>
+    <string name="lib_various_artists">Various Artists</string>
+    <string name="lib_album_subtitle">%1$s • %2$d lagu</string>
+    <string name="lib_artist_subtitle">%1$d album • %2$d lagu</string>
+
+    <string name="lib_count_items">%1$d item</string>
+    <string name="lib_count_folders">%1$d folder</string>
+    <string name="lib_count_albums">%1$d album</string>
+    <string name="lib_count_artists">%1$d artis</string>
+    <string name="lib_count_media">%1$d media</string>
+    <string name="lib_sort_prefix">Urut: %1$s</string>
+
+    <string name="lib_search_placeholder">Cari lagu, video, folder, album, artis...</string>
+    <string name="lib_pick_manual_cd">Pilih File Manual</string>
+    <string name="lib_scan_manual_cd">Scan Manual</string>
+    <string name="lib_filter_cd">Sembunyikan &lt; 30 Detik</string>
+    <string name="lib_sort_cd">Urutkan</string>
+    <string name="lib_play_all">Putar Semua</string>
+    <string name="lib_shuffle">Acak</string>
+    <string name="lib_play_group_cd">Putar Grup</string>
+    <string name="lib_menu_cd">Menu</string>
+
+    <string name="lib_loading_title">Memuat Pustaka Media</string>
+    <string name="lib_loading_desc">Harap sabar sejenak, kami sedang menyusun koleksi musik dan video Anda agar pengalaman memutar media terasa lebih nyaman.</string>
+    <string name="lib_empty_search">Tidak ada hasil untuk \"%1$s\"</string>
+    <string name="lib_empty_default">Belum ada media ditemukan</string>
+    <string name="lib_pick_manual_btn">Pilih File Manual</string>
+    <string name="lib_manual_file_title">File Manual</string>
+
+    <string name="lib_player_not_ready">Pemutar belum siap, coba ketuk sekali lagi</string>
+    <string name="lib_play_error">Gagal memutar: %1$s</string>
+    <string name="lib_unknown_error">kesalahan tidak diketahui</string>
+    <string name="lib_scan_done">Pindai selesai: %1$d media</string>
+    <string name="lib_scan_error">Gagal memindai: %1$s</string>
+    <string name="lib_perm_denied">Izin akses media ditolak.</string>
+    <string name="lib_delete_success">File berhasil dihapus permanen</string>
+    <string name="lib_delete_cancelled">Penghapusan dibatalkan</string>
+    <string name="lib_delete_error">Gagal menghapus: %1$s</string>
+
+    <string name="lib_menu_play_next">Putar Berikutnya</string>
+    <string name="lib_menu_add_queue">Tambahkan ke Antrean</string>
+    <string name="lib_menu_add_playlist">Tambah ke Playlist</string>
+    <string name="lib_menu_toggle_fav">Tambah ke Favorit</string>
+    <string name="lib_menu_edit_lyrics">Edit Lirik (.LRC)</string>
+    <string name="lib_menu_edit_tag">Edit Tag &amp; Cover</string>
+    <string name="lib_menu_delete_device">Hapus dari HP</string>
+
+    <string name="lib_snack_play_next">Disisipkan berikutnya: %1$s</string>
+    <string name="lib_snack_added_queue">Ditambahkan ke antrean: %1$s</string>
+    <string name="lib_snack_fav_updated">Status favorit diperbarui: %1$s</string>
+    <string name="lib_snack_lyrics_saved">Lirik disimpan untuk %1$s</string>
+
+    <string name="lib_filter_dialog_title">Filter Pustaka</string>
+    <string name="lib_filter_hide_short">Sembunyikan audio/video pendek (&lt; 30 detik)</string>
+    <string name="lib_filter_manage_folders_all">Kelola Folder (Semua Tampil)</string>
+    <string name="lib_filter_manage_folders_count">Kelola Folder (%1$d Disembunyikan)</string>
+
+    <string name="lib_folder_dialog_title">Kelola Folder</string>
+    <string name="lib_folder_dialog_desc">Hapus centang untuk menyembunyikan folder dari Pustaka</string>
+    <string name="lib_folder_empty">Tidak ada folder media ditemukan.</string>
+
+    <string name="lib_delete_dialog_title">Hapus File?</string>
+    <string name="lib_delete_dialog_prefix">Anda akan menghapus:</string>
+    <string name="lib_delete_dialog_warning">File akan dihapus PERMANEN dari HP. Tindakan ini tidak bisa dibatalkan.</string>
+    <string name="lib_delete_confirm_btn">Hapus Permanen</string>
+
+    <string name="lib_pl_dialog_title">Tambah ke Playlist</string>
+    <string name="lib_pl_empty">Belum ada playlist. Buat baru?</string>
+    <string name="lib_pl_new_label">Nama Playlist Baru</string>
+    <string name="lib_pl_added_snack">Ditambahkan ke playlist \"%1$s\"</string>
+    <string name="lib_pl_created_snack">Playlist \"%1$s\" dibuat &amp; media ditambahkan</string>
+    <string name="lib_pl_create_add_btn">Buat &amp; Tambah</string>
+    <string name="lib_pl_new_btn">Playlist Baru</string>
+
+
         <!-- Sheet Antrean -->
     <string name="queue_title">Antrean Main</string>
     <string name="queue_count">%1$d lagu tersusun</string>
