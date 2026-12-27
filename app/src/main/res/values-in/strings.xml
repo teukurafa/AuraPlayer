@@ -228,6 +228,21 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Sheet Antrean -->
+    <string name="queue_title">Antrean Main</string>
+    <string name="queue_count">%1$d lagu tersusun</string>
+    <string name="queue_shuffle_cd">Acak</string>
+    <string name="queue_repeat_one">Ulangi 1</string>
+    <string name="queue_repeat_all">Ulang Semua</string>
+    <string name="queue_repeat_off">Normal</string>
+    <string name="queue_drag_cd">Geser urutan</string>
+    <string name="queue_unknown_title">Judul Tidak Diketahui</string>
+    <string name="queue_unknown_artist">Artis Tidak Diketahui</string>
+    <string name="queue_now_playing">Sedang diputar • %1$s</string>
+    <string name="queue_removed_snackbar">Dihapus dari antrean: %1$s</string>
+    <string name="queue_remove_cd">Hapus dari antrean</string>
+
+
         <!-- DSP Studio Pro -->
     <string name="dsp_pro_badge">AURA DSP STUDIO PRO</string>
     <string name="dsp_sheet_title">31-Band EQ &amp; Studio Reverb</string>
