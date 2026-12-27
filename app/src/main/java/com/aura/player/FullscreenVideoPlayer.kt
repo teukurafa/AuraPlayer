@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +69,12 @@ fun FullscreenVideoPlayer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
 
     var brightness by remember { mutableFloatStateOf(1f) }
     var volume by remember { mutableFloatStateOf(0.5f) }
@@ -168,21 +175,30 @@ fun FullscreenVideoPlayer(
                     modifier = Modifier
                         .size(96.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-                        .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                        .background(primaryColor.copy(alpha = 0.15f))
+                        .border(1.5.dp, primaryColor, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Headphones,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = primaryColor,
                         modifier = Modifier.size(44.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                Text("Mode Audio-Only Aktif", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    stringResource(R.string.player_audio_only_active),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Video diputar sebagai audio untuk hemat baterai", color = Color.Gray, fontSize = 12.sp)
+                Text(
+                    stringResource(R.string.video_audio_only_desc),
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 12.sp
+                )
             }
         }
 
@@ -251,14 +267,14 @@ fun FullscreenVideoPlayer(
                 val newPos = (controller.currentPosition - 10_000L).coerceAtLeast(0L)
                 controller.seekTo(newPos)
                 onPositionChange(newPos)
-                doubleTapFeedback = "⏪ -10 detik"
+                doubleTapFeedback = context.getString(R.string.video_seek_back_10)
             },
             onDoubleTapRight = {
                 val dur = controller.duration.coerceAtLeast(0L)
                 val newPos = (controller.currentPosition + 10_000L).coerceAtMost(dur)
                 controller.seekTo(newPos)
                 onPositionChange(newPos)
-                doubleTapFeedback = "+10 detik ⏩"
+                doubleTapFeedback = context.getString(R.string.video_seek_forward_10)
             },
             onZoomChange = { zoom ->
                 zoomLevel = (zoomLevel * zoom).coerceIn(1f, 3f)
@@ -336,7 +352,7 @@ fun FullscreenVideoPlayer(
                     .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
-                Text(label, color = MaterialTheme.colorScheme.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(label, color = primaryColor, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -356,10 +372,10 @@ fun FullscreenVideoPlayer(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 72.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
+                    .background(primaryColor, RoundedCornerShape(20.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Text(msg, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(msg, color = onPrimaryColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -374,13 +390,13 @@ fun FullscreenVideoPlayer(
                     modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = Color.Black.copy(alpha = 0.78f),
-                        contentColor = MaterialTheme.colorScheme.primary
+                        contentColor = primaryColor
                     ),
                     shape = RoundedCornerShape(24.dp)
                 ) {
-                    Icon(Icons.Default.LockOpen, "Buka Kunci", modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.LockOpen, stringResource(R.string.video_unlock_cd), modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Buka Kunci Layar", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(stringResource(R.string.video_unlock_screen), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         } else if (showControls) {
@@ -393,7 +409,11 @@ fun FullscreenVideoPlayer(
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onExitFullscreen) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Keluar Fullscreen", tint = Color.White)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            stringResource(R.string.video_exit_fullscreen),
+                            tint = Color.White
+                        )
                     }
                     Text(
                         text = currentTitle,
@@ -409,11 +429,11 @@ fun FullscreenVideoPlayer(
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .border(1.dp, primaryColor.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Timer, null, tint = primaryColor, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("${sleepTimerMinutes}m", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -421,20 +441,22 @@ fun FullscreenVideoPlayer(
                     IconButton(onClick = {
                         val uri = controller.currentMediaItem?.localConfiguration?.uri?.toString() ?: return@IconButton
                         val pos = controller.currentPosition
-                        val title = controller.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Bookmark"
+                        val title = controller.currentMediaItem?.mediaMetadata?.title?.toString()
+                            ?: context.getString(R.string.player_bookmark)
                         scope.launch {
-                            repository.addBookmark(uri, title, pos, "Bookmark di ${formatTime(pos)}")
-                            bookmarkToast = "Bookmark tersimpan di ${formatTime(pos)}"
+                            val timeText = formatTime(pos)
+                            repository.addBookmark(uri, title, pos, context.getString(R.string.player_bookmark_at, timeText))
+                            bookmarkToast = context.getString(R.string.player_bookmark_saved, timeText)
                         }
                     }) {
-                        Icon(Icons.Default.BookmarkAdd, "Bookmark", tint = Color.White)
+                        Icon(Icons.Default.BookmarkAdd, stringResource(R.string.player_bookmark), tint = Color.White)
                     }
                     IconButton(onClick = onOpenQueue) {
-                        Icon(Icons.Filled.QueueMusic, "Antrean", tint = Color.White)
+                        Icon(Icons.Filled.QueueMusic, stringResource(R.string.action_queue), tint = Color.White)
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         IconButton(onClick = onEnterPip) {
-                            Icon(Icons.Default.PictureInPicture, "PiP", tint = Color.White)
+                            Icon(Icons.Default.PictureInPicture, stringResource(R.string.player_cd_pip), tint = Color.White)
                         }
                     }
                 }
@@ -452,8 +474,8 @@ fun FullscreenVideoPlayer(
                         label = when {
                             abRepeatEnabled && pointA != null && pointB != null ->
                                 "AB ${formatTime(pointA)}-${formatTime(pointB)}"
-                            pointA != null -> "A: ${formatTime(pointA)} (Set B)"
-                            else -> "A-B"
+                            pointA != null -> stringResource(R.string.video_ab_set_b, formatTime(pointA))
+                            else -> stringResource(R.string.video_ab_short)
                         },
                         isActive = abRepeatEnabled || pointA != null,
                         onClick = {
@@ -478,7 +500,8 @@ fun FullscreenVideoPlayer(
                     )
                     VideoQuickPill(
                         icon = Icons.Default.Headphones,
-                        label = if (isAudioOnly) "Audio-Only ON" else "Audio-Only",
+                        label = if (isAudioOnly) stringResource(R.string.video_audio_only_on)
+                        else stringResource(R.string.player_audio_only),
                         isActive = isAudioOnly,
                         onClick = {
                             onToggleAudioOnly(!isAudioOnly)
@@ -487,7 +510,7 @@ fun FullscreenVideoPlayer(
                     )
                     VideoQuickPill(
                         icon = Icons.Default.Subtitles,
-                        label = "Subtitle/Lirik",
+                        label = stringResource(R.string.video_subtitle_lyrics),
                         isActive = hasLyrics,
                         onClick = {
                             if (currentMediaUri != null) onOpenLyrics()
@@ -496,7 +519,7 @@ fun FullscreenVideoPlayer(
                     )
                     VideoQuickPill(
                         icon = Icons.Default.Equalizer,
-                        label = "Efek Audio",
+                        label = stringResource(R.string.action_effects),
                         isActive = hasActiveEffects,
                         onClick = {
                             onOpenEffects()
@@ -530,8 +553,8 @@ fun FullscreenVideoPlayer(
                             lastInteractionTime = System.currentTimeMillis()
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            thumbColor = primaryColor,
+                            activeTrackColor = primaryColor,
                             inactiveTrackColor = Color.White.copy(alpha = 0.3f)
                         ),
                         modifier = Modifier.weight(1f).height(28.dp)
@@ -558,7 +581,7 @@ fun FullscreenVideoPlayer(
                         showUnlockButton = true
                         lastInteractionTime = System.currentTimeMillis()
                     }) {
-                        Icon(Icons.Default.Lock, "Kunci Layar", tint = Color.White, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Default.Lock, stringResource(R.string.video_lock_screen), tint = Color.White, modifier = Modifier.size(24.dp))
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -568,16 +591,16 @@ fun FullscreenVideoPlayer(
                             onPositionChange(newPos)
                             lastInteractionTime = System.currentTimeMillis()
                         }) {
-                            Icon(Icons.Default.Replay10, "Mundur 10d", tint = Color.White, modifier = Modifier.size(28.dp))
+                            Icon(Icons.Default.Replay10, stringResource(R.string.player_cd_rewind_10), tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                         IconButton(onClick = {
                             controller.seekToPreviousMediaItem()
                             lastInteractionTime = System.currentTimeMillis()
                         }) {
-                            Icon(Icons.Default.SkipPrevious, "Sebelumnya", tint = Color.White, modifier = Modifier.size(30.dp))
+                            Icon(Icons.Default.SkipPrevious, stringResource(R.string.player_cd_prev), tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                         Box(
-                            modifier = Modifier.size(54.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.size(54.dp).clip(CircleShape).background(primaryColor),
                             contentAlignment = Alignment.Center
                         ) {
                             IconButton(onClick = {
@@ -586,8 +609,8 @@ fun FullscreenVideoPlayer(
                             }) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = "Play/Pause",
-                                    tint = Color.Black,
+                                    contentDescription = stringResource(R.string.player_cd_play_pause),
+                                    tint = onPrimaryColor,
                                     modifier = Modifier.size(32.dp)
                                 )
                             }
@@ -596,7 +619,7 @@ fun FullscreenVideoPlayer(
                             controller.seekToNextMediaItem()
                             lastInteractionTime = System.currentTimeMillis()
                         }) {
-                            Icon(Icons.Default.SkipNext, "Berikutnya", tint = Color.White, modifier = Modifier.size(30.dp))
+                            Icon(Icons.Default.SkipNext, stringResource(R.string.player_cd_next), tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                         IconButton(onClick = {
                             val dur = controller.duration.coerceAtLeast(0L)
@@ -605,7 +628,7 @@ fun FullscreenVideoPlayer(
                             onPositionChange(newPos)
                             lastInteractionTime = System.currentTimeMillis()
                         }) {
-                            Icon(Icons.Default.Forward10, "Maju 10d", tint = Color.White, modifier = Modifier.size(28.dp))
+                            Icon(Icons.Default.Forward10, stringResource(R.string.player_cd_forward_10), tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                     }
 
@@ -613,21 +636,21 @@ fun FullscreenVideoPlayer(
                         IconButton(onClick = {
                             resizeModeState = when (resizeModeState) {
                                 AspectRatioFrameLayout.RESIZE_MODE_FIT -> {
-                                    aspectLabelToast = "Rasio: Zoom (Potong Tepi)"
+                                    aspectLabelToast = context.getString(R.string.video_aspect_zoom)
                                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                 }
                                 AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> {
-                                    aspectLabelToast = "Rasio: Stretch (Penuh)"
+                                    aspectLabelToast = context.getString(R.string.video_aspect_stretch)
                                     AspectRatioFrameLayout.RESIZE_MODE_FILL
                                 }
                                 else -> {
-                                    aspectLabelToast = "Rasio: Fit (Asli)"
+                                    aspectLabelToast = context.getString(R.string.video_aspect_fit)
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
                             }
                             lastInteractionTime = System.currentTimeMillis()
                         }) {
-                            Icon(Icons.Default.AspectRatio, "Rasio Layar", tint = Color.White, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Default.AspectRatio, stringResource(R.string.video_aspect_cd), tint = Color.White, modifier = Modifier.size(24.dp))
                         }
                         IconButton(onClick = {
                             activity?.requestedOrientation =
@@ -638,7 +661,7 @@ fun FullscreenVideoPlayer(
                                 }
                             lastInteractionTime = System.currentTimeMillis()
                         }) {
-                            Icon(Icons.Default.ScreenRotation, "Putar Layar", tint = Color.White, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Default.ScreenRotation, stringResource(R.string.video_rotate_cd), tint = Color.White, modifier = Modifier.size(24.dp))
                         }
                     }
                 }
@@ -655,13 +678,13 @@ fun FullscreenVideoPlayer(
             ) {
                 Card(
                     modifier = Modifier.fillMaxWidth(0.85f).clickable { },
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A)),
+                    colors = CardDefaults.cardColors(containerColor = surfaceColor),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "Kecepatan Putar: ${String.format("%.2f", playbackSpeed)}x",
-                            color = Color.White,
+                            text = stringResource(R.string.video_playback_speed, String.format("%.2f", playbackSpeed)),
+                            color = onSurfaceColor,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -678,9 +701,9 @@ fun FullscreenVideoPlayer(
                             valueRange = 0.25f..4.0f,
                             steps = 74,
                             colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                                thumbColor = primaryColor,
+                                activeTrackColor = primaryColor,
+                                inactiveTrackColor = onSurfaceColor.copy(alpha = 0.25f)
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -702,20 +725,20 @@ fun FullscreenVideoPlayer(
                                     label = {
                                         Text(
                                             if (speed == 1f) "1x" else "${speed}x",
-                                            color = if (playbackSpeed == speed) Color.Black else Color.White,
+                                            color = if (playbackSpeed == speed) onPrimaryColor else onSurfaceColor,
                                             fontSize = 12.sp
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        containerColor = Color.White.copy(alpha = 0.1f)
+                                        selectedContainerColor = primaryColor,
+                                        containerColor = onSurfaceColor.copy(alpha = 0.1f)
                                     )
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         TextButton(onClick = { showSpeedPanel = false }) {
-                            Text("Tutup", color = Color.Gray)
+                            Text(stringResource(R.string.action_close), color = mutedColor)
                         }
                     }
                 }
@@ -731,21 +754,29 @@ private fun VideoQuickPill(
     isActive: Boolean,
     onClick: () -> Unit
 ) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(if (isActive) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.62f))
+            .background(if (isActive) primaryColor else Color.Black.copy(alpha = 0.62f))
             .border(
                 width = 1.dp,
-                color = if (isActive) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.25f),
+                color = if (isActive) primaryColor else Color.White.copy(alpha = 0.25f),
                 shape = RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, label, tint = if (isActive) Color.Black else Color.White, modifier = Modifier.size(15.dp))
+        Icon(icon, label, tint = if (isActive) onPrimaryColor else Color.White, modifier = Modifier.size(15.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text(label, color = if (isActive) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            label,
+            color = if (isActive) onPrimaryColor else Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
