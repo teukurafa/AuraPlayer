@@ -225,6 +225,14 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Favorites Screen -->
+    <string name="fav_playing_all_snack">Playing %1$d favorite media</string>
+    <string name="fav_empty_title">No favorites yet</string>
+    <string name="fav_empty_subtitle">Tap the heart icon in Library to add</string>
+    <string name="fav_removed_snack">Removed from favorites: %1$s</string>
+    <string name="fav_remove_cd">Remove from Favorites</string>
+
+
         <!-- Playlist Screen -->
     <string name="pl_title">My Playlists</string>
     <string name="pl_create_cd">Create Playlist</string>
