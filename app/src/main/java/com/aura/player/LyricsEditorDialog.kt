@@ -3,11 +3,8 @@ package com.aura.player
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -15,8 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,12 +33,19 @@ fun LyricsEditorDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val fieldUnfocusedBorder = onSurfaceColor.copy(alpha = 0.25f)
+
     var lyricsText by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
-    
+
     // Muat lirik yang sudah ada
     LaunchedEffect(mediaUri) {
         val existing = repository.getLyrics(mediaUri)
@@ -50,7 +54,7 @@ fun LyricsEditorDialog(
         }
         isLoading = false
     }
-    
+
     // Upload .lrc dari penyimpanan
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -66,15 +70,15 @@ fun LyricsEditorDialog(
             }
         }
     }
-    
+
     // Tandai waktu di baris yang sedang aktif
     fun markCurrentTime() {
         val currentPos = controller?.currentPosition ?: 0L
         val timestamp = LrcParser.formatTimestamp(currentPos)
-        
+
         val lines = lyricsText.lines()
         val lastLineIndex = lines.indexOfLast { it.isNotBlank() }
-        
+
         if (lastLineIndex >= 0) {
             val newLines = lines.toMutableList()
             newLines[lastLineIndex] = "$timestamp ${newLines[lastLineIndex].trim()}"
@@ -83,14 +87,18 @@ fun LyricsEditorDialog(
             lyricsText = "$timestamp "
         }
     }
-    
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF282828),
+        containerColor = surfaceColor,
         title = {
             Column {
-                Text("Lirik — $title", color = Color.White, fontWeight = FontWeight.Bold)
-                Text(artist, color = Color.Gray, fontSize = 12.sp)
+                Text(
+                    stringResource(R.string.lyrics_editor_title, title),
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(artist, color = mutedColor, fontSize = 12.sp)
             }
         },
         text = {
@@ -108,61 +116,59 @@ fun LyricsEditorDialog(
                     OutlinedButton(
                         onClick = { markCurrentTime() },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF1DB954))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryColor)
                     ) {
                         Icon(Icons.Default.AccessTime, null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Tandai Waktu", fontSize = 11.sp)
+                        Text(stringResource(R.string.lyrics_mark_time), fontSize = 11.sp)
                     }
                     OutlinedButton(
                         onClick = { filePicker.launch("*/*") },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = onSurfaceColor)
                     ) {
                         Icon(Icons.Default.Upload, null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Upload .lrc", fontSize = 11.sp)
+                        Text(stringResource(R.string.lyrics_upload_lrc), fontSize = 11.sp)
                     }
                 }
-                
+
                 Spacer(modifier = Modifier.height(8.dp))
-                
+
                 OutlinedButton(
                     onClick = { showDownloadDialog = true },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onSurfaceColor)
                 ) {
                     Icon(Icons.Default.Download, null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Download Lirik (Segera Hadir)", fontSize = 11.sp)
+                    Text(stringResource(R.string.lyrics_download_coming_soon), fontSize = 11.sp)
                 }
-                
+
                 Spacer(modifier = Modifier.height(16.dp))
-                
+
                 // Kotak teks lirik
                 if (isLoading) {
                     Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Color(0xFF1DB954))
+                        CircularProgressIndicator(color = primaryColor)
                     }
                 } else {
                     OutlinedTextField(
                         value = lyricsText,
                         onValueChange = { lyricsText = it },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp),
-                        placeholder = { 
+                        placeholder = {
                             Text(
-                                "Ketik lirik di sini...\n\n" +
-                                "Tekan 'Tandai Waktu' saat lagu mencapai baris tertentu.\n\n" +
-                                "Format otomatis:\n[00:12.50] Baris lirik",
-                                color = Color.Gray,
+                                stringResource(R.string.lyrics_placeholder),
+                                color = mutedColor,
                                 fontSize = 12.sp
                             )
                         },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF1DB954),
-                            unfocusedBorderColor = Color(0xFF3E3E3E)
+                            focusedTextColor = onSurfaceColor,
+                            unfocusedTextColor = onSurfaceColor,
+                            focusedBorderColor = primaryColor,
+                            unfocusedBorderColor = fieldUnfocusedBorder
                         )
                     )
                 }
@@ -184,39 +190,51 @@ fun LyricsEditorDialog(
                     }
                 },
                 enabled = !isSaving,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954))
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryColor,
+                    contentColor = onPrimaryColor
+                )
             ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black)
-                else Text("Simpan", color = Color.Black)
+                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = onPrimaryColor)
+                else Text(stringResource(R.string.tag_save), color = onPrimaryColor)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.tag_cancel), color = mutedColor)
+            }
         }
     )
-    
+
     // Dialog Download (placeholder untuk backend nanti)
     if (showDownloadDialog) {
         AlertDialog(
             onDismissRequest = { showDownloadDialog = false },
-            containerColor = Color(0xFF282828),
-            title = { Text("Download Lirik", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { 
+            containerColor = surfaceColor,
+            title = {
                 Text(
-                    "Fitur download lirik dari internet akan hadir di versi mendatang.\n\n" +
-                    "Saat ini, Anda bisa:\n" +
-                    "• Menulis lirik manual\n" +
-                    "• Upload file .lrc\n" +
-                    "• Menggunakan tombol 'Tandai Waktu'",
-                    color = Color.Gray,
+                    stringResource(R.string.lyrics_download_title),
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.lyrics_download_desc),
+                    color = mutedColor,
                     fontSize = 13.sp
                 )
             },
             confirmButton = {
                 Button(
                     onClick = { showDownloadDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954))
-                ) { Text("OK", color = Color.Black) }
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
+                ) {
+                    Text(stringResource(R.string.lyrics_ok), color = onPrimaryColor)
+                }
             }
         )
     }
