@@ -29,11 +29,39 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.ln
+
+private data class VoiceStylePreset(
+    val label: String,
+    val speed: Float,
+    val pitch: Float,
+    val reverbMix: Float,
+    val reverbRoomSize: Float,
+    val reverbDamping: Float,
+    val echoDelayMs: Float
+)
+
+private val studioVoicePresets = listOf(
+    VoiceStylePreset("Normal", 1.00f, 1.00f, 0.00f, 0.55f, 0.35f, 140f),
+    VoiceStylePreset("Slowed + Reverb", 0.85f, 0.85f, 0.38f, 0.78f, 0.42f, 180f),
+    VoiceStylePreset("Deep Slow", 0.78f, 0.82f, 0.48f, 0.88f, 0.50f, 220f),
+    VoiceStylePreset("Chill Slowed", 0.92f, 0.92f, 0.20f, 0.58f, 0.36f, 130f),
+    VoiceStylePreset("Nightcore", 1.22f, 1.18f, 0.08f, 0.35f, 0.30f, 90f),
+    VoiceStylePreset("Chipmunk", 1.00f, 1.48f, 0.00f, 0.55f, 0.35f, 140f),
+    VoiceStylePreset("Deep Voice", 1.00f, 0.74f, 0.00f, 0.55f, 0.35f, 140f)
+)
+
+private fun pitchToSemitones(pitch: Float): Float {
+    val safe = pitch.coerceIn(0.5f, 2.0f)
+    return (12.0 * (ln(safe.toDouble()) / ln(2.0))).toFloat()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,7 +86,8 @@ fun DspControlSheet(
     val trackInactive = onSurfaceColor.copy(alpha = 0.18f)
     val panelBg = surfaceVariantColor.copy(alpha = 0.45f)
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = 31-Band EQ, 1 = Studio Reverb & Echo, 2 = Bass & Stage
+    // 0 = 31-Band EQ, 1 = Studio Reverb & Echo, 2 = Bass & Stage, 3 = Pitch & Gaya
+    var selectedTab by remember { mutableIntStateOf(0) }
     var dspEnabled by remember { mutableStateOf(true) }
     var activePreset by remember { mutableIntStateOf(0) }
     var eq31Bands by remember { mutableStateOf(List(31) { 0f }) }
@@ -74,6 +103,11 @@ fun DspControlSheet(
     var reverbDamping by remember { mutableFloatStateOf(0.35f) }
     var echoDelayMs by remember { mutableFloatStateOf(140f) }
 
+    // State Tempo (Speed) & Nada (Pitch)
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var playbackPitch by remember { mutableFloatStateOf(1.0f) }
+    var linkSpeedAndPitch by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         val snap = auraPrefs.getSnapshot()
         dspEnabled = snap.dspEnabled
@@ -88,6 +122,8 @@ fun DspControlSheet(
         reverbRoomSize = snap.reverbRoomSize
         reverbDamping = snap.reverbDamping
         echoDelayMs = snap.echoDelayMs
+        playbackSpeed = snap.playbackSpeed.coerceIn(0.5f, 2.0f)
+        playbackPitch = snap.playbackPitch.coerceIn(0.5f, 2.0f)
     }
 
     fun pushDspUpdate() {
@@ -104,6 +140,37 @@ fun DspControlSheet(
             putFloat("echo_delay_ms", echoDelayMs)
         }
         controller?.sendCustomCommand(SessionCommand("UPDATE_DSP_STATE", Bundle.EMPTY), args)
+    }
+
+    fun pushSpeedAndPitch(speed: Float, pitch: Float) {
+        val safeSpeed = speed.coerceIn(0.5f, 2.0f)
+        val safePitch = pitch.coerceIn(0.5f, 2.0f)
+        playbackSpeed = safeSpeed
+        playbackPitch = safePitch
+        val args = Bundle().apply {
+            putFloat("speed", safeSpeed)
+            putFloat("pitch", safePitch)
+        }
+        controller?.sendCustomCommand(SessionCommand("SET_PLAYBACK_PITCH", Bundle.EMPTY), args)
+    }
+
+    fun applyVoicePreset(preset: VoiceStylePreset) {
+        dspEnabled = true
+        playbackSpeed = preset.speed
+        playbackPitch = preset.pitch
+        reverbMix = preset.reverbMix
+        reverbRoomSize = preset.reverbRoomSize
+        reverbDamping = preset.reverbDamping
+        echoDelayMs = preset.echoDelayMs
+        val args = Bundle().apply {
+            putFloat("speed", preset.speed)
+            putFloat("pitch", preset.pitch)
+            putFloat("reverb_mix", preset.reverbMix)
+            putFloat("reverb_room", preset.reverbRoomSize)
+            putFloat("reverb_damp", preset.reverbDamping)
+            putFloat("echo_delay_ms", preset.echoDelayMs)
+        }
+        controller?.sendCustomCommand(SessionCommand("SET_VOICE_STYLE", Bundle.EMPTY), args)
     }
 
     ModalBottomSheet(
@@ -181,35 +248,38 @@ fun DspControlSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 3 Tab Modul DSP
+                // 4 Tab Modul DSP (scrollable agar tetap rapi di HP layar kecil)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(surfaceVariantColor)
+                        .horizontalScroll(rememberScrollState())
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val tabs = listOf(
                         stringResource(R.string.dsp_tab_eq),
                         stringResource(R.string.dsp_tab_reverb),
-                        stringResource(R.string.dsp_tab_bass)
+                        stringResource(R.string.dsp_tab_bass),
+                        stringResource(R.string.dsp_tab_voice)
                     )
                     tabs.forEachIndexed { idx, label ->
                         val isSelected = selectedTab == idx
                         Box(
                             modifier = Modifier
-                                .weight(1f)
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(if (isSelected) primaryColor else Color.Transparent)
                                 .clickable { selectedTab = idx }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
                                 color = if (isSelected) onPrimaryColor else bodyColor,
                                 fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
@@ -342,8 +412,8 @@ fun DspControlSheet(
                             )
                             roomPresets.forEach { (label, cfg) ->
                                 FilterChip(
-                                    selected = kotlin.math.abs(reverbMix - cfg.first) < 0.04f &&
-                                            kotlin.math.abs(reverbRoomSize - cfg.second) < 0.05f,
+                                    selected = abs(reverbMix - cfg.first) < 0.04f &&
+                                        abs(reverbRoomSize - cfg.second) < 0.05f,
                                     onClick = {
                                         reverbMix = cfg.first
                                         reverbRoomSize = cfg.second
@@ -505,6 +575,143 @@ fun DspControlSheet(
                             )
                         }
                     }
+
+                    // TAB 3: PITCH SHIFT, TEMPO & STUDIO VOICE STYLE PRESETS
+                    3 -> {
+                        Text(
+                            text = stringResource(R.string.dsp_voice_presets_title),
+                            color = bodyColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            studioVoicePresets.forEach { preset ->
+                                val isPresetActive =
+                                    abs(playbackSpeed - preset.speed) < 0.02f &&
+                                        abs(playbackPitch - preset.pitch) < 0.02f &&
+                                        abs(reverbMix - preset.reverbMix) < 0.04f
+                                FilterChip(
+                                    selected = isPresetActive,
+                                    onClick = { applyVoicePreset(preset) },
+                                    label = {
+                                        Text(
+                                            text = preset.label,
+                                            color = if (isPresetActive) onPrimaryColor else onSurfaceColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isPresetActive) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primaryColor,
+                                        containerColor = surfaceVariantColor
+                                    )
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        DspParameterSlider(
+                            title = stringResource(R.string.dsp_speed_label),
+                            valueText = String.format("%.2fx", playbackSpeed),
+                            value = playbackSpeed,
+                            range = 0.5f..2.0f,
+                            enabled = true,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
+                            onValueChange = { raw ->
+                                val snapped = (Math.round(raw * 100f) / 100f)
+                                val nextPitch = if (linkSpeedAndPitch) snapped else playbackPitch
+                                pushSpeedAndPitch(snapped, nextPitch)
+                            }
+                        )
+
+                        val semitones = pitchToSemitones(playbackPitch)
+                        DspParameterSlider(
+                            title = stringResource(R.string.dsp_pitch_label),
+                            valueText = String.format("%.2fx (%+.1f st)", playbackPitch, semitones),
+                            value = playbackPitch,
+                            range = 0.5f..2.0f,
+                            enabled = true,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
+                            onValueChange = { raw ->
+                                val snapped = (Math.round(raw * 100f) / 100f)
+                                val nextSpeed = if (linkSpeedAndPitch) snapped else playbackSpeed
+                                pushSpeedAndPitch(nextSpeed, snapped)
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(surfaceVariantColor)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.dsp_link_tape_title),
+                                    color = onSurfaceColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    stringResource(R.string.dsp_link_tape_desc),
+                                    color = mutedColor,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(
+                                checked = linkSpeedAndPitch,
+                                onCheckedChange = { linked ->
+                                    linkSpeedAndPitch = linked
+                                    if (linked) {
+                                        pushSpeedAndPitch(playbackSpeed, playbackSpeed)
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = onPrimaryColor,
+                                    checkedTrackColor = primaryColor
+                                )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedButton(
+                            onClick = { applyVoicePreset(studioVoicePresets.first()) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.dsp_voice_reset_btn), fontSize = 12.sp)
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = stringResource(R.string.dsp_voice_note),
+                            color = mutedColor,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -528,8 +735,13 @@ fun DspControlSheet(
                             reverbRoomSize = 0.55f
                             reverbDamping = 0.35f
                             echoDelayMs = 140f
+                            playbackSpeed = 1.0f
+                            playbackPitch = 1.0f
+                            linkSpeedAndPitch = false
                             scope.launch {
                                 auraPrefs.resetAllEffects()
+                                auraPrefs.setPlaybackSpeed(1.0f)
+                                auraPrefs.setPlaybackPitch(1.0f)
                                 snackbarHostState.showSnackbar(context.getString(R.string.dsp_reset_snackbar))
                             }
                         },
@@ -650,7 +862,7 @@ private fun DspBandColumn31(
     ) {
         Text(
             text = String.format("%+.0f", gainDb),
-            color = if (kotlin.math.abs(gainDb) >= 0.5f) activeColor else mutedColor,
+            color = if (abs(gainDb) >= 0.5f) activeColor else mutedColor,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
