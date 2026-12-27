@@ -56,7 +56,7 @@
     <string name="player_cd_next">Next</string>
     <string name="player_cd_play_pause">Play/Pause</string>
 
-        <!-- Video Layar Penuh -->
+    <!-- Video Layar Penuh -->
     <string name="video_unlock_screen">Buka Kunci Layar</string>
     <string name="video_exit_fullscreen">Keluar Fullscreen</string>
     <string name="video_playback_speed">Kecepatan Putar: %1$sx</string>
@@ -75,8 +75,7 @@
     <string name="video_aspect_cd">Rasio Layar</string>
     <string name="video_rotate_cd">Putar Layar</string>
 
-
-        <!-- Visualizer -->
+    <!-- Visualizer -->
     <string name="vis_settings_title">Pengaturan Visualizer Pro</string>
     <string name="vis_fullscreen">Layar Penuh</string>
     <string name="vis_style_title">Model / Gaya Visualizer</string>
@@ -99,7 +98,6 @@
     <string name="vis_stage_fallback">Spectrum</string>
     <string name="vis_stage_settings">Pengaturan Visualizer</string>
     <string name="vis_album_cover_cd">Sampul Album</string>
-
 
     <!-- Halaman Pengaturan -->
     <string name="settings_title">Pengaturan</string>
@@ -153,7 +151,7 @@
     <string name="audio_reset_btn">Reset Semua Efek Audio</string>
     <string name="audio_reset_msg">Semua efek audio direset ke netral</string>
 
-        <!-- Panduan Baterai -->
+    <!-- Panduan Baterai -->
     <string name="battery_title">Optimasi Baterai</string>
     <string name="battery_back_cd">Kembali</string>
     <string name="battery_status_active">Optimasi Baterai: Aktif</string>
@@ -192,7 +190,6 @@
     <string name="battery_other_1">1. Buka Pengaturan → Aplikasi → AuraPlayer → Baterai → \'Tidak Dibatasi\'</string>
     <string name="battery_other_2">2. Kunci AuraPlayer di Recent Apps (jika ada)</string>
 
-
     <!-- Sub-halaman Diagnostik -->
     <string name="diag_page_desc">Catatan crash dan error lokal untuk mempermudah pelacakan masalah.</string>
     <string name="diag_copy_btn">Salin Log</string>
@@ -217,7 +214,7 @@
     <string name="privacy_policy_title">Kebijakan Privasi</string>
     <string name="privacy_policy_subtitle">Pemrosesan 100% lokal tanpa pengumpulan data</string>
     <string name="privacy_dialog_title">Kebijakan Privasi AuraPlayer</string>
-    <string name="privacy_dialog_body">Pembaruan Terakhir: Desember 2026\n\n1. Pemrosesan Lokal 100% Offline\nAuraPlayer memindai dan memutar berkas audio serta video yang tersimpan secara lokal di perangkat Anda. Seluruh daftar putar, lirik (.LRC), bookmark, dan pengaturan equalizer disimpan secara lokal di memori internal aplikasi.\n\n2. Tidak Ada Pengumpulan Data Pribadi\nKami tidak mengumpulkan, menyimpan, menjual, maupun mengirimkan berkas media, riwayat pemutaran, atau data identitas pribadi Anda ke server eksternal mana pun.\n\n3. Penggunaan Izin Perangkat\n• Akses Media (Audio &amp; Video): Hanya digunakan untuk menampilkan dan memutar koleksi lagu serta video di perangkat Anda.\n• Notifikasi &amp; Layanan Latar Belakang: Digunakan agar musik tetap berjalan saat layar mati dan menampilkan kontrol pemutar di layar kunci.\n• Ubah Pengaturan Audio: Digunakan untuk memproses Equalizer 31-Band, Bass Boost, dan Virtualizer secara real-time.\n\n4. Kontak Pengembang\nPertanyaan mengenai privasi dapat dikirimkan ke: %1$s</string>
+    <string name="privacy_dialog_body">Pembaruan Terakhir: Desember 2026\n\n1. Pemrosesan Lokal 100%% Offline\nAuraPlayer memindai dan memutar berkas audio serta video yang tersimpan secara lokal di perangkat Anda. Seluruh daftar putar, lirik (.LRC), bookmark, dan pengaturan equalizer disimpan secara lokal di memori internal aplikasi.\n\n2. Tidak Ada Pengumpulan Data Pribadi\nKami tidak mengumpulkan, menyimpan, menjual, maupun mengirimkan berkas media, riwayat pemutaran, atau data identitas pribadi Anda ke server eksternal mana pun.\n\n3. Penggunaan Izin Perangkat\n• Akses Media (Audio &amp; Video): Hanya digunakan untuk menampilkan dan memutar koleksi lagu serta video di perangkat Anda.\n• Notifikasi &amp; Layanan Latar Belakang: Digunakan agar musik tetap berjalan saat layar mati dan menampilkan kontrol pemutar di layar kunci.\n• Ubah Pengaturan Audio: Digunakan untuk memproses Equalizer 31-Band, Bass Boost, dan Virtualizer secara real-time.\n\n4. Kontak Pengembang\nPertanyaan mengenai privasi dapat dikirimkan ke: %1$s</string>
     <string name="privacy_web_version">Versi Web</string>
     <string name="licenses_title">Lisensi Pustaka Open-Source</string>
     <string name="licenses_subtitle">Daftar pustaka yang digunakan AuraPlayer</string>
@@ -228,7 +225,7 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
-        <!-- Layar Pustaka -->
+    <!-- Layar Pustaka -->
     <string name="lib_title">Pustaka Media</string>
     <string name="lib_tab_all">Semua</string>
     <string name="lib_tab_audio">Audio</string>
@@ -326,8 +323,7 @@
     <string name="lib_pl_create_add_btn">Buat &amp; Tambah</string>
     <string name="lib_pl_new_btn">Playlist Baru</string>
 
-
-        <!-- Sheet Antrean -->
+    <!-- Sheet Antrean -->
     <string name="queue_title">Antrean Main</string>
     <string name="queue_count">%1$d lagu tersusun</string>
     <string name="queue_shuffle_cd">Acak</string>
@@ -341,8 +337,7 @@
     <string name="queue_removed_snackbar">Dihapus dari antrean: %1$s</string>
     <string name="queue_remove_cd">Hapus dari antrean</string>
 
-
-        <!-- DSP Studio Pro -->
+    <!-- DSP Studio Pro -->
     <string name="dsp_pro_badge">AURA DSP STUDIO PRO</string>
     <string name="dsp_sheet_title">31-Band EQ &amp; Studio Reverb</string>
     <string name="dsp_status_active">AKTIF</string>
@@ -377,8 +372,7 @@
     <string name="dsp_reset_flat">Reset Flat</string>
     <string name="dsp_done">Selesai</string>
 
-
-        <!-- Editor Lirik -->
+    <!-- Editor Lirik -->
     <string name="lyrics_editor_title">Lirik — %1$s</string>
     <string name="lyrics_mark_time">Tandai Waktu</string>
     <string name="lyrics_upload_lrc">Upload .lrc</string>
@@ -388,8 +382,7 @@
     <string name="lyrics_download_desc">Fitur download lirik dari internet akan hadir di versi mendatang.\n\nSaat ini, Anda bisa:\n• Menulis lirik manual\n• Upload file .lrc\n• Menggunakan tombol \'Tandai Waktu\'</string>
     <string name="lyrics_ok">OK</string>
 
-
-        <!-- Studio Tag & Sampul -->
+    <!-- Studio Tag & Sampul -->
     <string name="tag_dialog_title">Tag &amp; Cover Studio</string>
     <string name="tag_cover_section_title">Gambar Album / Sampul</string>
     <string name="tag_cover_preview_cd">Pratinjau Cover</string>
@@ -416,8 +409,7 @@
     <string name="tag_save">Simpan</string>
     <string name="tag_cancel">Batal</string>
 
-
-        <!-- Izin -->
+    <!-- Izin -->
     <string name="perm_notif_title">Izin Notifikasi</string>
     <string name="perm_notif_desc">Menampilkan kontrol pemutar musik dan video di bilah notifikasi serta layar kunci.</string>
     <string name="perm_media_title">Akses Musik &amp; Video</string>
