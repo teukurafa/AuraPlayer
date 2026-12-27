@@ -491,4 +491,9 @@
     <string name="audio_normalize_desc">Menyamakan tingkat kekerasan suara antar lagu secara otomatis agar lebih merata</string>
     <string name="audio_normalize_on_msg">Normalisasi volume diaktifkan</string>
     <string name="audio_normalize_off_msg">Normalisasi volume dinonaktifkan</string>
+
+        <!-- Home Screen Widget -->
+    <string name="widget_description">Kontrol pemutar musik ringkas AuraPlayer untuk layar utama</string>
+    <string name="widget_no_track">Belum ada lagu diputar</string>
+    <string name="widget_tap_to_open">Ketuk untuk membuka AuraPlayer</string>
 </resources>
