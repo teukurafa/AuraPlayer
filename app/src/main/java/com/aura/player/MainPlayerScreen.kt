@@ -15,6 +15,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +85,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val auraPrefs = remember { AuraPrefs(context) }
 
+    val bgColor = MaterialTheme.colorScheme.background
     val onBgColor = MaterialTheme.colorScheme.onBackground
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
@@ -145,6 +151,13 @@ fun PlayerScreen(
 
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val actionsScrollState = rememberScrollState()
+    LaunchedEffect(isVideo) {
+        if (!isVideo && actionsScrollState.value > actionsScrollState.maxValue) {
+            actionsScrollState.animateScrollTo(actionsScrollState.maxValue)
+        }
+    }
 
     fun applyFadeConfig(newIn: Int, newOut: Int, newSmooth: Boolean) {
         val safeIn = newIn.coerceIn(0, 12)
@@ -609,100 +622,197 @@ fun PlayerScreen(
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    TopAppBar(
-                        title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
-                        actions = {
-                            if (isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                IconButton(onClick = { enterPipMode() }) {
-                                    Icon(Icons.Default.PictureInPicture, stringResource(R.string.player_cd_pip), tint = onBgColor)
-                                }
-                            }
-                            IconButton(onClick = { showVisualizerSettings = true }) {
-                                Icon(
-                                    Icons.Default.GraphicEq,
-                                    stringResource(R.string.player_cd_visualizer),
-                                    tint = if (visStyle != 5) palette.primary else mutedColor
-                                )
-                            }
-                            Box(contentAlignment = Alignment.Center) {
-                                IconButton(onClick = { showCrossfadeSheet = true }) {
-                                    Icon(
-                                        Icons.Default.SwapHoriz,
-                                        contentDescription = stringResource(R.string.crossfade_title),
-                                        tint = if (isCrossfadeActive) primaryColor else mutedColor
-                                    )
-                                }
-                                if (isCrossfadeActive) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 6.dp, end = 4.dp)
-                                            .background(primaryColor, RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                    ) {
-                                        Text(
-                                            text = crossfadeBadgeText,
-                                            color = onPrimaryColor,
-                                            fontSize = 7.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            lineHeight = 8.sp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(64.dp)
+                            .padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Judul tetap diam di kiri & tidak akan pernah patah baris di layar mana pun
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            color = onBgColor,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 10.dp)
+                        )
+
+                        // Area ikon kanan yang dapat digeser (Model A) dengan fading edge halus
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .horizontalScroll(actionsScrollState),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    // 4 Ikon Utama (selalu terlihat di posisi tetap)
+                                    IconButton(onClick = { showVisualizerSettings = true }) {
+                                        Icon(
+                                            Icons.Default.GraphicEq,
+                                            stringResource(R.string.player_cd_visualizer),
+                                            tint = if (visStyle != 5) palette.primary else mutedColor
                                         )
                                     }
+                                    Box(contentAlignment = Alignment.Center) {
+                                        IconButton(onClick = { showCrossfadeSheet = true }) {
+                                            Icon(
+                                                Icons.Default.SwapHoriz,
+                                                contentDescription = stringResource(R.string.crossfade_title),
+                                                tint = if (isCrossfadeActive) primaryColor else mutedColor
+                                            )
+                                        }
+                                        if (isCrossfadeActive) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 6.dp, end = 4.dp)
+                                                    .background(primaryColor, RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                            ) {
+                                                Text(
+                                                    text = crossfadeBadgeText,
+                                                    color = onPrimaryColor,
+                                                    fontSize = 7.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    lineHeight = 8.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(onClick = { showEffectSheet = true }) {
+                                        Icon(
+                                            Icons.Default.Equalizer,
+                                            stringResource(R.string.player_cd_dsp),
+                                            tint = if (hasActiveDsp) primaryColor else onBgColor
+                                        )
+                                    }
+                                    IconButton(onClick = onOpenSettings) {
+                                        Icon(
+                                            Icons.Default.Settings,
+                                            stringResource(R.string.action_settings),
+                                            tint = onBgColor
+                                        )
+                                    }
+
+                                    // Ikon Lanjutan (geser ke kiri untuk mengakses)
+                                    IconButton(onClick = {
+                                        val nextShuffle = !isShuffleOn
+                                        isShuffleOn = nextShuffle
+                                        controller?.shuffleModeEnabled = nextShuffle
+                                        scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
+                                    }) {
+                                        Icon(
+                                            Icons.Default.Shuffle,
+                                            stringResource(R.string.player_cd_shuffle),
+                                            tint = if (isShuffleOn) primaryColor else mutedColor
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        val nextRepeat = when (repeatMode) {
+                                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                            else -> Player.REPEAT_MODE_OFF
+                                        }
+                                        repeatMode = nextRepeat
+                                        controller?.repeatMode = nextRepeat
+                                        scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
+                                    }) {
+                                        Icon(
+                                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                            stringResource(R.string.player_cd_repeat),
+                                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else mutedColor
+                                        )
+                                    }
+                                    IconButton(onClick = { if (currentMediaUri != null) showLyricsEditor = true }) {
+                                        Icon(
+                                            Icons.Default.Subtitles,
+                                            stringResource(R.string.action_lyrics),
+                                            tint = if (lyricLines.isNotEmpty()) primaryColor else onBgColor
+                                        )
+                                    }
+
+                                    // PiP di ujung kanan: muncul halus hanya saat video aktif tanpa menggeser ikon lain
+                                    AnimatedVisibility(
+                                        visible = isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
+                                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                    ) {
+                                        IconButton(onClick = { enterPipMode() }) {
+                                            Icon(
+                                                Icons.Default.PictureInPicture,
+                                                stringResource(R.string.player_cd_pip),
+                                                tint = onBgColor
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Fading edge kiri (batas antara AuraPlayer dan baris ikon)
+                                if (actionsScrollState.canScrollBackward) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .width(18.dp)
+                                            .height(48.dp)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(bgColor, Color.Transparent)
+                                                )
+                                            )
+                                    )
+                                }
+
+                                // Fading edge kanan (petunjuk masih ada ikon di sebelah kanan)
+                                if (actionsScrollState.canScrollForward) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .width(18.dp)
+                                            .height(48.dp)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(Color.Transparent, bgColor)
+                                                )
+                                            )
+                                    )
                                 }
                             }
-                            IconButton(onClick = {
-                                val nextShuffle = !isShuffleOn
-                                isShuffleOn = nextShuffle
-                                controller?.shuffleModeEnabled = nextShuffle
-                                scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
-                            }) {
-                                Icon(
-                                    Icons.Default.Shuffle,
-                                    stringResource(R.string.player_cd_shuffle),
-                                    tint = if (isShuffleOn) primaryColor else mutedColor
-                                )
-                            }
-                            IconButton(onClick = {
-                                val nextRepeat = when (repeatMode) {
-                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                    else -> Player.REPEAT_MODE_OFF
+
+                            // Micro-hint tipis bahwa deretan ikon dapat digeser
+                            val canScrollAny = actionsScrollState.canScrollBackward || actionsScrollState.canScrollForward
+                            if (canScrollAny) {
+                                val maxScroll = actionsScrollState.maxValue.coerceAtLeast(1)
+                                val scrollFraction = (actionsScrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 12.dp, bottom = 2.dp)
+                                        .width(36.dp)
+                                        .height(2.dp)
+                                        .clip(CircleShape)
+                                        .background(onBgColor.copy(alpha = 0.14f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = (18.dp * scrollFraction))
+                                            .width(18.dp)
+                                            .height(2.dp)
+                                            .clip(CircleShape)
+                                            .background(primaryColor.copy(alpha = 0.65f))
+                                    )
                                 }
-                                repeatMode = nextRepeat
-                                controller?.repeatMode = nextRepeat
-                                scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
-                            }) {
-                                Icon(
-                                    if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                                    stringResource(R.string.player_cd_repeat),
-                                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else mutedColor
-                                )
                             }
-                            IconButton(onClick = { if (currentMediaUri != null) showLyricsEditor = true }) {
-                                Icon(
-                                    Icons.Default.Subtitles,
-                                    stringResource(R.string.action_lyrics),
-                                    tint = if (lyricLines.isNotEmpty()) primaryColor else onBgColor
-                                )
-                            }
-                            IconButton(onClick = { showEffectSheet = true }) {
-                                Icon(
-                                    Icons.Default.Equalizer,
-                                    stringResource(R.string.player_cd_dsp),
-                                    tint = if (hasActiveDsp) primaryColor else onBgColor
-                                )
-                            }
-                            IconButton(onClick = onOpenSettings) {
-                                Icon(Icons.Default.Settings, stringResource(R.string.action_settings), tint = onBgColor)
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            titleContentColor = onBgColor
-                        )
-                    )
+                        }
+                    }
                 },
-                containerColor = MaterialTheme.colorScheme.background
+                containerColor = bgColor
             ) { padding ->
                 Column(
                     modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp, vertical = 12.dp),
