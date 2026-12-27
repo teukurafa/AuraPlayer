@@ -227,6 +227,34 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Tag & Cover Studio -->
+    <string name="tag_dialog_title">Tag &amp; Cover Studio</string>
+    <string name="tag_cover_section_title">Album Art / Cover</string>
+    <string name="tag_cover_preview_cd">Cover Preview</string>
+    <string name="tag_cover_default_cd">Default Cover</string>
+    <string name="tag_cover_status_remove">Will be removed on save</string>
+    <string name="tag_cover_status_new">New image ready to save</string>
+    <string name="tag_cover_status_available">Cover art available</string>
+    <string name="tag_cover_status_default">Using default cover</string>
+    <string name="tag_cover_change">Change</string>
+    <string name="tag_cover_remove">Remove</string>
+    <string name="tag_cover_load_error">Failed to load cover image from gallery.</string>
+    <string name="tag_field_title">Title</string>
+    <string name="tag_field_artist">Artist</string>
+    <string name="tag_field_album">Album</string>
+    <string name="tag_field_album_artist">Album Artist</string>
+    <string name="tag_field_year">Year</string>
+    <string name="tag_field_genre">Genre</string>
+    <string name="tag_field_track">Track No.</string>
+    <string name="tag_field_disc">Disc No.</string>
+    <string name="tag_field_composer">Composer</string>
+    <string name="tag_field_comment">Comment / Notes</string>
+    <string name="tag_save_error">Failed to save tags.</string>
+    <string name="tag_saving">Saving...</string>
+    <string name="tag_save">Save</string>
+    <string name="tag_cancel">Cancel</string>
+
+
         <!-- Permissions -->
     <string name="perm_notif_title">Notification Permission</string>
     <string name="perm_notif_desc">Shows music and video playback controls in the notification shade and lock screen.</string>
