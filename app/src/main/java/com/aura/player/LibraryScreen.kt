@@ -237,9 +237,12 @@ fun LibraryScreen(
         }
     }
 
-    val baseFilteredList by remember(allMediaList, hideShortMedia, searchQuery, sortOption) {
+    val baseFilteredList by remember(allMediaList, hideShortMedia, searchQuery, sortOption, excludedFolders) {
         derivedStateOf {
             var res = allMediaList
+            if (excludedFolders.isNotEmpty()) {
+                res = res.filterNot { FolderFilterPrefs.isPathExcluded(it.path, excludedFolders) }
+            }
             if (hideShortMedia) {
                 res = res.filter { it.durationMs >= 30000L }
             }
@@ -1284,7 +1287,7 @@ fun LibraryScreen(
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                         items(availableFolders, key = { it }) { folderPath ->
-                            val isIncluded = folderPath !in tempExcluded
+                            val isIncluded = !FolderFilterPrefs.isPathExcluded(folderPath, tempExcluded)
                             val folderName = File(folderPath).name.ifBlank { stringResource(R.string.lib_root_storage) }
                             val shortPath = folderPath.replace("/storage/emulated/0", "Internal")
 
