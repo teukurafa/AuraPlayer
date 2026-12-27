@@ -60,6 +60,7 @@ class PlaybackService : MediaSessionService() {
     // Deteksi Auto-Play Bluetooth (tanpa izin runtime BLUETOOTH_CONNECT)
     private var audioManager: AudioManager? = null
     private var autoPlayBluetooth: Boolean = false
+    private var skipSilenceEnabled: Boolean = false
     private var audioCallbackInitialized: Boolean = false
     private var lastBtAutoPlayTimeMs: Long = 0L
 
@@ -623,11 +624,14 @@ class PlaybackService : MediaSessionService() {
                     dsp.setAllBandsDb(snapshot.eq31BandsDb)
                 }
 
-                // 2. Pulihkan pengaturan True Crossfade & Auto-Play Bluetooth
+                // 2. Pulihkan pengaturan True Crossfade, Auto-Play Bluetooth, & Skip Silence
                 fadeInSeconds = snapshot.fadeInSeconds
                 fadeOutSeconds = snapshot.fadeOutSeconds
                 fadeSmoothCurve = snapshot.fadeSmoothCurve
                 autoPlayBluetooth = snapshot.autoPlayBluetooth
+                skipSilenceEnabled = snapshot.skipSilenceEnabled
+                playerA?.skipSilenceEnabled = skipSilenceEnabled
+                playerB?.skipSilenceEnabled = skipSilenceEnabled
 
                 // 3. Pulihkan antrean, posisi detik, shuffle, repeat, & kecepatan putar
                 player.shuffleModeEnabled = snapshot.shuffleEnabled
@@ -771,6 +775,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_FADE_CONFIG", Bundle.EMPTY))
                 .add(SessionCommand("GET_FADE_CONFIG", Bundle.EMPTY))
                 .add(SessionCommand("SET_AUTO_PLAY_BLUETOOTH", Bundle.EMPTY))
+                .add(SessionCommand("SET_SKIP_SILENCE", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -863,6 +868,15 @@ class PlaybackService : MediaSessionService() {
                     autoPlayBluetooth = args.getBoolean("enabled", autoPlayBluetooth)
                     serviceScope.launch {
                         auraPrefs.setAutoPlayBluetooth(autoPlayBluetooth)
+                    }
+                }
+
+                "SET_SKIP_SILENCE" -> {
+                    skipSilenceEnabled = args.getBoolean("enabled", skipSilenceEnabled)
+                    playerA?.skipSilenceEnabled = skipSilenceEnabled
+                    playerB?.skipSilenceEnabled = skipSilenceEnabled
+                    serviceScope.launch {
+                        auraPrefs.setSkipSilenceEnabled(skipSilenceEnabled)
                     }
                 }
 
