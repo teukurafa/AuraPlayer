@@ -473,4 +473,10 @@
     <string name="crossfade_smooth_title">Smooth Curve (Equal-Power)</string>
     <string name="crossfade_smooth_desc">Logarithmic volume ramp for natural transitions</string>
     <string name="crossfade_done">Done</string>
+
+        <!-- Auto-Play Bluetooth -->
+    <string name="audio_bt_autoplay_title">Auto-Play on Bluetooth</string>
+    <string name="audio_bt_autoplay_desc">Automatically resume playback when Bluetooth headphones or car audio connects</string>
+    <string name="audio_bt_autoplay_on_msg">Auto-Play Bluetooth enabled</string>
+    <string name="audio_bt_autoplay_off_msg">Auto-Play Bluetooth disabled</string>
 </resources>
