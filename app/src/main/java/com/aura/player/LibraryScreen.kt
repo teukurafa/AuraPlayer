@@ -1601,18 +1601,35 @@ private fun MediaCoverThumbnail(
         )
     }
 
-    LaunchedEffect(media.id, media.path, media.uri, media.albumArtUri, refreshKey) {
-        val fallback = if (media.isVideo && media.thumbnailPath != null) {
-            Uri.fromFile(File(media.thumbnailPath))
+    LaunchedEffect(media.id, media.path, media.uri, media.albumArtUri, media.thumbnailPath, refreshKey) {
+        val videoThumbFile = if (media.isVideo) {
+            val existing = media.thumbnailPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+            existing ?: MediaScanner.getOrCreateVideoThumbnail(
+                context = context,
+                videoId = media.id,
+                videoUri = media.uri,
+                videoPath = media.path
+            )
         } else {
-            media.albumArtUri?.let { Uri.parse(it) }
+            null
         }
-        resolvedModel = TagEditor.resolveCoverModel(
-            context = context,
-            filePath = media.path,
-            mediaUri = media.uri,
-            fallbackUri = fallback
-        )
+
+        val fallback = when {
+            videoThumbFile != null -> Uri.fromFile(videoThumbFile)
+            media.albumArtUri != null -> Uri.parse(media.albumArtUri)
+            else -> null
+        }
+
+        resolvedModel = if (media.isVideo && videoThumbFile != null) {
+            videoThumbFile
+        } else {
+            TagEditor.resolveCoverModel(
+                context = context,
+                filePath = media.path,
+                mediaUri = media.uri,
+                fallbackUri = fallback
+            )
+        }
     }
 
     Box {
