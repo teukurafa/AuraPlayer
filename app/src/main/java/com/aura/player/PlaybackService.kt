@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -61,6 +62,10 @@ class PlaybackService : MediaSessionService() {
     private var audioManager: AudioManager? = null
     private var autoPlayBluetooth: Boolean = false
     private var skipSilenceEnabled: Boolean = false
+    private var volumeNormalizeEnabled: Boolean = false
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessSessionId: Int = 0
+    private val normalizeTargetGainMb: Int = 350 // +3.5 dB perataan loudness yang halus
     private var audioCallbackInitialized: Boolean = false
     private var lastBtAutoPlayTimeMs: Long = 0L
 
@@ -97,6 +102,39 @@ class PlaybackService : MediaSessionService() {
             AudioDeviceInfo.TYPE_BLE_SPEAKER -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             else -> false
         }
+    }
+
+    private fun updateLoudnessEnhancer(sessionId: Int) {
+        if (sessionId == 0) return
+        if (!volumeNormalizeEnabled) {
+            runCatching { loudnessEnhancer?.enabled = false }
+            return
+        }
+        try {
+            if (loudnessEnhancer == null || loudnessSessionId != sessionId) {
+                releaseLoudnessEnhancer()
+                loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
+                    setTargetGain(normalizeTargetGainMb)
+                    enabled = true
+                }
+                loudnessSessionId = sessionId
+            } else {
+                loudnessEnhancer?.setTargetGain(normalizeTargetGainMb)
+                loudnessEnhancer?.enabled = true
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "LoudnessEnhancer unavailable: ${e.message}")
+            releaseLoudnessEnhancer()
+        }
+    }
+
+    private fun releaseLoudnessEnhancer() {
+        runCatching {
+            loudnessEnhancer?.enabled = false
+            loudnessEnhancer?.release()
+        }
+        loudnessEnhancer = null
+        loudnessSessionId = 0
     }
 
     // Mesin DSP Profesional 31-Band & Studio Reverb/Echo untuk masing-masing deck
@@ -200,6 +238,7 @@ class PlaybackService : MediaSessionService() {
                 if (deck !== activePlayer) return
                 if (audioSessionId != 0) {
                     currentAudioSessionId = audioSessionId
+                    updateLoudnessEnhancer(audioSessionId)
                 }
             }
 
@@ -219,6 +258,7 @@ class PlaybackService : MediaSessionService() {
                     acquireLocks()
                     startPeriodicPositionSaver()
                     startCrossfadeMonitor()
+                    updateLoudnessEnhancer(deck.audioSessionId)
                 } else {
                     if (isSwappingSession) return
                     if (isCrossfading && deck.pauseAtEndOfMediaItems) {
@@ -464,6 +504,7 @@ class PlaybackService : MediaSessionService() {
 
             activePlayer = incoming
             currentAudioSessionId = incoming.audioSessionId
+            updateLoudnessEnhancer(currentAudioSessionId)
             mediaSession?.setPlayer(incoming)
 
             preloadedForNextIndex = C.INDEX_UNSET
@@ -624,14 +665,16 @@ class PlaybackService : MediaSessionService() {
                     dsp.setAllBandsDb(snapshot.eq31BandsDb)
                 }
 
-                // 2. Pulihkan pengaturan True Crossfade, Auto-Play Bluetooth, & Skip Silence
+                // 2. Pulihkan True Crossfade, Auto-Play Bluetooth, Skip Silence, & Normalisasi Volume
                 fadeInSeconds = snapshot.fadeInSeconds
                 fadeOutSeconds = snapshot.fadeOutSeconds
                 fadeSmoothCurve = snapshot.fadeSmoothCurve
                 autoPlayBluetooth = snapshot.autoPlayBluetooth
                 skipSilenceEnabled = snapshot.skipSilenceEnabled
+                volumeNormalizeEnabled = snapshot.volumeNormalizeEnabled
                 playerA?.skipSilenceEnabled = skipSilenceEnabled
                 playerB?.skipSilenceEnabled = skipSilenceEnabled
+                updateLoudnessEnhancer(player.audioSessionId)
 
                 // 3. Pulihkan antrean, posisi detik, shuffle, repeat, & kecepatan putar
                 player.shuffleModeEnabled = snapshot.shuffleEnabled
@@ -776,6 +819,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("GET_FADE_CONFIG", Bundle.EMPTY))
                 .add(SessionCommand("SET_AUTO_PLAY_BLUETOOTH", Bundle.EMPTY))
                 .add(SessionCommand("SET_SKIP_SILENCE", Bundle.EMPTY))
+                .add(SessionCommand("SET_VOLUME_NORMALIZE", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -877,6 +921,14 @@ class PlaybackService : MediaSessionService() {
                     playerB?.skipSilenceEnabled = skipSilenceEnabled
                     serviceScope.launch {
                         auraPrefs.setSkipSilenceEnabled(skipSilenceEnabled)
+                    }
+                }
+
+                "SET_VOLUME_NORMALIZE" -> {
+                    volumeNormalizeEnabled = args.getBoolean("enabled", volumeNormalizeEnabled)
+                    updateLoudnessEnhancer(activePlayer?.audioSessionId ?: currentAudioSessionId)
+                    serviceScope.launch {
+                        auraPrefs.setVolumeNormalizeEnabled(volumeNormalizeEnabled)
                     }
                 }
 
@@ -993,6 +1045,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         persistFullQueueState()
         audioManager?.unregisterAudioDeviceCallback(btDeviceCallback)
+        releaseLoudnessEnhancer()
         crossfadeMonitorJob?.cancel()
         cancelCrossfade(restoreActiveVolume = false)
         positionSaverJob?.cancel()
