@@ -601,7 +601,10 @@ fun PlayerScreen(
             val showCoverVisualizer = visStyle != 5 && (visPlacement == 0 || visPlacement == 1)
             val showWaveformSeekbar = visStyle != 5 && (visPlacement == 0 || visPlacement == 2)
             val isCrossfadeActive = fadeInSeconds > 0 || fadeOutSeconds > 0
-            val crossfadeBadgeText = "${maxOf(fadeInSeconds, fadeOutSeconds)}s"
+            val crossfadeBadgeText = stringResource(
+                R.string.crossfade_seconds_short,
+                maxOf(fadeInSeconds, fadeOutSeconds)
+            )
 
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -625,7 +628,7 @@ fun PlayerScreen(
                                 IconButton(onClick = { showCrossfadeSheet = true }) {
                                     Icon(
                                         Icons.Default.SwapHoriz,
-                                        contentDescription = "Crossfade",
+                                        contentDescription = stringResource(R.string.crossfade_title),
                                         tint = if (isCrossfadeActive) primaryColor else mutedColor
                                     )
                                 }
@@ -1287,13 +1290,13 @@ private fun CrossfadeSettingsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "True Crossfade",
+                        text = stringResource(R.string.crossfade_title),
                         color = onSurfaceColor,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Overlap dua lagu secara halus dengan DSP tersinkron",
+                        text = stringResource(R.string.crossfade_subtitle),
                         color = mutedColor,
                         fontSize = 12.sp
                     )
@@ -1308,7 +1311,11 @@ private fun CrossfadeSettingsSheet(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (isActive) "AKTIF" else "MATI",
+                        text = if (isActive) {
+                            stringResource(R.string.crossfade_status_on)
+                        } else {
+                            stringResource(R.string.crossfade_status_off)
+                        },
                         color = if (isActive) primaryColor else mutedColor,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -1329,7 +1336,11 @@ private fun CrossfadeSettingsSheet(
                         onClick = { onUpdate(sec, sec, smoothCurve) },
                         label = {
                             Text(
-                                text = if (sec == 0) "Mati" else "${sec}s",
+                                text = if (sec == 0) {
+                                    stringResource(R.string.crossfade_off)
+                                } else {
+                                    stringResource(R.string.crossfade_seconds_short, sec)
+                                },
                                 color = if (selected) onPrimaryColor else onSurfaceColor,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
@@ -1351,13 +1362,17 @@ private fun CrossfadeSettingsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Fade-Out (Akhir Lagu)",
+                        text = stringResource(R.string.crossfade_fade_out_label),
                         color = onSurfaceColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (fadeOutSeconds == 0) "Mati" else "$fadeOutSeconds detik",
+                        text = if (fadeOutSeconds == 0) {
+                            stringResource(R.string.crossfade_off)
+                        } else {
+                            stringResource(R.string.crossfade_seconds_label, fadeOutSeconds)
+                        },
                         color = primaryColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -1381,13 +1396,17 @@ private fun CrossfadeSettingsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Fade-In (Awal Lagu Berikutnya)",
+                        text = stringResource(R.string.crossfade_fade_in_label),
                         color = onSurfaceColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (fadeInSeconds == 0) "Mati" else "$fadeInSeconds detik",
+                        text = if (fadeInSeconds == 0) {
+                            stringResource(R.string.crossfade_off)
+                        } else {
+                            stringResource(R.string.crossfade_seconds_label, fadeInSeconds)
+                        },
                         color = primaryColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -1417,13 +1436,13 @@ private fun CrossfadeSettingsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Kurva Halus (Equal-Power)",
+                        text = stringResource(R.string.crossfade_smooth_title),
                         color = onSurfaceColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Volume turun/naik secara logaritmik agar terasa natural",
+                        text = stringResource(R.string.crossfade_smooth_desc),
                         color = mutedColor,
                         fontSize = 11.sp
                     )
@@ -1448,7 +1467,7 @@ private fun CrossfadeSettingsSheet(
                 )
             ) {
                 Text(
-                    text = "Selesai",
+                    text = stringResource(R.string.crossfade_done),
                     color = onPrimaryColor,
                     fontWeight = FontWeight.Bold
                 )
