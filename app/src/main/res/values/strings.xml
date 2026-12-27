@@ -459,4 +459,18 @@
     <string name="perm_media_desc">Scans local audio and video files on your device so they are ready to play.</string>
     <string name="perm_allow">Allow</string>
     <string name="perm_later">Later</string>
+
+        <!-- True Crossfade -->
+    <string name="crossfade_title">True Crossfade</string>
+    <string name="crossfade_subtitle">Smoothly overlap two tracks with synced DSP</string>
+    <string name="crossfade_status_on">ON</string>
+    <string name="crossfade_status_off">OFF</string>
+    <string name="crossfade_off">Off</string>
+    <string name="crossfade_seconds_short">%1$ds</string>
+    <string name="crossfade_seconds_label">%1$d sec</string>
+    <string name="crossfade_fade_out_label">Fade-Out (Track End)</string>
+    <string name="crossfade_fade_in_label">Fade-In (Next Track Start)</string>
+    <string name="crossfade_smooth_title">Smooth Curve (Equal-Power)</string>
+    <string name="crossfade_smooth_desc">Logarithmic volume ramp for natural transitions</string>
+    <string name="crossfade_done">Done</string>
 </resources>
