@@ -225,6 +225,22 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Layar Playlist -->
+    <string name="pl_title">Playlist Saya</string>
+    <string name="pl_create_cd">Buat Playlist</string>
+    <string name="pl_delete_cd">Hapus</string>
+    <string name="pl_empty_title">Belum ada playlist</string>
+    <string name="pl_empty_subtitle">Tekan + untuk membuat playlist baru</string>
+    <string name="pl_empty_items">Playlist masih kosong</string>
+    <string name="pl_deleted_snack">Playlist \"%1$s\" dihapus</string>
+    <string name="pl_playing_all_snack">Memutar %1$d media dari \"%2$s\"</string>
+    <string name="pl_item_removed_snack">Dihapus dari playlist: %1$s</string>
+    <string name="pl_create_dialog_title">Buat Playlist Baru</string>
+    <string name="pl_name_label">Nama Playlist</string>
+    <string name="pl_create_btn">Buat</string>
+    <string name="pl_created_snack">Playlist \"%1$s\" dibuat</string>
+
+
     <!-- Layar Pustaka -->
     <string name="lib_title">Pustaka Media</string>
     <string name="lib_tab_all">Semua</string>
