@@ -1,6 +1,10 @@
 <resources>
     <string name="app_name">AuraPlayer</string>
 
+        <!-- MainActivity -->
+    <string name="main_external_file">File dari Luar</string>
+
+
     <!-- Navigasi & Aksi Utama -->
     <string name="nav_library">Pustaka</string>
     <string name="nav_playlist">Playlist</string>
