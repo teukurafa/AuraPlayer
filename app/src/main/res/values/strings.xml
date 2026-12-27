@@ -226,4 +226,12 @@
     <string name="about_tagline">All-in-one premium audio &amp; video player.</string>
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
+
+        <!-- Permissions -->
+    <string name="perm_notif_title">Notification Permission</string>
+    <string name="perm_notif_desc">Shows music and video playback controls in the notification shade and lock screen.</string>
+    <string name="perm_media_title">Music &amp; Video Access</string>
+    <string name="perm_media_desc">Scans local audio and video files on your device so they are ready to play.</string>
+    <string name="perm_allow">Allow</string>
+    <string name="perm_later">Later</string>
 </resources>
