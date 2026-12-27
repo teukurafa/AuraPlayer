@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,6 +25,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,10 +42,21 @@ fun DspControlSheet(
     auraPrefs: AuraPrefs,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val accentGreen = MaterialTheme.colorScheme.primary
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val errorColor = MaterialTheme.colorScheme.error
+    val bodyColor = onSurfaceColor.copy(alpha = 0.78f)
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val borderSubtle = onSurfaceColor.copy(alpha = 0.14f)
+    val trackInactive = onSurfaceColor.copy(alpha = 0.18f)
+    val panelBg = surfaceVariantColor.copy(alpha = 0.45f)
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = 31-Band EQ, 1 = Studio Reverb & Echo, 2 = Bass & Stage
     var dspEnabled by remember { mutableStateOf(true) }
@@ -96,7 +108,7 @@ fun DspControlSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF16181D)
+        containerColor = surfaceColor
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -113,15 +125,15 @@ fun DspControlSheet(
                 ) {
                     Column {
                         Text(
-                            text = "AURA DSP STUDIO PRO",
-                            color = accentGreen,
+                            text = stringResource(R.string.dsp_pro_badge),
+                            color = primaryColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.4.sp
                         )
                         Text(
-                            text = "31-Band EQ & Studio Reverb",
-                            color = Color.White,
+                            text = stringResource(R.string.dsp_sheet_title),
+                            color = onSurfaceColor,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -129,8 +141,9 @@ fun DspControlSheet(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = if (dspEnabled) "AKTIF" else "BYPASS",
-                            color = if (dspEnabled) accentGreen else Color.Gray,
+                            text = if (dspEnabled) stringResource(R.string.dsp_status_active)
+                            else stringResource(R.string.dsp_status_bypass),
+                            color = if (dspEnabled) primaryColor else mutedColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(end = 6.dp)
@@ -142,8 +155,8 @@ fun DspControlSheet(
                                 pushDspUpdate()
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.Black,
-                                checkedTrackColor = accentGreen
+                                checkedThumbColor = onPrimaryColor,
+                                checkedTrackColor = primaryColor
                             )
                         )
                     }
@@ -155,13 +168,15 @@ fun DspControlSheet(
                 Eq31FrequencyCurvePreview(
                     bandsDb = eq31Bands,
                     enabled = dspEnabled,
-                    accentColor = accentGreen,
+                    accentColor = primaryColor,
+                    disabledColor = mutedColor,
+                    referenceLineColor = onSurfaceColor.copy(alpha = 0.14f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(64.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0E1014))
-                        .border(1.dp, Color(0xFF282C34), RoundedCornerShape(12.dp))
+                        .background(panelBg)
+                        .border(1.dp, borderSubtle, RoundedCornerShape(12.dp))
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -171,25 +186,29 @@ fun DspControlSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF22252C))
+                        .background(surfaceVariantColor)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val tabs = listOf("31-Band EQ", "Reverb & Echo", "Bass & Stage")
+                    val tabs = listOf(
+                        stringResource(R.string.dsp_tab_eq),
+                        stringResource(R.string.dsp_tab_reverb),
+                        stringResource(R.string.dsp_tab_bass)
+                    )
                     tabs.forEachIndexed { idx, label ->
                         val isSelected = selectedTab == idx
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(if (isSelected) accentGreen else Color.Transparent)
+                                .background(if (isSelected) primaryColor else Color.Transparent)
                                 .clickable { selectedTab = idx }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
-                                color = if (isSelected) Color.Black else Color.LightGray,
+                                color = if (isSelected) onPrimaryColor else bodyColor,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
@@ -202,9 +221,11 @@ fun DspControlSheet(
                 when (selectedTab) {
                     // TAB 0: 31-BAND ISO GRAPHIC EQUALIZER + PRESETS
                     0 -> {
+                        val presetName = if (activePreset >= 0) DspCatalog.presets[activePreset].name
+                        else stringResource(R.string.dsp_preset_custom)
                         Text(
-                            text = "Preset Audiophile (${if (activePreset >= 0) DspCatalog.presets[activePreset].name else "Custom"})",
-                            color = Color.LightGray,
+                            text = stringResource(R.string.dsp_preset_audiophile, presetName),
+                            color = bodyColor,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -230,13 +251,13 @@ fun DspControlSheet(
                                     label = {
                                         Text(
                                             text = preset.name,
-                                            color = if (activePreset == idx) Color.Black else Color.White,
+                                            color = if (activePreset == idx) onPrimaryColor else onSurfaceColor,
                                             fontSize = 11.sp
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = accentGreen,
-                                        containerColor = Color(0xFF262A32)
+                                        selectedContainerColor = primaryColor,
+                                        containerColor = surfaceVariantColor
                                     )
                                 )
                             }
@@ -248,8 +269,13 @@ fun DspControlSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Geser 31 Pita Frekuensi (20Hz – 20kHz)", color = Color.Gray, fontSize = 11.sp)
-                            Text("-15 dB s/d +15 dB", color = accentGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.dsp_eq_scroll_hint), color = mutedColor, fontSize = 11.sp)
+                            Text(
+                                stringResource(R.string.dsp_eq_range_hint),
+                                color = primaryColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -259,8 +285,8 @@ fun DspControlSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF101216))
-                                .border(1.dp, Color(0xFF282C34), RoundedCornerShape(14.dp))
+                                .background(panelBg)
+                                .border(1.dp, borderSubtle, RoundedCornerShape(14.dp))
                                 .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = 12.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -271,7 +297,10 @@ fun DspControlSheet(
                                     freqLabel = DspCatalog.bandLabels[band],
                                     gainDb = gainDb,
                                     enabled = dspEnabled,
-                                    accentColor = accentGreen,
+                                    accentColor = primaryColor,
+                                    mutedColor = mutedColor,
+                                    labelColor = bodyColor,
+                                    inactiveTrackColor = trackInactive,
                                     onGainChange = { newGain ->
                                         activePreset = -1
                                         eq31Bands = eq31Bands.toMutableList().also { it[band] = newGain }
@@ -291,8 +320,8 @@ fun DspControlSheet(
                     // TAB 1: STUDIO REVERB & STEREO ECHO ENGINE
                     1 -> {
                         Text(
-                            text = "Preset Ruangan Gema Cepat",
-                            color = Color.LightGray,
+                            text = stringResource(R.string.dsp_room_presets_title),
+                            color = bodyColor,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -305,11 +334,11 @@ fun DspControlSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val roomPresets = listOf(
-                                "Kering (Mati)" to Triple(0f, 0.35f, 100f),
-                                "Studio Kamar" to Triple(0.22f, 0.42f, 110f),
-                                "Masjid / Aula" to Triple(0.45f, 0.72f, 180f),
-                                "Stadion Konser" to Triple(0.62f, 0.88f, 250f),
-                                "Gema Karaoke" to Triple(0.50f, 0.68f, 290f)
+                                stringResource(R.string.dsp_room_dry) to Triple(0f, 0.35f, 100f),
+                                stringResource(R.string.dsp_room_studio) to Triple(0.22f, 0.42f, 110f),
+                                stringResource(R.string.dsp_room_hall) to Triple(0.45f, 0.72f, 180f),
+                                stringResource(R.string.dsp_room_stadium) to Triple(0.62f, 0.88f, 250f),
+                                stringResource(R.string.dsp_room_karaoke) to Triple(0.50f, 0.68f, 290f)
                             )
                             roomPresets.forEach { (label, cfg) ->
                                 FilterChip(
@@ -321,10 +350,10 @@ fun DspControlSheet(
                                         echoDelayMs = cfg.third
                                         pushDspUpdate()
                                     },
-                                    label = { Text(label, color = Color.White, fontSize = 11.sp) },
+                                    label = { Text(label, color = onSurfaceColor, fontSize = 11.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = accentGreen.copy(alpha = 0.35f),
-                                        containerColor = Color(0xFF262A32)
+                                        selectedContainerColor = primaryColor.copy(alpha = 0.35f),
+                                        containerColor = surfaceVariantColor
                                     )
                                 )
                             }
@@ -333,42 +362,54 @@ fun DspControlSheet(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         DspParameterSlider(
-                            title = "Takaran Gema (Wet / Dry Mix)",
+                            title = stringResource(R.string.dsp_reverb_mix),
                             valueText = "${(reverbMix * 100).toInt()}%",
                             value = reverbMix,
                             range = 0f..1f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { reverbMix = it; pushDspUpdate() }
                         )
 
                         DspParameterSlider(
-                            title = "Ukuran Ruangan (Room Size & Ekor)",
+                            title = stringResource(R.string.dsp_reverb_room_size),
                             valueText = "${(reverbRoomSize * 100).toInt()}%",
                             value = reverbRoomSize,
                             range = 0.1f..0.98f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { reverbRoomSize = it; pushDspUpdate() }
                         )
 
                         DspParameterSlider(
-                            title = "Redaman Pantulan Tinggi (Damping)",
+                            title = stringResource(R.string.dsp_reverb_damping),
                             valueText = "${(reverbDamping * 100).toInt()}%",
                             value = reverbDamping,
                             range = 0.05f..0.9f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { reverbDamping = it; pushDspUpdate() }
                         )
 
                         DspParameterSlider(
-                            title = "Jeda Pantulan Echo Stereo",
+                            title = stringResource(R.string.dsp_echo_delay),
                             valueText = "${echoDelayMs.toInt()} ms",
                             value = echoDelayMs,
                             range = 30f..450f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { echoDelayMs = it; pushDspUpdate() }
                         )
                     }
@@ -376,47 +417,59 @@ fun DspControlSheet(
                     // TAB 2: SUB-BASS HARMONIC, STEREO WIDENER 3D, BALANCE & PREAMP
                     2 -> {
                         DspParameterSlider(
-                            title = "Sub-Bass Harmonic Boost (68Hz)",
+                            title = stringResource(R.string.dsp_sub_bass),
                             valueText = "${(subBassBoost * 100).toInt()}%",
                             value = subBassBoost,
                             range = 0f..1f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { subBassBoost = it; pushDspUpdate() }
                         )
 
                         DspParameterSlider(
-                            title = "Stereo Widener (Panggung 3D)",
+                            title = stringResource(R.string.dsp_stereo_widener),
                             valueText = "${(stereoWidth * 100).toInt()}%",
                             value = stereoWidth,
                             range = 0.5f..2.0f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { stereoWidth = it; pushDspUpdate() }
                         )
 
                         DspParameterSlider(
-                            title = "Pre-Amp Master Gain",
+                            title = stringResource(R.string.dsp_preamp_gain),
                             valueText = String.format("%+.1f dB", preampDb),
                             value = preampDb,
                             range = -12f..12f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { preampDb = it; pushDspUpdate() }
                         )
 
                         val balanceLabel = when {
-                            stereoBalance < -0.05f -> "Kiri ${(-stereoBalance * 100).toInt()}%"
-                            stereoBalance > 0.05f -> "Kanan ${(stereoBalance * 100).toInt()}%"
-                            else -> "Tengah (0%)"
+                            stereoBalance < -0.05f -> stringResource(R.string.dsp_balance_left, (-stereoBalance * 100).toInt())
+                            stereoBalance > 0.05f -> stringResource(R.string.dsp_balance_right, (stereoBalance * 100).toInt())
+                            else -> stringResource(R.string.dsp_balance_center)
                         }
                         DspParameterSlider(
-                            title = "Keseimbangan Kanal (Balance L/R)",
+                            title = stringResource(R.string.dsp_stereo_balance),
                             valueText = balanceLabel,
                             value = stereoBalance,
                             range = -1f..1f,
                             enabled = dspEnabled,
-                            accentColor = accentGreen,
+                            accentColor = primaryColor,
+                            textColor = onSurfaceColor,
+                            mutedColor = mutedColor,
+                            inactiveTrackColor = trackInactive,
                             onValueChange = { stereoBalance = it; pushDspUpdate() }
                         )
 
@@ -424,21 +477,30 @@ fun DspControlSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF22252C))
+                                .background(surfaceVariantColor)
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Anti-Clipping Limiter", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Mencegah suara pecah saat Bass & EQ tinggi", color = Color.Gray, fontSize = 11.sp)
+                                Text(
+                                    stringResource(R.string.dsp_limiter_title),
+                                    color = onSurfaceColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    stringResource(R.string.dsp_limiter_desc),
+                                    color = mutedColor,
+                                    fontSize = 11.sp
+                                )
                             }
                             Switch(
                                 checked = limiterEnabled,
                                 onCheckedChange = { limiterEnabled = it; pushDspUpdate() },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.Black,
-                                    checkedTrackColor = accentGreen
+                                    checkedThumbColor = onPrimaryColor,
+                                    checkedTrackColor = primaryColor
                                 )
                             )
                         }
@@ -468,23 +530,26 @@ fun DspControlSheet(
                             echoDelayMs = 140f
                             scope.launch {
                                 auraPrefs.resetAllEffects()
-                                snackbarHostState.showSnackbar("Efek DSP direset ke Flat")
+                                snackbarHostState.showSnackbar(context.getString(R.string.dsp_reset_snackbar))
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF6B6B))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = errorColor)
                     ) {
                         Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset Flat", fontSize = 12.sp)
+                        Text(stringResource(R.string.dsp_reset_flat), fontSize = 12.sp)
                     }
 
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = accentGreen, contentColor = Color.Black)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primaryColor,
+                            contentColor = onPrimaryColor
+                        )
                     ) {
-                        Text("Selesai", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(stringResource(R.string.dsp_done), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
 
@@ -506,6 +571,8 @@ private fun Eq31FrequencyCurvePreview(
     bandsDb: List<Float>,
     enabled: Boolean,
     accentColor: Color,
+    disabledColor: Color,
+    referenceLineColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -515,7 +582,7 @@ private fun Eq31FrequencyCurvePreview(
 
         // Garis referensi 0 dB
         drawLine(
-            color = Color.White.copy(alpha = 0.14f),
+            color = referenceLineColor,
             start = Offset(0f, midY),
             end = Offset(w, midY),
             strokeWidth = 1.dp.toPx()
@@ -523,7 +590,7 @@ private fun Eq31FrequencyCurvePreview(
 
         if (bandsDb.isEmpty()) return@Canvas
 
-        val lineColor = if (enabled) accentColor else Color.Gray
+        val lineColor = if (enabled) accentColor else disabledColor
         val path = Path()
         val fillPath = Path()
         val stepX = w / (bandsDb.size - 1).coerceAtLeast(1)
@@ -570,9 +637,12 @@ private fun DspBandColumn31(
     gainDb: Float,
     enabled: Boolean,
     accentColor: Color,
+    mutedColor: Color,
+    labelColor: Color,
+    inactiveTrackColor: Color,
     onGainChange: (Float) -> Unit
 ) {
-    val activeColor = if (enabled) accentColor else Color.Gray
+    val activeColor = if (enabled) accentColor else mutedColor
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -580,7 +650,7 @@ private fun DspBandColumn31(
     ) {
         Text(
             text = String.format("%+.0f", gainDb),
-            color = if (kotlin.math.abs(gainDb) >= 0.5f) activeColor else Color.Gray,
+            color = if (kotlin.math.abs(gainDb) >= 0.5f) activeColor else mutedColor,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
@@ -609,14 +679,14 @@ private fun DspBandColumn31(
                 colors = SliderDefaults.colors(
                     thumbColor = activeColor,
                     activeTrackColor = activeColor,
-                    inactiveTrackColor = Color(0xFF2D313A)
+                    inactiveTrackColor = inactiveTrackColor
                 )
             )
         }
 
         Text(
             text = freqLabel,
-            color = Color.LightGray,
+            color = labelColor,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
@@ -633,6 +703,9 @@ private fun DspParameterSlider(
     range: ClosedFloatingPointRange<Float>,
     enabled: Boolean,
     accentColor: Color,
+    textColor: Color,
+    mutedColor: Color,
+    inactiveTrackColor: Color,
     onValueChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -640,10 +713,10 @@ private fun DspParameterSlider(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Text(
                 valueText,
-                color = if (enabled) accentColor else Color.Gray,
+                color = if (enabled) accentColor else mutedColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -656,7 +729,7 @@ private fun DspParameterSlider(
             colors = SliderDefaults.colors(
                 thumbColor = accentColor,
                 activeTrackColor = accentColor,
-                inactiveTrackColor = Color(0xFF2C3038)
+                inactiveTrackColor = inactiveTrackColor
             )
         )
     }
