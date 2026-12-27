@@ -35,6 +35,9 @@ object PrefKeys {
     val AUDIO_ONLY_MODE = booleanPreferencesKey("audio_only_mode")
     val APP_LANGUAGE = stringPreferencesKey("app_language")
     val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+    val FADE_IN_SECONDS = intPreferencesKey("fade_in_seconds")
+    val FADE_OUT_SECONDS = intPreferencesKey("fade_out_seconds")
+    val FADE_SMOOTH_CURVE = booleanPreferencesKey("fade_smooth_curve")
 
     // State Pemutaran & Antrean Permanen
     val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
@@ -73,6 +76,9 @@ data class SavedPlaybackSnapshot(
     val audioOnlyMode: Boolean = false,
     val appLanguage: String = "system",
     val crossfadeSeconds: Int = 0,
+    val fadeInSeconds: Int = 0,
+    val fadeOutSeconds: Int = 0,
+    val fadeSmoothCurve: Boolean = true,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queueItems: List<MediaItem> = emptyList(),
@@ -108,6 +114,9 @@ class AuraPrefs(private val context: Context) {
     val audioOnlyMode: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.AUDIO_ONLY_MODE] ?: false }
     val appLanguage: Flow<String> = context.dataStore.data.map { it[PrefKeys.APP_LANGUAGE] ?: "system" }
     val crossfadeSeconds: Flow<Int> = context.dataStore.data.map { it[PrefKeys.CROSSFADE_SECONDS] ?: 0 }
+    val fadeInSeconds: Flow<Int> = context.dataStore.data.map { it[PrefKeys.FADE_IN_SECONDS] ?: 0 }
+    val fadeOutSeconds: Flow<Int> = context.dataStore.data.map { it[PrefKeys.FADE_OUT_SECONDS] ?: 0 }
+    val fadeSmoothCurve: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.FADE_SMOOTH_CURVE] ?: true }
     val shuffleEnabled: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.SHUFFLE_ENABLED] ?: false }
     val repeatMode: Flow<Int> = context.dataStore.data.map { it[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF }
 
@@ -178,7 +187,23 @@ class AuraPrefs(private val context: Context) {
     }
 
     suspend fun setCrossfadeSeconds(seconds: Int) {
-        context.dataStore.edit { it[PrefKeys.CROSSFADE_SECONDS] = seconds.coerceIn(0, 12) }
+        val safe = seconds.coerceIn(0, 12)
+        context.dataStore.edit {
+            it[PrefKeys.CROSSFADE_SECONDS] = safe
+            it[PrefKeys.FADE_IN_SECONDS] = safe
+            it[PrefKeys.FADE_OUT_SECONDS] = safe
+        }
+    }
+
+    suspend fun setFadeConfig(fadeInSeconds: Int, fadeOutSeconds: Int, smoothCurve: Boolean) {
+        val safeIn = fadeInSeconds.coerceIn(0, 12)
+        val safeOut = fadeOutSeconds.coerceIn(0, 12)
+        context.dataStore.edit {
+            it[PrefKeys.FADE_IN_SECONDS] = safeIn
+            it[PrefKeys.FADE_OUT_SECONDS] = safeOut
+            it[PrefKeys.FADE_SMOOTH_CURVE] = smoothCurve
+            it[PrefKeys.CROSSFADE_SECONDS] = maxOf(safeIn, safeOut)
+        }
     }
 
     suspend fun setShuffleEnabled(enabled: Boolean) {
@@ -353,6 +378,7 @@ class AuraPrefs(private val context: Context) {
             e.printStackTrace()
         }
 
+        val legacyCrossfade = prefs[PrefKeys.CROSSFADE_SECONDS] ?: 0
         return SavedPlaybackSnapshot(
             bassLevel = prefs[PrefKeys.BASS_LEVEL] ?: 0f,
             virtualizerLevel = prefs[PrefKeys.VIRTUALIZER_LEVEL] ?: 0f,
@@ -367,7 +393,10 @@ class AuraPrefs(private val context: Context) {
             playbackSpeed = prefs[PrefKeys.PLAYBACK_SPEED] ?: 1f,
             audioOnlyMode = prefs[PrefKeys.AUDIO_ONLY_MODE] ?: false,
             appLanguage = prefs[PrefKeys.APP_LANGUAGE] ?: "system",
-            crossfadeSeconds = prefs[PrefKeys.CROSSFADE_SECONDS] ?: 0,
+            crossfadeSeconds = legacyCrossfade,
+            fadeInSeconds = prefs[PrefKeys.FADE_IN_SECONDS] ?: legacyCrossfade,
+            fadeOutSeconds = prefs[PrefKeys.FADE_OUT_SECONDS] ?: legacyCrossfade,
+            fadeSmoothCurve = prefs[PrefKeys.FADE_SMOOTH_CURVE] ?: true,
             shuffleEnabled = prefs[PrefKeys.SHUFFLE_ENABLED] ?: false,
             repeatMode = prefs[PrefKeys.REPEAT_MODE] ?: Player.REPEAT_MODE_OFF,
             queueItems = restoredItems,
