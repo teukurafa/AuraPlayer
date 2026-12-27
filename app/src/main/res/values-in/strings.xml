@@ -56,10 +56,25 @@
     <string name="player_cd_next">Next</string>
     <string name="player_cd_play_pause">Play/Pause</string>
 
-    <!-- Video Layar Penuh -->
+        <!-- Video Layar Penuh -->
     <string name="video_unlock_screen">Buka Kunci Layar</string>
     <string name="video_exit_fullscreen">Keluar Fullscreen</string>
     <string name="video_playback_speed">Kecepatan Putar: %1$sx</string>
+    <string name="video_audio_only_desc">Video diputar sebagai audio untuk hemat baterai</string>
+    <string name="video_audio_only_on">Audio-Only ON</string>
+    <string name="video_seek_back_10">⏪ -10 detik</string>
+    <string name="video_seek_forward_10">+10 detik ⏩</string>
+    <string name="video_unlock_cd">Buka Kunci</string>
+    <string name="video_lock_screen">Kunci Layar</string>
+    <string name="video_ab_set_b">A: %1$s (Set B)</string>
+    <string name="video_ab_short">A-B</string>
+    <string name="video_subtitle_lyrics">Subtitle/Lirik</string>
+    <string name="video_aspect_zoom">Rasio: Zoom (Potong Tepi)</string>
+    <string name="video_aspect_stretch">Rasio: Stretch (Penuh)</string>
+    <string name="video_aspect_fit">Rasio: Fit (Asli)</string>
+    <string name="video_aspect_cd">Rasio Layar</string>
+    <string name="video_rotate_cd">Putar Layar</string>
+
 
     <!-- Visualizer -->
     <string name="vis_settings_title">Pengaturan Visualizer Pro</string>
