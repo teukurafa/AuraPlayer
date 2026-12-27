@@ -225,6 +225,14 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Layar Favorit -->
+    <string name="fav_playing_all_snack">Memutar %1$d media favorit</string>
+    <string name="fav_empty_title">Belum ada favorit</string>
+    <string name="fav_empty_subtitle">Tekan ikon hati di Pustaka untuk menambahkan</string>
+    <string name="fav_removed_snack">Dihapus dari favorit: %1$s</string>
+    <string name="fav_remove_cd">Hapus dari Favorit</string>
+
+
         <!-- Layar Playlist -->
     <string name="pl_title">Playlist Saya</string>
     <string name="pl_create_cd">Buat Playlist</string>
