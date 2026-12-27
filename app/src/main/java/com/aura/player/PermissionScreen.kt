@@ -1,15 +1,15 @@
 package com.aura.player
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
@@ -19,21 +19,28 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
     val context = LocalContext.current
     var currentStep by remember { mutableIntStateOf(0) }
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val bodyColor = onSurfaceColor.copy(alpha = 0.78f)
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+
     val permissions = remember {
         buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(
                     PermissionItem(
-                        title = "Izin Notifikasi",
-                        description = "Menampilkan kontrol pemutar musik dan video di bilah notifikasi serta layar kunci.",
+                        titleResId = R.string.perm_notif_title,
+                        descriptionResId = R.string.perm_notif_desc,
                         type = PermissionType.NOTIFICATION
                     )
                 )
             }
             add(
                 PermissionItem(
-                    title = "Akses Musik & Video",
-                    description = "Memindai file lagu dan video lokal di perangkat Anda agar siap diputar.",
+                    titleResId = R.string.perm_media_title,
+                    descriptionResId = R.string.perm_media_desc,
                     type = PermissionType.MEDIA
                 )
             )
@@ -117,20 +124,38 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
         val item = permissions[currentStep]
         AlertDialog(
             onDismissRequest = { onAllGranted() },
-            containerColor = Color(0xFF282828),
-            title = { Text(item.title, color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(item.description, color = Color.LightGray) },
+            containerColor = surfaceColor,
+            title = {
+                Text(
+                    stringResource(item.titleResId),
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    stringResource(item.descriptionResId),
+                    color = bodyColor
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = { requestPermission(item) },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
                 ) {
-                    Text("Izinkan", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.perm_allow),
+                        color = onPrimaryColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { currentStep++ }) {
-                    Text("Nanti Saja", color = Color.Gray)
+                    Text(stringResource(R.string.perm_later), color = mutedColor)
                 }
             }
         )
@@ -138,4 +163,8 @@ fun PermissionScreen(onAllGranted: () -> Unit) {
 }
 
 enum class PermissionType { NOTIFICATION, MEDIA }
-data class PermissionItem(val title: String, val description: String, val type: PermissionType)
+data class PermissionItem(
+    @StringRes val titleResId: Int,
+    @StringRes val descriptionResId: Int,
+    val type: PermissionType
+)
