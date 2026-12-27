@@ -85,10 +85,6 @@ class PlaybackService : MediaSessionService() {
         return if (activePlayer === playerA) dspA else dspB
     }
 
-    private fun getIdleDsp(): AuraDspProcessor {
-        return if (activePlayer === playerA) dspB else dspA
-    }
-
     override fun onCreate() {
         super.onCreate()
         auraPrefs = AuraPrefs(this)
@@ -149,6 +145,17 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (deck !== activePlayer || isSwappingSession) return
+                // Jika deck lama habis duluan (EOF) saat crossfade berlangsung, selesaikan swap ke deck baru
+                if (isCrossfading && playbackState == Player.STATE_ENDED) {
+                    val incoming = getIdlePlayer()
+                    if (incoming != null && incoming.mediaItemCount > 0) {
+                        completeCrossfadeSwap(outgoing = deck, incoming = incoming)
+                    }
+                }
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (deck !== activePlayer) return
                 if (isPlaying) {
@@ -156,13 +163,24 @@ class PlaybackService : MediaSessionService() {
                     startPeriodicPositionSaver()
                     startCrossfadeMonitor()
                 } else {
-                    if (!isSwappingSession) {
-                        cancelCrossfade(restoreActiveVolume = true)
-                        crossfadeMonitorJob?.cancel()
-                        releaseLocks()
-                        positionSaverJob?.cancel()
-                        persistCurrentPositionOnly()
+                    if (isSwappingSession) return
+                    // Jika pause terjadi karena outgoing mencapai ujung lagu (pauseAtEndOfMediaItems),
+                    // JANGAN batalkan crossfade — selesaikan swap ke incoming.
+                    if (isCrossfading && deck.pauseAtEndOfMediaItems) {
+                        val incoming = getIdlePlayer()
+                        val nearEnd = deck.duration == C.TIME_UNSET ||
+                            (deck.duration - deck.currentPosition) <= 1500L ||
+                            deck.playbackState == Player.STATE_ENDED
+                        if (nearEnd && incoming != null && incoming.mediaItemCount > 0) {
+                            completeCrossfadeSwap(outgoing = deck, incoming = incoming)
+                            return
+                        }
                     }
+                    cancelCrossfade(restoreActiveVolume = true)
+                    crossfadeMonitorJob?.cancel()
+                    releaseLocks()
+                    positionSaverJob?.cancel()
+                    persistCurrentPositionOnly()
                 }
             }
 
@@ -195,7 +213,17 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (deck !== activePlayer || isSwappingSession) return
                 if (isCrossfading) {
-                    cancelCrossfade(restoreActiveVolume = true)
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                        // Outgoing melompat otomatis karena header durasi MP3 meleset:
+                        // selesaikan swap ke incoming, JANGAN matikan incoming!
+                        val incoming = getIdlePlayer()
+                        if (incoming != null && incoming.mediaItemCount > 0) {
+                            completeCrossfadeSwap(outgoing = deck, incoming = incoming)
+                            return
+                        }
+                    } else {
+                        cancelCrossfade(restoreActiveVolume = true)
+                    }
                 }
                 resetPreload()
                 if (!isRestoringState) {
@@ -290,6 +318,7 @@ class PlaybackService : MediaSessionService() {
         preloadedForSourceMediaId = null
         if (!isCrossfading) {
             getIdlePlayer()?.let {
+                it.pauseAtEndOfMediaItems = false
                 it.stop()
                 it.clearMediaItems()
                 it.volume = 1f
@@ -313,6 +342,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         syncDspAcrossDecks(getActiveDsp())
+        idle.pauseAtEndOfMediaItems = false
         idle.stop()
         idle.clearMediaItems()
         idle.volume = if (fadeInSeconds > 0) 0f else 1f
@@ -362,6 +392,64 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun completeCrossfadeSwap(outgoing: ExoPlayer, incoming: ExoPlayer) {
+        if (isSwappingSession) return
+        isSwappingSession = true
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+
+        try {
+            // Pastikan incoming sudah diputar penuh tanpa jeda
+            if (!incoming.isPlaying) {
+                incoming.play()
+            }
+            incoming.pauseAtEndOfMediaItems = false
+
+            // Hentikan outgoing dengan bersih dan kembalikan flag-nya
+            outgoing.pauseAtEndOfMediaItems = false
+            outgoing.volume = 0f
+            outgoing.pause()
+            outgoing.stop()
+            outgoing.clearMediaItems()
+            outgoing.volume = 1f
+
+            // Pindahkan kepemilikan MediaSession ke deck incoming tanpa memutus audio
+            activePlayer = incoming
+            currentAudioSessionId = incoming.audioSessionId
+            mediaSession?.setPlayer(incoming)
+
+            preloadedForNextIndex = C.INDEX_UNSET
+            preloadedForSourceMediaId = null
+            persistCurrentPositionOnly()
+        } catch (e: Exception) {
+            Log.e(TAG, "Swap error: ${e.message}")
+        } finally {
+            isSwappingSession = false
+            isCrossfading = false
+        }
+
+        // Lanjutkan sisa fade-in jika belum sampai 1.0f
+        if (incoming.volume < 0.99f) {
+            val startVol = incoming.volume.coerceIn(0f, 1f)
+            val remainingRampMs = ((1f - startVol) * fadeInSeconds.coerceAtLeast(1) * 1000L)
+                .toLong()
+                .coerceIn(120L, 4000L)
+            serviceScope.launch {
+                val startTime = System.currentTimeMillis()
+                while (isActive && activePlayer === incoming && incoming.isPlaying) {
+                    val elapsed = System.currentTimeMillis() - startTime
+                    val p = (elapsed.toFloat() / remainingRampMs.toFloat()).coerceIn(0f, 1f)
+                    incoming.volume = (startVol + (1f - startVol) * p).coerceIn(0f, 1f)
+                    if (elapsed >= remainingRampMs) break
+                    delay(25L)
+                }
+                if (activePlayer === incoming) {
+                    incoming.volume = 1f
+                }
+            }
+        }
+    }
+
     private fun beginPingPongCrossfade(
         outgoing: ExoPlayer,
         incoming: ExoPlayer,
@@ -369,6 +457,9 @@ class PlaybackService : MediaSessionService() {
         remainingMs: Long
     ) {
         isCrossfading = true
+        // Cegah outgoing melompat otomatis ke lagu berikutnya saat menyentuh EOF di tengah crossfade
+        outgoing.pauseAtEndOfMediaItems = true
+
         val fadeOutDurationMs = remainingMs.coerceAtLeast(300L)
         val targetFadeInMs = if (fadeInSeconds > 0) fadeInSeconds * 1000L else 120L
         val overlapDurationMs = maxOf(fadeOutDurationMs, minOf(targetFadeInMs, fadeOutDurationMs))
@@ -391,7 +482,7 @@ class PlaybackService : MediaSessionService() {
                     waitMs += 20L
                 }
 
-                if (!isActive || !isCrossfading || !outgoing.isPlaying) return@launch
+                if (!isActive || !isCrossfading) return@launch
 
                 incoming.volume = if (fadeInSeconds > 0) 0f else 1f
                 incoming.play()
@@ -414,6 +505,10 @@ class PlaybackService : MediaSessionService() {
                 val tickMs = 25L
                 val startTime = System.currentTimeMillis()
                 while (isActive && isCrossfading) {
+                    // Jika outgoing sudah selesai duluan (EOF pada MP3 VBR), langsung keluar dan swap
+                    if (!outgoing.isPlaying || outgoing.playbackState == Player.STATE_ENDED) {
+                        break
+                    }
                     val elapsed = System.currentTimeMillis() - startTime
                     val outProgress = (elapsed.toFloat() / activeFadeOutMs.toFloat()).coerceIn(0f, 1f)
                     val inProgress = (elapsed.toFloat() / targetFadeInMs.toFloat()).coerceIn(0f, 1f)
@@ -428,45 +523,17 @@ class PlaybackService : MediaSessionService() {
                 if (!isActive || !isCrossfading) return@launch
 
                 // SWAPPING TANPA SEEK: incoming tetap berjalan mulus tanpa jeda 1 ms pun!
-                isSwappingSession = true
-                outgoing.volume = 0f
-                outgoing.pause()
-                outgoing.stop()
-                outgoing.clearMediaItems()
-                outgoing.volume = 1f
-
-                // Pindahkan kepemilikan MediaSession ke deck incoming yang sudah aktif berbunyi
-                activePlayer = incoming
-                currentAudioSessionId = incoming.audioSessionId
-                mediaSession?.setPlayer(incoming)
-
-                resetPreload()
-                persistCurrentPositionOnly()
-                isSwappingSession = false
-
-                // Jika durasi Fade-In lebih panjang dari Fade-Out, lanjutkan sisa kenaikan volume di deck baru
-                val elapsedTotal = activeFadeOutMs
-                if (fadeInSeconds > 0 && targetFadeInMs > elapsedTotal + 80L) {
-                    val extraStart = System.currentTimeMillis()
-                    val remainingFadeIn = targetFadeInMs - elapsedTotal
-                    while (isActive && activePlayer === incoming) {
-                        val elapsedExtra = System.currentTimeMillis() - extraStart
-                        val inProgress = ((elapsedTotal + elapsedExtra).toFloat() / targetFadeInMs.toFloat()).coerceIn(0f, 1f)
-                        incoming.volume = computeFadeInVolume(inProgress)
-                        if (elapsedExtra >= remainingFadeIn) break
-                        delay(tickMs)
-                    }
-                }
-                incoming.volume = 1f
+                completeCrossfadeSwap(outgoing = outgoing, incoming = incoming)
             } catch (e: Exception) {
                 Log.e(TAG, "Ping-pong crossfade error: ${e.message}")
+                outgoing.pauseAtEndOfMediaItems = false
                 activePlayer?.volume = 1f
                 getIdlePlayer()?.let {
+                    it.pauseAtEndOfMediaItems = false
                     it.stop()
                     it.clearMediaItems()
                     it.volume = 1f
                 }
-            } finally {
                 isSwappingSession = false
                 isCrossfading = false
             }
@@ -479,7 +546,9 @@ class PlaybackService : MediaSessionService() {
         isCrossfading = false
         isSwappingSession = false
 
+        activePlayer?.pauseAtEndOfMediaItems = false
         getIdlePlayer()?.let {
+            it.pauseAtEndOfMediaItems = false
             it.stop()
             it.clearMediaItems()
             it.volume = 1f
