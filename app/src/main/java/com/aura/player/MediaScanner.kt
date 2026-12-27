@@ -2,10 +2,16 @@ package com.aura.player
 
 import android.content.Context
 import android.database.Cursor
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
+import android.util.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 
 data class ScannedMedia(
     val id: Long,
@@ -61,7 +67,7 @@ object MediaScanner {
         context: Context,
         storageType: String = "Semua",
         type: String = "Semua",
-        minDurationMs: Long = 60000L,
+        minDurationMs: Long = 0L,
         applyFolderFilter: Boolean = true
     ): List<ScannedMedia> = withContext(Dispatchers.IO) {
         val mediaList = mutableListOf<ScannedMedia>()
@@ -116,7 +122,8 @@ object MediaScanner {
     // KUNCI: Incremental scan — hanya file baru (DATE_ADDED > lastScanTime)
     suspend fun scanNewMedia(
         context: Context,
-        lastScanTimeMs: Long
+        lastScanTimeMs: Long,
+        minDurationMs: Long = 0L
     ): List<ScannedMedia> = withContext(Dispatchers.IO) {
         val mediaList = mutableListOf<ScannedMedia>()
         val lastScanSeconds = lastScanTimeMs / 1000L
@@ -137,7 +144,7 @@ object MediaScanner {
                 arrayOf(lastScanSeconds.toString()),
                 null
             )?.use { c ->
-                mediaList.addAll(parseAudioCursor(c, 60000L, "Semua", excludedFolders))
+                mediaList.addAll(parseAudioCursor(c, minDurationMs, "Semua", excludedFolders))
             }
         }.onFailure { e ->
             AuraErrorLogger.log(context, "SCANNER", "Gagal incremental scan audio", e)
@@ -156,13 +163,56 @@ object MediaScanner {
                 arrayOf(lastScanSeconds.toString()),
                 null
             )?.use { c ->
-                mediaList.addAll(parseVideoCursor(context, c, 60000L, "Semua", excludedFolders))
+                mediaList.addAll(parseVideoCursor(context, c, minDurationMs, "Semua", excludedFolders))
             }
         }.onFailure { e ->
             AuraErrorLogger.log(context, "SCANNER", "Gagal incremental scan video", e)
         }
 
         mediaList
+    }
+
+    // Membuat/mengambil cache thumbnail video secara on-demand (tanpa memperlambat scan awal)
+    suspend fun getOrCreateVideoThumbnail(
+        context: Context,
+        videoId: Long,
+        videoUri: String,
+        videoPath: String
+    ): File? = withContext(Dispatchers.IO) {
+        val cacheFile = File(context.cacheDir, "thumb_vid_$videoId.jpg")
+        if (cacheFile.exists() && cacheFile.length() > 0L) return@withContext cacheFile
+
+        val bitmap: Bitmap? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && videoUri.startsWith("content://")) {
+                context.contentResolver.loadThumbnail(Uri.parse(videoUri), Size(320, 320), null)
+            } else {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    if (videoPath.isNotBlank() && File(videoPath).exists()) {
+                        retriever.setDataSource(videoPath)
+                    } else {
+                        retriever.setDataSource(context, Uri.parse(videoUri))
+                    }
+                    retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }
+        }.getOrNull()
+
+        if (bitmap != null) {
+            val saved = runCatching {
+                FileOutputStream(cacheFile).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                }
+                true
+            }.getOrDefault(false)
+            bitmap.recycle()
+            if (saved && cacheFile.exists() && cacheFile.length() > 0L) {
+                return@withContext cacheFile
+            }
+        }
+        null
     }
 
     // Daftar seluruh folder yang memiliki media (tanpa menerapkan filter exclude)
