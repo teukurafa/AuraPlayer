@@ -225,6 +225,15 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
+        <!-- Layar Riwayat -->
+    <string name="history_clear_all_cd">Hapus Semua</string>
+    <string name="history_empty">Belum ada riwayat</string>
+    <string name="history_removed_snack">Dihapus dari riwayat: %1$s</string>
+    <string name="history_clear_dialog_title">Hapus Semua Riwayat?</string>
+    <string name="history_clear_dialog_desc">Seluruh daftar riwayat pemutaran akan dihapus.</string>
+    <string name="history_cleared_snack">Semua riwayat berhasil dihapus</string>
+
+
         <!-- Layar Favorit -->
     <string name="fav_playing_all_snack">Memutar %1$d media favorit</string>
     <string name="fav_empty_title">Belum ada favorit</string>
