@@ -15,13 +15,46 @@
 
     <!-- Player Controls -->
     <string name="player_tap_library">Tap Library</string>
+    <string name="player_untitled_media">Untitled Media</string>
     <string name="player_unknown_artist">Unknown Artist</string>
     <string name="player_speed_label">Speed: %1$sx</string>
     <string name="player_audio_only">Audio-Only</string>
     <string name="player_audio_only_active">Audio-Only Active</string>
+    <string name="player_audio_only_active_short">Audio-Only: On</string>
     <string name="player_select_subtitle">Select .SRT/.VTT</string>
+    <string name="player_sub_active">Sub: %1$s (%2$s ms)</string>
+    <string name="player_subtitle_loaded">Subtitle loaded (%1$d lines)</string>
+    <string name="player_subtitle_invalid">Invalid or empty .srt/.vtt subtitle file</string>
+    <string name="player_pip_android_version">PiP requires Android 8.0 or higher</string>
+    <string name="player_pip_unsupported">This device does not support PiP mode</string>
+    <string name="player_pip_video_only">PiP is only available when video is visible (not Audio-Only)</string>
+    <string name="player_pip_failed_now">Unable to enter PiP mode right now</string>
+    <string name="player_pip_error">Failed to enter PiP: %1$s</string>
+    <string name="player_internal_error">internal error</string>
+    <string name="player_ab_on">AB ON</string>
+    <string name="player_ab_off">AB OFF</string>
     <string name="player_ab_reset">A-B Repeat reset</string>
+    <string name="player_bookmark">Bookmark</string>
+    <string name="player_bookmark_at">Bookmark at %1$s</string>
     <string name="player_bookmark_saved">Bookmark saved at %1$s</string>
+    <string name="player_active_label">Active</string>
+
+    <!-- Player Content Descriptions -->
+    <string name="player_cd_pip">PiP</string>
+    <string name="player_cd_visualizer">Visualizer</string>
+    <string name="player_cd_shuffle">Shuffle</string>
+    <string name="player_cd_repeat">Repeat</string>
+    <string name="player_cd_dsp">DSP Studio Pro</string>
+    <string name="player_cd_cover">Cover</string>
+    <string name="player_cd_default_cover">Default Cover</string>
+    <string name="player_cd_vis_stage">Visualizer Stage</string>
+    <string name="player_cd_bookmarks">Bookmarks List</string>
+    <string name="player_cd_reset_ab">Reset AB</string>
+    <string name="player_cd_rewind_10">Rewind 10s</string>
+    <string name="player_cd_forward_10">Forward 10s</string>
+    <string name="player_cd_prev">Previous</string>
+    <string name="player_cd_next">Next</string>
+    <string name="player_cd_play_pause">Play/Pause</string>
 
     <!-- Fullscreen Video -->
     <string name="video_unlock_screen">Unlock Screen</string>
