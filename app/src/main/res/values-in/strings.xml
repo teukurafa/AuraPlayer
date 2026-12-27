@@ -76,7 +76,7 @@
     <string name="video_rotate_cd">Putar Layar</string>
 
 
-    <!-- Visualizer -->
+        <!-- Visualizer -->
     <string name="vis_settings_title">Pengaturan Visualizer Pro</string>
     <string name="vis_fullscreen">Layar Penuh</string>
     <string name="vis_style_title">Model / Gaya Visualizer</string>
@@ -84,6 +84,22 @@
     <string name="vis_theme_title">Tema Warna &amp; Cahaya</string>
     <string name="vis_intensity">Intensitas / Opasitas Overlay</string>
     <string name="vis_sensitivity">Sensitivitas Gelombang</string>
+    <string name="vis_style_spectrum">Spectrum Bars</string>
+    <string name="vis_style_mirror">Mirror Wave</string>
+    <string name="vis_style_halo">Circular Halo</string>
+    <string name="vis_style_nebula">Nebula Particles</string>
+    <string name="vis_style_silk">Silk Wave</string>
+    <string name="vis_style_off">Nonaktif</string>
+    <string name="vis_place_both">Album + Seekbar</string>
+    <string name="vis_place_album">Overlay Album Saja</string>
+    <string name="vis_place_seekbar">Seekbar Poweramp Saja</string>
+    <string name="vis_place_hide">Sembunyikan</string>
+    <string name="vis_stage_close">Tutup Layar Penuh</string>
+    <string name="vis_stage_title">AURA VISUAL STAGE</string>
+    <string name="vis_stage_fallback">Spectrum</string>
+    <string name="vis_stage_settings">Pengaturan Visualizer</string>
+    <string name="vis_album_cover_cd">Sampul Album</string>
+
 
     <!-- Halaman Pengaturan -->
     <string name="settings_title">Pengaturan</string>
