@@ -473,4 +473,10 @@
     <string name="crossfade_smooth_title">Kurva Halus (Equal-Power)</string>
     <string name="crossfade_smooth_desc">Volume turun/naik secara logaritmik agar terasa natural</string>
     <string name="crossfade_done">Selesai</string>
+
+        <!-- Auto-Play Bluetooth -->
+    <string name="audio_bt_autoplay_title">Putar Otomatis via Bluetooth</string>
+    <string name="audio_bt_autoplay_desc">Otomatis melanjutkan pemutaran saat headset, speaker, atau audio mobil Bluetooth tersambung</string>
+    <string name="audio_bt_autoplay_on_msg">Putar otomatis Bluetooth diaktifkan</string>
+    <string name="audio_bt_autoplay_off_msg">Putar otomatis Bluetooth dinonaktifkan</string>
 </resources>
