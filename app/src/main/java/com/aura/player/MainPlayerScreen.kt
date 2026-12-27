@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.util.Rational
 import android.view.View
 import android.view.WindowInsets
@@ -54,6 +55,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -115,6 +117,12 @@ fun PlayerScreen(
     var showVisualizerSettings by remember { mutableStateOf(false) }
     var showFullscreenVisualizer by remember { mutableStateOf(false) }
 
+    // State True Crossfade (Fade-In / Fade-Out / Kurva Halus)
+    var fadeInSeconds by remember { mutableIntStateOf(0) }
+    var fadeOutSeconds by remember { mutableIntStateOf(0) }
+    var fadeSmoothCurve by remember { mutableStateOf(true) }
+    var showCrossfadeSheet by remember { mutableStateOf(false) }
+
     var showEffectSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -137,6 +145,24 @@ fun PlayerScreen(
 
     val repository = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    fun applyFadeConfig(newIn: Int, newOut: Int, newSmooth: Boolean) {
+        val safeIn = newIn.coerceIn(0, 12)
+        val safeOut = newOut.coerceIn(0, 12)
+        fadeInSeconds = safeIn
+        fadeOutSeconds = safeOut
+        fadeSmoothCurve = newSmooth
+
+        val args = Bundle().apply {
+            putInt("fade_in_seconds", safeIn)
+            putInt("fade_out_seconds", safeOut)
+            putBoolean("smooth_curve", newSmooth)
+        }
+        controller?.sendCustomCommand(SessionCommand("SET_FADE_CONFIG", Bundle.EMPTY), args)
+        scope.launch {
+            auraPrefs.setFadeConfig(safeIn, safeOut, newSmooth)
+        }
+    }
 
     DisposableEffect(activity) {
         if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -268,6 +294,9 @@ fun PlayerScreen(
         visIntensity = snapshot.visIntensity
         visSensitivity = snapshot.visSensitivity
         visTheme = snapshot.visTheme
+        fadeInSeconds = snapshot.fadeInSeconds
+        fadeOutSeconds = snapshot.fadeOutSeconds
+        fadeSmoothCurve = snapshot.fadeSmoothCurve
         refreshDspBadge()
     }
 
@@ -571,6 +600,8 @@ fun PlayerScreen(
             val palette = VisualizerCatalog.getPalette(visTheme)
             val showCoverVisualizer = visStyle != 5 && (visPlacement == 0 || visPlacement == 1)
             val showWaveformSeekbar = visStyle != 5 && (visPlacement == 0 || visPlacement == 2)
+            val isCrossfadeActive = fadeInSeconds > 0 || fadeOutSeconds > 0
+            val crossfadeBadgeText = "${maxOf(fadeInSeconds, fadeOutSeconds)}s"
 
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -589,6 +620,32 @@ fun PlayerScreen(
                                     stringResource(R.string.player_cd_visualizer),
                                     tint = if (visStyle != 5) palette.primary else mutedColor
                                 )
+                            }
+                            Box(contentAlignment = Alignment.Center) {
+                                IconButton(onClick = { showCrossfadeSheet = true }) {
+                                    Icon(
+                                        Icons.Default.SwapHoriz,
+                                        contentDescription = "Crossfade",
+                                        tint = if (isCrossfadeActive) primaryColor else mutedColor
+                                    )
+                                }
+                                if (isCrossfadeActive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 6.dp, end = 4.dp)
+                                            .background(primaryColor, RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                    ) {
+                                        Text(
+                                            text = crossfadeBadgeText,
+                                            color = onPrimaryColor,
+                                            fontSize = 7.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = 8.sp
+                                        )
+                                    }
+                                }
                             }
                             IconButton(onClick = {
                                 val nextShuffle = !isShuffleOn
@@ -1129,6 +1186,18 @@ fun PlayerScreen(
         }
     }
 
+    if (showCrossfadeSheet) {
+        CrossfadeSettingsSheet(
+            fadeInSeconds = fadeInSeconds,
+            fadeOutSeconds = fadeOutSeconds,
+            smoothCurve = fadeSmoothCurve,
+            onUpdate = { newIn, newOut, newSmooth ->
+                applyFadeConfig(newIn, newOut, newSmooth)
+            },
+            onDismiss = { showCrossfadeSheet = false }
+        )
+    }
+
     if (showVisualizerSettings) {
         VisualizerSettingsSheet(
             currentStyle = visStyle,
@@ -1179,5 +1248,211 @@ fun PlayerScreen(
                 scope.launch { reloadLyricsAuto(forceExternal = false) }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CrossfadeSettingsSheet(
+    fadeInSeconds: Int,
+    fadeOutSeconds: Int,
+    smoothCurve: Boolean,
+    onUpdate: (fadeInSeconds: Int, fadeOutSeconds: Int, smoothCurve: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val dividerColor = onSurfaceColor.copy(alpha = 0.12f)
+
+    val presets = listOf(0, 3, 5, 8, 12)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = surfaceColor
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "True Crossfade",
+                        color = onSurfaceColor,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Overlap dua lagu secara halus dengan DSP tersinkron",
+                        color = mutedColor,
+                        fontSize = 12.sp
+                    )
+                }
+                val isActive = fadeInSeconds > 0 || fadeOutSeconds > 0
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (isActive) primaryColor.copy(alpha = 0.18f) else dividerColor,
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (isActive) "AKTIF" else "MATI",
+                        color = if (isActive) primaryColor else mutedColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                presets.forEach { sec ->
+                    val selected = fadeInSeconds == sec && fadeOutSeconds == sec
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onUpdate(sec, sec, smoothCurve) },
+                        label = {
+                            Text(
+                                text = if (sec == 0) "Mati" else "${sec}s",
+                                color = if (selected) onPrimaryColor else onSurfaceColor,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = primaryColor,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        )
+                    )
+                }
+            }
+
+            HorizontalDivider(color = dividerColor)
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Fade-Out (Akhir Lagu)",
+                        color = onSurfaceColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (fadeOutSeconds == 0) "Mati" else "$fadeOutSeconds detik",
+                        color = primaryColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Slider(
+                    value = fadeOutSeconds.toFloat(),
+                    onValueChange = { onUpdate(fadeInSeconds, it.toInt(), smoothCurve) },
+                    valueRange = 0f..12f,
+                    steps = 11,
+                    colors = SliderDefaults.colors(
+                        thumbColor = primaryColor,
+                        activeTrackColor = primaryColor
+                    )
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Fade-In (Awal Lagu Berikutnya)",
+                        color = onSurfaceColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (fadeInSeconds == 0) "Mati" else "$fadeInSeconds detik",
+                        color = primaryColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Slider(
+                    value = fadeInSeconds.toFloat(),
+                    onValueChange = { onUpdate(it.toInt(), fadeOutSeconds, smoothCurve) },
+                    valueRange = 0f..12f,
+                    steps = 11,
+                    colors = SliderDefaults.colors(
+                        thumbColor = primaryColor,
+                        activeTrackColor = primaryColor
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .clickable { onUpdate(fadeInSeconds, fadeOutSeconds, !smoothCurve) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Kurva Halus (Equal-Power)",
+                        color = onSurfaceColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Volume turun/naik secara logaritmik agar terasa natural",
+                        color = mutedColor,
+                        fontSize = 11.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = smoothCurve,
+                    onCheckedChange = { onUpdate(fadeInSeconds, fadeOutSeconds, it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = onPrimaryColor,
+                        checkedTrackColor = primaryColor
+                    )
+                )
+            }
+
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryColor,
+                    contentColor = onPrimaryColor
+                )
+            ) {
+                Text(
+                    text = "Selesai",
+                    color = onPrimaryColor,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
