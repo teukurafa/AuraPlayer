@@ -137,6 +137,24 @@ class PlaybackService : MediaSessionService() {
         loudnessSessionId = 0
     }
 
+    private fun pushWidgetUpdate() {
+        val player = activePlayer ?: return
+        val metadata = player.currentMediaItem?.mediaMetadata
+        val title = metadata?.title?.toString().orEmpty()
+        val artist = metadata?.artist?.toString().orEmpty()
+        val isPlaying = player.isPlaying
+        val artworkUri = metadata?.artworkUri
+        serviceScope.launch(Dispatchers.IO) {
+            AuraWidgetProvider.updateAllWidgets(
+                context = applicationContext,
+                title = title,
+                artist = artist,
+                isPlaying = isPlaying,
+                artworkUri = artworkUri
+            )
+        }
+    }
+
     // Mesin DSP Profesional 31-Band & Studio Reverb/Echo untuk masing-masing deck
     private val dspA = AuraDspProcessor()
     private val dspB = AuraDspProcessor()
@@ -259,6 +277,7 @@ class PlaybackService : MediaSessionService() {
                     startPeriodicPositionSaver()
                     startCrossfadeMonitor()
                     updateLoudnessEnhancer(deck.audioSessionId)
+                    pushWidgetUpdate()
                 } else {
                     if (isSwappingSession) return
                     if (isCrossfading && deck.pauseAtEndOfMediaItems) {
@@ -276,6 +295,7 @@ class PlaybackService : MediaSessionService() {
                     releaseLocks()
                     positionSaverJob?.cancel()
                     persistCurrentPositionOnly()
+                    pushWidgetUpdate()
                 }
             }
 
@@ -322,6 +342,7 @@ class PlaybackService : MediaSessionService() {
                 if (!isRestoringState) {
                     persistCurrentPositionOnly()
                 }
+                pushWidgetUpdate()
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -510,6 +531,7 @@ class PlaybackService : MediaSessionService() {
             preloadedForNextIndex = C.INDEX_UNSET
             preloadedForSourceMediaId = null
             persistCurrentPositionOnly()
+            pushWidgetUpdate()
         } catch (e: Exception) {
             Log.e(TAG, "Swap error: ${e.message}")
         } finally {
@@ -687,6 +709,7 @@ class PlaybackService : MediaSessionService() {
                     player.setMediaItems(snapshot.queueItems, safeIndex, safePosition)
                     player.prepare()
                     player.pause()
+                    pushWidgetUpdate()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Gagal memulihkan state pemutaran & DSP: ${e.message}")
@@ -1027,6 +1050,26 @@ class PlaybackService : MediaSessionService() {
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            AuraWidgetProvider.ACTION_WIDGET_PLAY_PAUSE -> {
+                val player = activePlayer
+                if (player != null && player.mediaItemCount > 0) {
+                    if (player.isPlaying) player.pause() else player.play()
+                }
+            }
+            AuraWidgetProvider.ACTION_WIDGET_NEXT -> {
+                cancelCrossfade(restoreActiveVolume = true)
+                activePlayer?.seekToNextMediaItem()
+            }
+            AuraWidgetProvider.ACTION_WIDGET_PREV -> {
+                cancelCrossfade(restoreActiveVolume = true)
+                activePlayer?.seekToPreviousMediaItem()
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
