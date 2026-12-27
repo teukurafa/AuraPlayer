@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,13 +56,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class LibraryTab(val title: String) {
-    SEMUA("Semua"),
-    AUDIO("Audio"),
-    VIDEO("Video"),
-    FOLDER("Folder"),
-    ALBUM("Album"),
-    ARTIS("Artis")
+private enum class LibraryTab(@StringRes val titleResId: Int) {
+    SEMUA(R.string.lib_tab_all),
+    AUDIO(R.string.lib_tab_audio),
+    VIDEO(R.string.lib_tab_video),
+    FOLDER(R.string.lib_tab_folder),
+    ALBUM(R.string.lib_tab_album),
+    ARTIS(R.string.lib_tab_artist)
 }
 
 private data class MediaGroup(
@@ -70,6 +72,21 @@ private data class MediaGroup(
     val representativeMedia: ScannedMedia?,
     val items: List<ScannedMedia>
 )
+
+@StringRes
+private fun sortOptionLabelRes(key: String): Int = when (key) {
+    "Judul A-Z" -> R.string.lib_sort_title_asc
+    "Judul Z-A" -> R.string.lib_sort_title_desc
+    "Artis A-Z" -> R.string.lib_sort_artist_asc
+    "Artis Z-A" -> R.string.lib_sort_artist_desc
+    "Terbaru Dulu" -> R.string.lib_sort_newest
+    "Terlama Dulu" -> R.string.lib_sort_oldest
+    "Durasi Terpanjang" -> R.string.lib_sort_longest
+    "Durasi Terpendek" -> R.string.lib_sort_shortest
+    "Ukuran Terbesar" -> R.string.lib_sort_largest
+    "Ukuran Terkecil" -> R.string.lib_sort_smallest
+    else -> R.string.lib_sort_title_asc
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,6 +99,23 @@ fun LibraryScreen(
     val prefs = remember { context.getSharedPreferences("aura_library_prefs", Context.MODE_PRIVATE) }
     val playlistRepo = remember { PlaylistRepository(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val onBackgroundColor = MaterialTheme.colorScheme.onBackground
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val errorColor = MaterialTheme.colorScheme.error
+    val bodyColor = onBackgroundColor.copy(alpha = 0.78f)
+    val mutedColor = onBackgroundColor.copy(alpha = 0.62f)
+    val subtleMutedColor = onSurfaceColor.copy(alpha = 0.45f)
+    val dividerColor = onBackgroundColor.copy(alpha = 0.12f)
+    val fieldBorderColor = onBackgroundColor.copy(alpha = 0.18f)
+
+    val badgeBlue = Color(0xFF64B5F6)
+    val badgeBlueBg = Color(0xFF2196F3).copy(alpha = 0.22f)
 
     val cachedInitial = remember { MediaCache.load(context) ?: emptyList() }
     var allMediaList by remember { mutableStateOf(cachedInitial) }
@@ -224,16 +258,20 @@ fun LibraryScreen(
     val folderGroups by remember(baseFilteredList) {
         derivedStateOf {
             baseFilteredList
-                .groupBy { media -> File(media.path).parent ?: "Penyimpanan Utama" }
+                .groupBy { media -> File(media.path).parent ?: context.getString(R.string.lib_main_storage) }
                 .map { (folderPath, items) ->
-                    val folderName = File(folderPath).name.ifBlank { "Root Storage" }
+                    val folderName = File(folderPath).name.ifBlank { context.getString(R.string.lib_root_storage) }
                     val shortParent = folderPath
                         .replace("/storage/emulated/0", "Internal")
                         .substringBeforeLast("/", "")
                     MediaGroup(
                         key = "folder_$folderPath",
                         title = folderName,
-                        subtitle = "${items.size} file • ${shortParent.ifBlank { "Utama" }}",
+                        subtitle = context.getString(
+                            R.string.lib_folder_subtitle,
+                            items.size,
+                            shortParent.ifBlank { context.getString(R.string.lib_main_parent) }
+                        ),
                         representativeMedia = items.firstOrNull(),
                         items = items
                     )
@@ -246,18 +284,18 @@ fun LibraryScreen(
         derivedStateOf {
             baseFilteredList
                 .filter { !it.isVideo }
-                .groupBy { it.album.trim().ifBlank { "Album Tidak Diketahui" } }
+                .groupBy { it.album.trim().ifBlank { context.getString(R.string.lib_unknown_album) } }
                 .map { (albumName, items) ->
                     val distinctArtists = items.map { it.artist.trim() }.filter { it.isNotBlank() }.distinct()
                     val artistLabel = when {
-                        distinctArtists.isEmpty() -> "Unknown Artist"
+                        distinctArtists.isEmpty() -> context.getString(R.string.queue_unknown_artist)
                         distinctArtists.size == 1 -> distinctArtists.first()
-                        else -> "Various Artists"
+                        else -> context.getString(R.string.lib_various_artists)
                     }
                     MediaGroup(
                         key = "album_${albumName.lowercase()}",
                         title = albumName,
-                        subtitle = "$artistLabel • ${items.size} lagu",
+                        subtitle = context.getString(R.string.lib_album_subtitle, artistLabel, items.size),
                         representativeMedia = items.firstOrNull { !it.albumArtUri.isNullOrBlank() } ?: items.firstOrNull(),
                         items = items
                     )
@@ -270,13 +308,13 @@ fun LibraryScreen(
         derivedStateOf {
             baseFilteredList
                 .filter { !it.isVideo }
-                .groupBy { it.artist.trim().ifBlank { "Artis Tidak Diketahui" } }
+                .groupBy { it.artist.trim().ifBlank { context.getString(R.string.queue_unknown_artist) } }
                 .map { (artistName, items) ->
                     val albumCount = items.map { it.album.trim().lowercase() }.distinct().size
                     MediaGroup(
                         key = "artist_${artistName.lowercase()}",
                         title = artistName,
-                        subtitle = "$albumCount album • ${items.size} lagu",
+                        subtitle = context.getString(R.string.lib_artist_subtitle, albumCount, items.size),
                         representativeMedia = items.firstOrNull { !it.albumArtUri.isNullOrBlank() } ?: items.firstOrNull(),
                         items = items
                     )
@@ -355,7 +393,7 @@ fun LibraryScreen(
         val ctrl = controller
         if (ctrl == null) {
             scope.launch {
-                snackbarHostState.showSnackbar("Pemutar belum siap, coba ketuk sekali lagi")
+                snackbarHostState.showSnackbar(context.getString(R.string.lib_player_not_ready))
             }
             return
         }
@@ -396,7 +434,8 @@ fun LibraryScreen(
                 playlistRepo.addToHistory(chosen)
                 if (chosen.isVideo) onBack()
             } catch (e: Exception) {
-                snackbarHostState.showSnackbar("Gagal memutar: ${e.message ?: "kesalahan tidak diketahui"}")
+                val detail = e.message ?: context.getString(R.string.lib_unknown_error)
+                snackbarHostState.showSnackbar(context.getString(R.string.lib_play_error, detail))
             }
         }
     }
@@ -415,9 +454,9 @@ fun LibraryScreen(
                 allMediaList = scanned
                 MediaCache.save(context, scanned)
                 refreshMediaBadgesFast(scanned)
-                snackbarHostState.showSnackbar("Pindai selesai: ${scanned.size} media")
+                snackbarHostState.showSnackbar(context.getString(R.string.lib_scan_done, scanned.size))
             } catch (e: Exception) {
-                errorMessage = "Gagal memindai: ${e.message}"
+                errorMessage = context.getString(R.string.lib_scan_error, e.message ?: "")
             } finally {
                 isLoading = false
                 isRefreshing = false
@@ -463,7 +502,8 @@ fun LibraryScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) performManualScan() else errorMessage = "Izin akses media ditolak."
+        if (allGranted) performManualScan()
+        else errorMessage = context.getString(R.string.lib_perm_denied)
     }
 
     val deleteRequestLauncher = rememberLauncherForActivityResult(
@@ -471,12 +511,12 @@ fun LibraryScreen(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             scope.launch {
-                snackbarHostState.showSnackbar("File berhasil dihapus permanen")
+                snackbarHostState.showSnackbar(context.getString(R.string.lib_delete_success))
                 performManualScan()
             }
         } else {
             scope.launch {
-                snackbarHostState.showSnackbar("Penghapusan dibatalkan")
+                snackbarHostState.showSnackbar(context.getString(R.string.lib_delete_cancelled))
             }
         }
         deletingMedia = null
@@ -492,7 +532,10 @@ fun LibraryScreen(
                     .setUri(uri)
                     .setMediaMetadata(
                         MediaMetadata.Builder()
-                            .setTitle(uri.lastPathSegment?.substringAfterLast("/") ?: "File Manual")
+                            .setTitle(
+                                uri.lastPathSegment?.substringAfterLast("/")
+                                    ?: context.getString(R.string.lib_manual_file_title)
+                            )
                             .build()
                     ).build()
             }
@@ -565,7 +608,7 @@ fun LibraryScreen(
                 title = {
                     Column {
                         Text(
-                            text = activeGroup?.title ?: "Pustaka Media",
+                            text = activeGroup?.title ?: stringResource(R.string.lib_title),
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -573,7 +616,7 @@ fun LibraryScreen(
                         if (activeGroup != null) {
                             Text(
                                 text = activeGroup!!.subtitle,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = primaryColor,
                                 fontSize = 11.sp
                             )
                         }
@@ -588,38 +631,54 @@ fun LibraryScreen(
                             onBack()
                         }
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            stringResource(R.string.battery_back_cd),
+                            tint = onBackgroundColor
+                        )
                     }
                 },
                 actions = {
                     IconButton(onClick = { manualFilePicker.launch("*/*") }) {
-                        Icon(Icons.Default.FolderOpen, "Pilih File Manual", tint = Color.White)
+                        Icon(
+                            Icons.Default.FolderOpen,
+                            stringResource(R.string.lib_pick_manual_cd),
+                            tint = onBackgroundColor
+                        )
                     }
                     IconButton(onClick = { performManualScan() }) {
-                        Icon(Icons.Default.Refresh, "Scan Manual", tint = Color.White)
+                        Icon(
+                            Icons.Default.Refresh,
+                            stringResource(R.string.lib_scan_manual_cd),
+                            tint = onBackgroundColor
+                        )
                     }
                     IconButton(onClick = { showFilterDialog = true }) {
                         Icon(
                             Icons.Default.FilterList,
-                            "Sembunyikan < 30 Detik",
-                            tint = if (hideShortMedia || excludedFolders.isNotEmpty()) MaterialTheme.colorScheme.primary else Color.White
+                            stringResource(R.string.lib_filter_cd),
+                            tint = if (hideShortMedia || excludedFolders.isNotEmpty()) primaryColor else onBackgroundColor
                         )
                     }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.Default.Sort, "Urutkan", tint = Color.White)
+                            Icon(
+                                Icons.Default.Sort,
+                                stringResource(R.string.lib_sort_cd),
+                                tint = onBackgroundColor
+                            )
                         }
                         DropdownMenu(
                             expanded = showSortMenu,
                             onDismissRequest = { showSortMenu = false },
-                            modifier = Modifier.background(Color(0xFF282828))
+                            modifier = Modifier.background(surfaceColor)
                         ) {
                             sortOptions.forEach { option ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            option,
-                                            color = if (sortOption == option) MaterialTheme.colorScheme.primary else Color.White
+                                            stringResource(sortOptionLabelRes(option)),
+                                            color = if (sortOption == option) primaryColor else onSurfaceColor
                                         )
                                     },
                                     onClick = {
@@ -633,11 +692,11 @@ fun LibraryScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
-                    titleContentColor = Color.White
+                    titleContentColor = onBackgroundColor
                 )
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = backgroundColor
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
 
@@ -647,23 +706,29 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                placeholder = { Text("Cari lagu, video, folder, album, artis...", color = Color.Gray, fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Gray) },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.lib_search_placeholder),
+                        color = mutedColor,
+                        fontSize = 13.sp
+                    )
+                },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = mutedColor) },
                 trailingIcon = {
                     if (searchQuery.isNotBlank()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, null, tint = Color.Gray)
+                            Icon(Icons.Default.Close, null, tint = mutedColor)
                         }
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedContainerColor = Color(0xFF1C1C1C),
-                    unfocusedContainerColor = Color(0xFF1C1C1C),
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = Color(0xFF2C2C2C)
+                    focusedTextColor = onBackgroundColor,
+                    unfocusedTextColor = onBackgroundColor,
+                    focusedContainerColor = surfaceVariantColor.copy(alpha = 0.55f),
+                    unfocusedContainerColor = surfaceVariantColor.copy(alpha = 0.55f),
+                    focusedBorderColor = primaryColor,
+                    unfocusedBorderColor = fieldBorderColor
                 ),
                 singleLine = true
             )
@@ -672,17 +737,17 @@ fun LibraryScreen(
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab.ordinal,
                     containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.primary,
+                    contentColor = primaryColor,
                     edgePadding = 16.dp,
                     indicator = { tabPositions ->
                         if (selectedTab.ordinal < tabPositions.size) {
                             TabRowDefaults.SecondaryIndicator(
                                 modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab.ordinal]),
-                                color = MaterialTheme.colorScheme.primary
+                                color = primaryColor
                             )
                         }
                     },
-                    divider = { HorizontalDivider(color = Color(0xFF282828)) }
+                    divider = { HorizontalDivider(color = dividerColor) }
                 ) {
                     LibraryTab.entries.forEach { tab ->
                         val isSelected = selectedTab == tab
@@ -694,8 +759,8 @@ fun LibraryScreen(
                             },
                             text = {
                                 Text(
-                                    text = tab.title,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray,
+                                    text = stringResource(tab.titleResId),
+                                    color = if (isSelected) primaryColor else bodyColor,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp
                                 )
@@ -720,18 +785,18 @@ fun LibraryScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val countLabel = when {
-                        activeGroup != null -> "${displayedMediaItems.size} item"
-                        selectedTab == LibraryTab.FOLDER -> "${folderGroups.size} folder"
-                        selectedTab == LibraryTab.ALBUM -> "${albumGroups.size} album"
-                        selectedTab == LibraryTab.ARTIS -> "${artistGroups.size} artis"
-                        else -> "${displayedMediaItems.size} media"
+                        activeGroup != null -> stringResource(R.string.lib_count_items, displayedMediaItems.size)
+                        selectedTab == LibraryTab.FOLDER -> stringResource(R.string.lib_count_folders, folderGroups.size)
+                        selectedTab == LibraryTab.ALBUM -> stringResource(R.string.lib_count_albums, albumGroups.size)
+                        selectedTab == LibraryTab.ARTIS -> stringResource(R.string.lib_count_artists, artistGroups.size)
+                        else -> stringResource(R.string.lib_count_media, displayedMediaItems.size)
                     }
-                    Text(countLabel, color = Color.Gray, fontSize = 12.sp)
+                    Text(countLabel, color = mutedColor, fontSize = 12.sp)
                     if (isRefreshing) {
                         Spacer(modifier = Modifier.width(8.dp))
                         CircularProgressIndicator(
                             modifier = Modifier.size(12.dp),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = primaryColor,
                             strokeWidth = 1.5.dp
                         )
                     }
@@ -744,13 +809,13 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.height(30.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.Black
+                                containerColor = primaryColor,
+                                contentColor = onPrimaryColor
                             )
                         ) {
                             Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Putar Semua", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.lib_play_all), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
 
                         FilledTonalButton(
@@ -761,17 +826,21 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             modifier = Modifier.height(30.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Color(0xFF282828),
-                                contentColor = Color.White
+                                containerColor = surfaceVariantColor,
+                                contentColor = onSurfaceColor
                             )
                         ) {
                             Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Acak", fontSize = 11.sp)
+                            Text(stringResource(R.string.lib_shuffle), fontSize = 11.sp)
                         }
                     }
                 } else {
-                    Text("Urut: $sortOption", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                    Text(
+                        stringResource(R.string.lib_sort_prefix, stringResource(sortOptionLabelRes(sortOption))),
+                        color = primaryColor,
+                        fontSize = 11.sp
+                    )
                 }
             }
 
@@ -787,21 +856,21 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
+                            color = primaryColor,
                             strokeWidth = 3.dp
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Memuat Pustaka Media",
-                            color = Color.White,
+                            text = stringResource(R.string.lib_loading_title),
+                            color = onBackgroundColor,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Harap sabar sejenak, kami sedang menyusun koleksi musik dan video Anda agar pengalaman memutar media terasa lebih nyaman.",
-                            color = Color.LightGray,
+                            text = stringResource(R.string.lib_loading_desc),
+                            color = bodyColor,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             textAlign = TextAlign.Center
@@ -811,9 +880,9 @@ fun LibraryScreen(
             } else if (errorMessage != null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(Icons.Default.Warning, null, tint = Color.Red, modifier = Modifier.size(56.dp))
+                        Icon(Icons.Default.Warning, null, tint = errorColor, modifier = Modifier.size(56.dp))
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage!!, color = Color.White, textAlign = TextAlign.Center)
+                        Text(errorMessage!!, color = onBackgroundColor, textAlign = TextAlign.Center)
                     }
                 }
             } else if (isGroupView) {
@@ -853,7 +922,7 @@ fun LibraryScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = group.title,
-                                        color = Color.White,
+                                        color = onBackgroundColor,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 15.sp,
                                         maxLines = 1,
@@ -862,7 +931,7 @@ fun LibraryScreen(
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = group.subtitle,
-                                        color = Color.Gray,
+                                        color = mutedColor,
                                         fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -872,13 +941,13 @@ fun LibraryScreen(
                                 IconButton(onClick = { playMediaList(group.items, 0, shuffle = false) }) {
                                     Icon(
                                         Icons.Default.PlayCircleFilled,
-                                        contentDescription = "Putar Grup",
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        contentDescription = stringResource(R.string.lib_play_group_cd),
+                                        tint = primaryColor,
                                         modifier = Modifier.size(28.dp)
                                     )
                                 }
                             }
-                            HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
+                            HorizontalDivider(color = dividerColor, thickness = 1.dp)
                         }
                     }
                 }
@@ -899,7 +968,7 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    if (isThisPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    if (isThisPlaying) primaryColor.copy(alpha = 0.14f)
                                     else Color.Transparent
                                 )
                                 .clickable {
@@ -922,7 +991,7 @@ fun LibraryScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = media.title,
-                                        color = if (isThisPlaying) MaterialTheme.colorScheme.primary else Color.White,
+                                        color = if (isThisPlaying) primaryColor else onBackgroundColor,
                                         fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 14.sp,
                                         maxLines = 1,
@@ -933,13 +1002,13 @@ fun LibraryScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Box(
                                             modifier = Modifier
-                                                .background(Color(0xFF2196F3).copy(alpha = 0.22f), RoundedCornerShape(4.dp))
-                                                .border(0.7.dp, Color(0xFF64B5F6), RoundedCornerShape(4.dp))
+                                                .background(badgeBlueBg, RoundedCornerShape(4.dp))
+                                                .border(0.7.dp, badgeBlue, RoundedCornerShape(4.dp))
                                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                                         ) {
                                             Text(
                                                 text = "LRC",
-                                                color = Color(0xFF64B5F6),
+                                                color = badgeBlue,
                                                 fontSize = 8.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -949,13 +1018,13 @@ fun LibraryScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Box(
                                             modifier = Modifier
-                                                .background(Color(0xFF64B5F6).copy(alpha = 0.22f), RoundedCornerShape(4.dp))
-                                                .border(0.7.dp, Color(0xFF64B5F6), RoundedCornerShape(4.dp))
+                                                .background(badgeBlue.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                                                .border(0.7.dp, badgeBlue, RoundedCornerShape(4.dp))
                                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                                         ) {
                                             Text(
                                                 text = "SUB",
-                                                color = Color(0xFF64B5F6),
+                                                color = badgeBlue,
                                                 fontSize = 8.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -972,7 +1041,7 @@ fun LibraryScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}",
-                                    color = Color.Gray,
+                                    color = mutedColor,
                                     fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -981,16 +1050,20 @@ fun LibraryScreen(
 
                             Box {
                                 IconButton(onClick = { expandedMenuId = media.id }) {
-                                    Icon(Icons.Default.MoreVert, "Menu", tint = Color.LightGray)
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        stringResource(R.string.lib_menu_cd),
+                                        tint = bodyColor
+                                    )
                                 }
                                 DropdownMenu(
                                     expanded = expandedMenuId == media.id,
                                     onDismissRequest = { expandedMenuId = null },
-                                    modifier = Modifier.background(Color(0xFF282828))
+                                    modifier = Modifier.background(surfaceColor)
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Putar Berikutnya", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = Color.White) },
+                                        text = { Text(stringResource(R.string.lib_menu_play_next), color = onSurfaceColor) },
+                                        leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = onSurfaceColor) },
                                         onClick = {
                                             val ctrl = controller
                                             if (ctrl != null) {
@@ -1005,15 +1078,17 @@ fun LibraryScreen(
                                                             .coerceIn(0, ctrl.mediaItemCount)
                                                         ctrl.addMediaItem(insertIdx, item)
                                                     }
-                                                    snackbarHostState.showSnackbar("Disisipkan berikutnya: ${media.title}")
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.lib_snack_play_next, media.title)
+                                                    )
                                                 }
                                             }
                                             expandedMenuId = null
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Tambahkan ke Antrean", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.PlaylistAdd, null, tint = Color.White) },
+                                        text = { Text(stringResource(R.string.lib_menu_add_queue), color = onSurfaceColor) },
+                                        leadingIcon = { Icon(Icons.Default.PlaylistAdd, null, tint = onSurfaceColor) },
                                         onClick = {
                                             val ctrl = controller
                                             if (ctrl != null) {
@@ -1025,54 +1100,58 @@ fun LibraryScreen(
                                                     } else {
                                                         ctrl.addMediaItem(item)
                                                     }
-                                                    snackbarHostState.showSnackbar("Ditambahkan ke antrean: ${media.title}")
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.lib_snack_added_queue, media.title)
+                                                    )
                                                 }
                                             }
                                             expandedMenuId = null
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Tambah ke Playlist", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.QueueMusic, null, tint = Color.White) },
+                                        text = { Text(stringResource(R.string.lib_menu_add_playlist), color = onSurfaceColor) },
+                                        leadingIcon = { Icon(Icons.Default.QueueMusic, null, tint = onSurfaceColor) },
                                         onClick = {
                                             addingToPlaylistMedia = media
                                             expandedMenuId = null
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Tambah ke Favorit", color = Color.White) },
-                                        leadingIcon = { Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF6B6B)) },
+                                        text = { Text(stringResource(R.string.lib_menu_toggle_fav), color = onSurfaceColor) },
+                                        leadingIcon = { Icon(Icons.Default.Favorite, null, tint = errorColor) },
                                         onClick = {
                                             scope.launch {
                                                 playlistRepo.toggleFavorite(media)
-                                                snackbarHostState.showSnackbar("Status favorit diperbarui: ${media.title}")
+                                                snackbarHostState.showSnackbar(
+                                                    context.getString(R.string.lib_snack_fav_updated, media.title)
+                                                )
                                             }
                                             expandedMenuId = null
                                         }
                                     )
                                     if (!media.isVideo) {
-                                        HorizontalDivider(color = Color(0xFF3E3E3E))
+                                        HorizontalDivider(color = dividerColor)
                                         DropdownMenuItem(
-                                            text = { Text("Edit Lirik (.LRC)", color = Color.White) },
-                                            leadingIcon = { Icon(Icons.Default.Subtitles, null, tint = Color(0xFF64B5F6)) },
+                                            text = { Text(stringResource(R.string.lib_menu_edit_lyrics), color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.Subtitles, null, tint = badgeBlue) },
                                             onClick = {
                                                 editingLyricsMedia = media
                                                 expandedMenuId = null
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Edit Tag & Cover", color = Color.White) },
-                                            leadingIcon = { Icon(Icons.Default.Edit, null, tint = Color.White) },
+                                            text = { Text(stringResource(R.string.lib_menu_edit_tag), color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.Edit, null, tint = onSurfaceColor) },
                                             onClick = {
                                                 editingMedia = media
                                                 expandedMenuId = null
                                             }
                                         )
                                     }
-                                    HorizontalDivider(color = Color(0xFF3E3E3E))
+                                    HorizontalDivider(color = dividerColor)
                                     DropdownMenuItem(
-                                        text = { Text("Hapus dari HP", color = Color(0xFFFF6B6B)) },
-                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B)) },
+                                        text = { Text(stringResource(R.string.lib_menu_delete_device), color = errorColor) },
+                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = errorColor) },
                                         onClick = {
                                             deletingMedia = media
                                             expandedMenuId = null
@@ -1081,7 +1160,7 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
+                        HorizontalDivider(color = dividerColor, thickness = 1.dp)
                     }
                 }
             }
@@ -1091,8 +1170,14 @@ fun LibraryScreen(
     if (showFilterDialog) {
         AlertDialog(
             onDismissRequest = { showFilterDialog = false },
-            containerColor = Color(0xFF242424),
-            title = { Text("Filter Pustaka", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = surfaceColor,
+            title = {
+                Text(
+                    stringResource(R.string.lib_filter_dialog_title),
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -1104,13 +1189,17 @@ fun LibraryScreen(
                         Checkbox(
                             checked = hideShortMedia,
                             onCheckedChange = { hideShortMedia = it },
-                            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+                            colors = CheckboxDefaults.colors(checkedColor = primaryColor)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sembunyikan audio/video pendek (< 30 detik)", color = Color.White, fontSize = 13.sp)
+                        Text(
+                            stringResource(R.string.lib_filter_hide_short),
+                            color = onSurfaceColor,
+                            fontSize = 13.sp
+                        )
                     }
 
-                    HorizontalDivider(color = Color(0xFF383838))
+                    HorizontalDivider(color = dividerColor)
 
                     OutlinedButton(
                         onClick = {
@@ -1128,17 +1217,17 @@ fun LibraryScreen(
                         Icon(
                             Icons.Default.FolderOff,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = primaryColor,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (excludedFolders.isEmpty()) {
-                                "Kelola Folder (Semua Tampil)"
+                                stringResource(R.string.lib_filter_manage_folders_all)
                             } else {
-                                "Kelola Folder (${excludedFolders.size} Disembunyikan)"
+                                stringResource(R.string.lib_filter_manage_folders_count, excludedFolders.size)
                             },
-                            color = Color.White,
+                            color = onSurfaceColor,
                             fontSize = 12.sp
                         )
                     }
@@ -1146,7 +1235,11 @@ fun LibraryScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showFilterDialog = false }) {
-                    Text("Selesai", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.dsp_done),
+                        color = primaryColor,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         )
@@ -1157,13 +1250,17 @@ fun LibraryScreen(
 
         AlertDialog(
             onDismissRequest = { showFolderFilterDialog = false },
-            containerColor = Color(0xFF242424),
+            containerColor = surfaceColor,
             title = {
                 Column {
-                    Text("Kelola Folder", color = Color.White, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "Hapus centang untuk menyembunyikan folder dari Pustaka",
-                        color = Color.Gray,
+                        stringResource(R.string.lib_folder_dialog_title),
+                        color = onSurfaceColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.lib_folder_dialog_desc),
+                        color = mutedColor,
                         fontSize = 11.sp
                     )
                 }
@@ -1176,15 +1273,19 @@ fun LibraryScreen(
                             .height(140.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        CircularProgressIndicator(color = primaryColor)
                     }
                 } else if (availableFolders.isEmpty()) {
-                    Text("Tidak ada folder media ditemukan.", color = Color.Gray, fontSize = 13.sp)
+                    Text(
+                        stringResource(R.string.lib_folder_empty),
+                        color = mutedColor,
+                        fontSize = 13.sp
+                    )
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                         items(availableFolders, key = { it }) { folderPath ->
                             val isIncluded = folderPath !in tempExcluded
-                            val folderName = File(folderPath).name.ifBlank { "Root Storage" }
+                            val folderName = File(folderPath).name.ifBlank { stringResource(R.string.lib_root_storage) }
                             val shortPath = folderPath.replace("/storage/emulated/0", "Internal")
 
                             Row(
@@ -1209,13 +1310,13 @@ fun LibraryScreen(
                                             tempExcluded + folderPath
                                         }
                                     },
-                                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+                                    colors = CheckboxDefaults.colors(checkedColor = primaryColor)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = folderName,
-                                        color = if (isIncluded) Color.White else Color.Gray,
+                                        color = if (isIncluded) onSurfaceColor else mutedColor,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 13.sp,
                                         maxLines = 1,
@@ -1223,14 +1324,14 @@ fun LibraryScreen(
                                     )
                                     Text(
                                         text = shortPath,
-                                        color = Color.DarkGray,
+                                        color = subtleMutedColor,
                                         fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            HorizontalDivider(color = Color(0xFF333333))
+                            HorizontalDivider(color = dividerColor)
                         }
                     }
                 }
@@ -1245,14 +1346,17 @@ fun LibraryScreen(
                         hasAutoScrolled = false
                         performManualScan()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
                 ) {
-                    Text("Simpan", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tag_save), color = onPrimaryColor, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showFolderFilterDialog = false }) {
-                    Text("Batal", color = Color.Gray)
+                    Text(stringResource(R.string.tag_cancel), color = mutedColor)
                 }
             }
         )
@@ -1292,7 +1396,9 @@ fun LibraryScreen(
                 LibraryBadgeCache.markLrcUri(context, media.uri, true)
                 mediaWithLyrics = mediaWithLyrics + media.uri
                 scope.launch {
-                    snackbarHostState.showSnackbar("Lirik disimpan untuk ${media.title}")
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.lib_snack_lyrics_saved, media.title)
+                    )
                     refreshMediaBadgesFast(allMediaList)
                 }
             }
@@ -1313,15 +1419,25 @@ fun LibraryScreen(
     deletingMedia?.let { media ->
         AlertDialog(
             onDismissRequest = { deletingMedia = null },
-            containerColor = Color(0xFF282828),
-            title = { Text("Hapus File?", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = surfaceColor,
+            title = {
+                Text(
+                    stringResource(R.string.lib_delete_dialog_title),
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column {
-                    Text("Anda akan menghapus:", color = Color.White)
+                    Text(stringResource(R.string.lib_delete_dialog_prefix), color = onSurfaceColor)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(media.title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(media.title, color = primaryColor, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("File akan dihapus PERMANEN dari HP. Tindakan ini tidak bisa dibatalkan.", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                    Text(
+                        stringResource(R.string.lib_delete_dialog_warning),
+                        color = errorColor,
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = {
@@ -1354,23 +1470,28 @@ fun LibraryScreen(
                                             null
                                         )
                                     }
-                                    snackbarHostState.showSnackbar("File berhasil dihapus permanen")
+                                    snackbarHostState.showSnackbar(context.getString(R.string.lib_delete_success))
                                     performManualScan()
                                     deletingMedia = null
                                 }
                             } catch (e: Exception) {
-                                errorMessage = "Gagal menghapus: ${e.message}"
+                                errorMessage = context.getString(R.string.lib_delete_error, e.message ?: "")
                                 deletingMedia = null
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = errorColor,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
-                    Text("Hapus Permanen", color = Color.White)
+                    Text(stringResource(R.string.lib_delete_confirm_btn), color = MaterialTheme.colorScheme.onError)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingMedia = null }) { Text("Batal", color = Color.Gray) }
+                TextButton(onClick = { deletingMedia = null }) {
+                    Text(stringResource(R.string.tag_cancel), color = mutedColor)
+                }
             }
         )
     }
@@ -1410,6 +1531,10 @@ private fun GroupCoverThumbnail(
         mutableStateOf<Any?>(rep?.albumArtUri)
     }
 
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val borderSubtle = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f)
+    val primaryColor = MaterialTheme.colorScheme.primary
+
     LaunchedEffect(group.key, rep?.path, rep?.uri, rep?.albumArtUri, refreshKey) {
         if (rep != null && selectedTab != LibraryTab.FOLDER) {
             resolvedModel = TagEditor.resolveCoverModel(
@@ -1427,10 +1552,10 @@ private fun GroupCoverThumbnail(
         modifier = Modifier
             .size(54.dp)
             .clip(if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp))
-            .background(Color(0xFF252525))
+            .background(surfaceVariantColor)
             .border(
                 1.dp,
-                Color(0xFF353535),
+                borderSubtle,
                 if (selectedTab == LibraryTab.ARTIS) CircleShape else RoundedCornerShape(12.dp)
             ),
         contentAlignment = Alignment.Center
@@ -1451,7 +1576,7 @@ private fun GroupCoverThumbnail(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = primaryColor,
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -1497,7 +1622,7 @@ private fun MediaCoverThumbnail(
             modifier = Modifier
                 .size(56.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF242424)),
+                .background(MaterialTheme.colorScheme.surfaceVariant),
             contentScale = ContentScale.Crop
         )
 
@@ -1509,8 +1634,12 @@ private fun MediaCoverThumbnail(
                     .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 4.dp, vertical = 1.dp)
             ) {
-            Text("VIDEO", color = MaterialTheme.colorScheme.primary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-
+                Text(
+                    "VIDEO",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
@@ -1536,21 +1665,33 @@ private fun EmptyLibraryPlaceholder(
     searchQuery: String,
     onManualPick: () -> Unit
 ) {
+    val mutedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Default.LibraryMusic, null, tint = Color.Gray, modifier = Modifier.size(60.dp))
+            Icon(Icons.Default.LibraryMusic, null, tint = mutedColor, modifier = Modifier.size(60.dp))
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = if (searchQuery.isNotBlank()) "Tidak ada hasil untuk \"$searchQuery\"" else "Belum ada media ditemukan",
-                color = Color.Gray,
+                text = if (searchQuery.isNotBlank()) stringResource(R.string.lib_empty_search, searchQuery)
+                else stringResource(R.string.lib_empty_default),
+                color = mutedColor,
                 fontSize = 13.sp
             )
             Spacer(modifier = Modifier.height(16.dp))
             Button(
                 onClick = onManualPick,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryColor,
+                    contentColor = onPrimaryColor
+                )
             ) {
-                Text("Pilih File Manual", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.lib_pick_manual_btn),
+                    color = onPrimaryColor,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -1563,10 +1704,18 @@ fun AddToPlaylistDialog(
     onDismiss: () -> Unit,
     onFeedback: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
     var newPlaylistName by remember { mutableStateOf("") }
     var showCreate by remember { mutableStateOf(false) }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val dividerColor = onSurfaceColor.copy(alpha = 0.14f)
 
     LaunchedEffect(Unit) {
         repo.getAllPlaylists().collect { playlists = it }
@@ -1574,21 +1723,27 @@ fun AddToPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF282828),
-        title = { Text("Tambah ke Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
+        containerColor = surfaceColor,
+        title = {
+            Text(
+                stringResource(R.string.lib_pl_dialog_title),
+                color = onSurfaceColor,
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column {
                 if (playlists.isEmpty() && !showCreate) {
-                    Text("Belum ada playlist. Buat baru?", color = Color.Gray)
+                    Text(stringResource(R.string.lib_pl_empty), color = mutedColor)
                 } else if (showCreate) {
                     OutlinedTextField(
                         value = newPlaylistName,
                         onValueChange = { newPlaylistName = it },
-                        label = { Text("Nama Playlist Baru") },
+                        label = { Text(stringResource(R.string.lib_pl_new_label)) },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
+                            focusedTextColor = onSurfaceColor,
+                            unfocusedTextColor = onSurfaceColor,
+                            focusedBorderColor = primaryColor
                         )
                     )
                 } else {
@@ -1600,18 +1755,18 @@ fun AddToPlaylistDialog(
                                     .clickable {
                                         scope.launch {
                                             repo.addMediaToPlaylist(pl.id, media)
-                                            onFeedback("Ditambahkan ke playlist \"${pl.name}\"")
+                                            onFeedback(context.getString(R.string.lib_pl_added_snack, pl.name))
                                             onDismiss()
                                         }
                                     }
                                     .padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Default.QueueMusic, null, tint = primaryColor)
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Text(pl.name, color = Color.White)
+                                Text(pl.name, color = onSurfaceColor)
                             }
-                            HorizontalDivider(color = Color(0xFF3E3E3E))
+                            HorizontalDivider(color = dividerColor)
                         }
                     }
                 }
@@ -1625,22 +1780,34 @@ fun AddToPlaylistDialog(
                             scope.launch {
                                 val newId = repo.createPlaylist(newPlaylistName)
                                 repo.addMediaToPlaylist(newId, media)
-                                onFeedback("Playlist \"$newPlaylistName\" dibuat & media ditambahkan")
+                                onFeedback(context.getString(R.string.lib_pl_created_snack, newPlaylistName))
                                 onDismiss()
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("Buat & Tambah", color = Color.Black) }
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
+                ) {
+                    Text(stringResource(R.string.lib_pl_create_add_btn), color = onPrimaryColor)
+                }
             } else {
                 Button(
                     onClick = { showCreate = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("Playlist Baru", color = Color.Black) }
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
+                ) {
+                    Text(stringResource(R.string.lib_pl_new_btn), color = onPrimaryColor)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = Color.Gray) }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.tag_cancel), color = mutedColor)
+            }
         }
     )
 }
