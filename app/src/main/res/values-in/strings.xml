@@ -227,4 +227,12 @@
     <string name="about_tagline">Pemutar audio &amp; video premium all-in-one.</string>
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
+
+        <!-- Izin -->
+    <string name="perm_notif_title">Izin Notifikasi</string>
+    <string name="perm_notif_desc">Menampilkan kontrol pemutar musik dan video di bilah notifikasi serta layar kunci.</string>
+    <string name="perm_media_title">Akses Musik &amp; Video</string>
+    <string name="perm_media_desc">Memindai file lagu dan video lokal di perangkat Anda agar siap diputar.</string>
+    <string name="perm_allow">Izinkan</string>
+    <string name="perm_later">Nanti Saja</string>
 </resources>
