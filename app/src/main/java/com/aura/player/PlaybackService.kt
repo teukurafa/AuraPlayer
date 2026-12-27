@@ -3,9 +3,14 @@ package com.aura.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
@@ -51,6 +56,47 @@ class PlaybackService : MediaSessionService() {
 
     private lateinit var auraPrefs: AuraPrefs
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    // Deteksi Auto-Play Bluetooth (tanpa izin runtime BLUETOOTH_CONNECT)
+    private var audioManager: AudioManager? = null
+    private var autoPlayBluetooth: Boolean = false
+    private var audioCallbackInitialized: Boolean = false
+    private var lastBtAutoPlayTimeMs: Long = 0L
+
+    private val btDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            // Abaikan panggilan awal saat service baru didaftarkan
+            if (!audioCallbackInitialized) return
+            if (!autoPlayBluetooth) return
+
+            val hasBtOutput = addedDevices.any { isBluetoothOutputDevice(it) }
+            if (!hasBtOutput) return
+
+            val now = System.currentTimeMillis()
+            if (now - lastBtAutoPlayTimeMs < 3000L) return
+            lastBtAutoPlayTimeMs = now
+
+            serviceScope.launch {
+                // Beri jeda singkat agar jalur audio A2DP/Bluetooth stabil
+                delay(450L)
+                val player = activePlayer ?: return@launch
+                if (autoPlayBluetooth && player.mediaItemCount > 0 && !player.isPlaying) {
+                    player.play()
+                }
+            }
+        }
+    }
+
+    private fun isBluetoothOutputDevice(device: AudioDeviceInfo): Boolean {
+        if (!device.isSink) return false
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> true
+            AudioDeviceInfo.TYPE_HEARING_AID -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            else -> false
+        }
+    }
 
     // Mesin DSP Profesional 31-Band & Studio Reverb/Echo untuk masing-masing deck
     private val dspA = AuraDspProcessor()
@@ -109,6 +155,7 @@ class PlaybackService : MediaSessionService() {
 
         playerB = ExoPlayer.Builder(this, buildDspRenderersFactory(dspB))
             .setAudioAttributes(audioAttributes, false)
+            .setHandleAudioBecomingNoisy(true)
             .build()
 
         activePlayer = playerA
@@ -133,6 +180,16 @@ class PlaybackService : MediaSessionService() {
             .setCallback(MySessionCallback())
             .build()
 
+        audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+        audioManager?.registerAudioDeviceCallback(
+            btDeviceCallback,
+            Handler(Looper.getMainLooper())
+        )
+        serviceScope.launch {
+            delay(1000L)
+            audioCallbackInitialized = true
+        }
+
         restoreSavedPlaybackAndDspState()
     }
 
@@ -147,7 +204,6 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (deck !== activePlayer || isSwappingSession) return
-                // Jika deck lama habis duluan (EOF) saat crossfade berlangsung, selesaikan swap ke deck baru
                 if (isCrossfading && playbackState == Player.STATE_ENDED) {
                     val incoming = getIdlePlayer()
                     if (incoming != null && incoming.mediaItemCount > 0) {
@@ -164,8 +220,6 @@ class PlaybackService : MediaSessionService() {
                     startCrossfadeMonitor()
                 } else {
                     if (isSwappingSession) return
-                    // Jika pause terjadi karena outgoing mencapai ujung lagu (pauseAtEndOfMediaItems),
-                    // JANGAN batalkan crossfade — selesaikan swap ke incoming.
                     if (isCrossfading && deck.pauseAtEndOfMediaItems) {
                         val incoming = getIdlePlayer()
                         val nearEnd = deck.duration == C.TIME_UNSET ||
@@ -214,8 +268,6 @@ class PlaybackService : MediaSessionService() {
                 if (deck !== activePlayer || isSwappingSession) return
                 if (isCrossfading) {
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                        // Outgoing melompat otomatis karena header durasi MP3 meleset:
-                        // selesaikan swap ke incoming, JANGAN matikan incoming!
                         val incoming = getIdlePlayer()
                         if (incoming != null && incoming.mediaItemCount > 0) {
                             completeCrossfadeSwap(outgoing = deck, incoming = incoming)
@@ -379,12 +431,10 @@ class PlaybackService : MediaSessionService() {
 
                 val remaining = duration - active.currentPosition
 
-                // Preload lagu berikutnya 4 detik lebih awal agar siap 100% tanpa delay decoder
                 if (remaining <= fadeOutMs + 4000L) {
                     preloadNextTrackIfNeeded(active, nextIdx)
                 }
 
-                // Mulai True Crossfade tepat saat masuk jendela fadeOut
                 if (remaining in 300L..fadeOutMs) {
                     beginPingPongCrossfade(active, getIdlePlayer() ?: continue, nextIdx, remaining)
                 }
@@ -399,13 +449,11 @@ class PlaybackService : MediaSessionService() {
         crossfadeJob = null
 
         try {
-            // Pastikan incoming sudah diputar penuh tanpa jeda
             if (!incoming.isPlaying) {
                 incoming.play()
             }
             incoming.pauseAtEndOfMediaItems = false
 
-            // Hentikan outgoing dengan bersih dan kembalikan flag-nya
             outgoing.pauseAtEndOfMediaItems = false
             outgoing.volume = 0f
             outgoing.pause()
@@ -413,7 +461,6 @@ class PlaybackService : MediaSessionService() {
             outgoing.clearMediaItems()
             outgoing.volume = 1f
 
-            // Pindahkan kepemilikan MediaSession ke deck incoming tanpa memutus audio
             activePlayer = incoming
             currentAudioSessionId = incoming.audioSessionId
             mediaSession?.setPlayer(incoming)
@@ -428,7 +475,6 @@ class PlaybackService : MediaSessionService() {
             isCrossfading = false
         }
 
-        // Lanjutkan sisa fade-in jika belum sampai 1.0f
         if (incoming.volume < 0.99f) {
             val startVol = incoming.volume.coerceIn(0f, 1f)
             val remainingRampMs = ((1f - startVol) * fadeInSeconds.coerceAtLeast(1) * 1000L)
@@ -457,7 +503,6 @@ class PlaybackService : MediaSessionService() {
         remainingMs: Long
     ) {
         isCrossfading = true
-        // Cegah outgoing melompat otomatis ke lagu berikutnya saat menyentuh EOF di tengah crossfade
         outgoing.pauseAtEndOfMediaItems = true
 
         val fadeOutDurationMs = remainingMs.coerceAtLeast(300L)
@@ -467,12 +512,10 @@ class PlaybackService : MediaSessionService() {
         crossfadeJob?.cancel()
         crossfadeJob = serviceScope.launch {
             try {
-                // Pastikan deck incoming sudah benar-benar memuat lagu yang dituju
                 if (incoming.mediaItemCount == 0 || preloadedForNextIndex != nextIndex) {
                     preloadNextTrackIfNeeded(outgoing, nextIndex)
                 }
 
-                // Tunggu hingga decoder incoming benar-benar READY (maksimal 1.2 detik)
                 var waitMs = 0L
                 while (isActive && isCrossfading &&
                     incoming.playbackState != Player.STATE_READY &&
@@ -487,7 +530,6 @@ class PlaybackService : MediaSessionService() {
                 incoming.volume = if (fadeInSeconds > 0) 0f else 1f
                 incoming.play()
 
-                // Tunggu singkat hingga audio incoming mulai mengalir
                 var startWait = 0L
                 while (isActive && isCrossfading && !incoming.isPlaying && startWait < 300L) {
                     delay(15L)
@@ -496,7 +538,6 @@ class PlaybackService : MediaSessionService() {
 
                 if (!isActive || !isCrossfading) return@launch
 
-                // Hitung ulang sisa waktu outgoing agar fade selesai tepat sebelum ujung lagu
                 val actualRemaining = (outgoing.duration - outgoing.currentPosition)
                     .takeIf { outgoing.duration != C.TIME_UNSET && it > 250L }
                     ?: overlapDurationMs
@@ -505,7 +546,6 @@ class PlaybackService : MediaSessionService() {
                 val tickMs = 25L
                 val startTime = System.currentTimeMillis()
                 while (isActive && isCrossfading) {
-                    // Jika outgoing sudah selesai duluan (EOF pada MP3 VBR), langsung keluar dan swap
                     if (!outgoing.isPlaying || outgoing.playbackState == Player.STATE_ENDED) {
                         break
                     }
@@ -522,7 +562,6 @@ class PlaybackService : MediaSessionService() {
 
                 if (!isActive || !isCrossfading) return@launch
 
-                // SWAPPING TANPA SEEK: incoming tetap berjalan mulus tanpa jeda 1 ms pun!
                 completeCrossfadeSwap(outgoing = outgoing, incoming = incoming)
             } catch (e: Exception) {
                 Log.e(TAG, "Ping-pong crossfade error: ${e.message}")
@@ -584,10 +623,11 @@ class PlaybackService : MediaSessionService() {
                     dsp.setAllBandsDb(snapshot.eq31BandsDb)
                 }
 
-                // 2. Pulihkan pengaturan True Crossfade
+                // 2. Pulihkan pengaturan True Crossfade & Auto-Play Bluetooth
                 fadeInSeconds = snapshot.fadeInSeconds
                 fadeOutSeconds = snapshot.fadeOutSeconds
                 fadeSmoothCurve = snapshot.fadeSmoothCurve
+                autoPlayBluetooth = snapshot.autoPlayBluetooth
 
                 // 3. Pulihkan antrean, posisi detik, shuffle, repeat, & kecepatan putar
                 player.shuffleModeEnabled = snapshot.shuffleEnabled
@@ -730,6 +770,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("GET_AUDIO_SESSION_ID", Bundle.EMPTY))
                 .add(SessionCommand("SET_FADE_CONFIG", Bundle.EMPTY))
                 .add(SessionCommand("GET_FADE_CONFIG", Bundle.EMPTY))
+                .add(SessionCommand("SET_AUTO_PLAY_BLUETOOTH", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -815,6 +856,13 @@ class PlaybackService : MediaSessionService() {
                     }
                     serviceScope.launch {
                         auraPrefs.setFadeConfig(fadeInSeconds, fadeOutSeconds, fadeSmoothCurve)
+                    }
+                }
+
+                "SET_AUTO_PLAY_BLUETOOTH" -> {
+                    autoPlayBluetooth = args.getBoolean("enabled", autoPlayBluetooth)
+                    serviceScope.launch {
+                        auraPrefs.setAutoPlayBluetooth(autoPlayBluetooth)
                     }
                 }
 
@@ -930,6 +978,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         persistFullQueueState()
+        audioManager?.unregisterAudioDeviceCallback(btDeviceCallback)
         crossfadeMonitorJob?.cancel()
         cancelCrossfade(restoreActiveVolume = false)
         positionSaverJob?.cancel()
