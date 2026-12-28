@@ -171,6 +171,7 @@ class PlaybackService : MediaSessionService() {
 
     private var currentAudioSessionId: Int = 0
     private var sleepTimerJob: Job? = null
+    private var sleepAfterCurrentTrack: Boolean = false
     private var positionSaverJob: Job? = null
     private var crossfadeMonitorJob: Job? = null
     private var crossfadeJob: Job? = null
@@ -298,6 +299,16 @@ class PlaybackService : MediaSessionService() {
                     pushWidgetUpdate()
                 } else {
                     if (isSwappingSession) return
+                    if (sleepAfterCurrentTrack && deck.pauseAtEndOfMediaItems) {
+                        val nearEnd = deck.duration == C.TIME_UNSET ||
+                            (deck.duration - deck.currentPosition) <= 1500L ||
+                            deck.playbackState == Player.STATE_ENDED
+                        if (nearEnd) {
+                            sleepAfterCurrentTrack = false
+                            deck.pauseAtEndOfMediaItems = false
+                            serviceScope.launch { auraPrefs.setSleepTimerMinutes(0) }
+                        }
+                    }
                     if (isCrossfading && deck.pauseAtEndOfMediaItems) {
                         val incoming = getIdlePlayer()
                         val nearEnd = deck.duration == C.TIME_UNSET ||
@@ -501,6 +512,7 @@ class PlaybackService : MediaSessionService() {
                 delay(120L)
                 val active = activePlayer ?: continue
                 if (!active.isPlaying || isCrossfading || isSwappingSession) continue
+                if (sleepAfterCurrentTrack) continue
                 if (!isCrossfadeEnabled()) continue
                 if (active.mediaItemCount <= 1 && active.repeatMode != Player.REPEAT_MODE_ALL) continue
 
@@ -672,7 +684,7 @@ class PlaybackService : MediaSessionService() {
         isCrossfading = false
         isSwappingSession = false
 
-        activePlayer?.pauseAtEndOfMediaItems = false
+        activePlayer?.pauseAtEndOfMediaItems = sleepAfterCurrentTrack
         getIdlePlayer()?.let {
             it.pauseAtEndOfMediaItems = false
             it.stop()
@@ -837,13 +849,26 @@ class PlaybackService : MediaSessionService() {
 
     private fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
+        sleepAfterCurrentTrack = false
+        if (!isCrossfading) {
+            activePlayer?.pauseAtEndOfMediaItems = false
+        }
         serviceScope.launch { auraPrefs.setSleepTimerMinutes(minutes) }
-        if (minutes > 0) {
-            sleepTimerJob = serviceScope.launch {
-                delay(minutes * 60 * 1000L)
-                cancelCrossfade(restoreActiveVolume = true)
-                activePlayer?.pause()
-                auraPrefs.setSleepTimerMinutes(0)
+        when {
+            minutes == -1 -> {
+                sleepAfterCurrentTrack = true
+                if (isCrossfading) {
+                    cancelCrossfade(restoreActiveVolume = true)
+                }
+                activePlayer?.pauseAtEndOfMediaItems = true
+            }
+            minutes > 0 -> {
+                sleepTimerJob = serviceScope.launch {
+                    delay(minutes * 60 * 1000L)
+                    cancelCrossfade(restoreActiveVolume = true)
+                    activePlayer?.pause()
+                    auraPrefs.setSleepTimerMinutes(0)
+                }
             }
         }
     }
