@@ -108,7 +108,7 @@ object AudioTrimmer {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         try {
-            extractor.setDataSource(context, uri = sourceUri, headers = null)
+            extractor.setDataSource(context, sourceUri, null)
             var trackIndex = -1
             var trackFormat: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
