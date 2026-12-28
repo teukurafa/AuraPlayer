@@ -506,4 +506,6 @@
     <string name="dsp_link_tape_desc">Lock tempo and tone together like analog vinyl or cassette</string>
     <string name="dsp_voice_reset_btn">Reset Normal (1.0x)</string>
     <string name="dsp_voice_note">Tip: Slowed + Reverb automatically blends warm room reverb with lower tempo &amp; tone for natural vocals.</string>
+
+    <string name="sleep_after_track">Finish current track</string>
 </resources>
