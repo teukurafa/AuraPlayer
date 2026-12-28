@@ -30,6 +30,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+private const val MIN_CLIP_DURATION_MS = 1000L
+private const val TAIL_PREVIEW_WINDOW_MS = 1500L
+private const val SCRUB_THROTTLE_MS = 45L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,19 +69,54 @@ fun RingtoneMakerDialog(
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Pemutar pratinjau lokal agar tidak mengganggu antrean utama
+    // Status pemutar pratinjau lokal
     var isPreviewPlaying by remember { mutableStateOf(false) }
+    var playheadMs by remember { mutableLongStateOf(0L) }
+    var lastScrubTimeMs by remember { mutableLongStateOf(0L) }
+
+    val startMs = range.start.toLong().coerceIn(0L, safeTotalMs - MIN_CLIP_DURATION_MS)
+    val endMs = range.endInclusive.toLong().coerceIn(startMs + MIN_CLIP_DURATION_MS, safeTotalMs)
+    val clipDurationMs = (endMs - startMs).coerceAtLeast(0L)
+
+    // Selalu simpan referensi terbaru agar loop boundary tidak perlu di-cancel saat kursor digeser
+    val latestStartMs by rememberUpdatedState(startMs)
+    val latestEndMs by rememberUpdatedState(endMs)
+
     val previewPlayer = remember(mediaUri) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(mediaUri))
+            repeatMode = Player.REPEAT_MODE_OFF
             prepare()
         }
+    }
+
+    fun seekPreview(targetMs: Long, force: Boolean = false) {
+        val clamped = targetMs.coerceIn(0L, safeTotalMs)
+        playheadMs = clamped
+        val now = System.currentTimeMillis()
+        if (force || now - lastScrubTimeMs >= SCRUB_THROTTLE_MS) {
+            previewPlayer.seekTo(clamped)
+            lastScrubTimeMs = now
+        }
+    }
+
+    fun stopPreviewAndReset() {
+        previewPlayer.pause()
+        isPreviewPlaying = false
+        previewPlayer.seekTo(latestStartMs)
+        playheadMs = latestStartMs
     }
 
     DisposableEffect(previewPlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 isPreviewPlaying = isPlaying
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    stopPreviewAndReset()
+                }
             }
         }
         previewPlayer.addListener(listener)
@@ -86,25 +126,35 @@ fun RingtoneMakerDialog(
         }
     }
 
-    // Hentikan pratinjau otomatis ketika melewati titik akhir potongan
-    LaunchedEffect(isPreviewPlaying, range) {
+    // Loop penegak batas (boundary enforcement) presisi tinggi — tidak di-restart saat range digeser
+    LaunchedEffect(previewPlayer, isPreviewPlaying) {
         while (isActive && isPreviewPlaying) {
-            if (previewPlayer.currentPosition >= range.endInclusive.toLong()) {
+            val currentPos = previewPlayer.currentPosition.coerceAtLeast(0L)
+            val boundStart = latestStartMs
+            val boundEnd = latestEndMs
+
+            if (currentPos >= boundEnd) {
                 previewPlayer.pause()
-                previewPlayer.seekTo(range.start.toLong())
+                previewPlayer.seekTo(boundStart)
+                playheadMs = boundStart
+                isPreviewPlaying = false
                 break
+            } else {
+                playheadMs = currentPos
             }
-            delay(80L)
+            delay(25L)
         }
     }
 
-    val startMs = range.start.toLong().coerceIn(0L, safeTotalMs)
-    val endMs = range.endInclusive.toLong().coerceIn(startMs, safeTotalMs)
-    val clipDurationMs = (endMs - startMs).coerceAtLeast(0L)
+    // Simpan info kursor mana yang terakhir digeser untuk sinkronisasi onValueChangeFinished
+    var lastDraggedThumb by remember { mutableIntStateOf(0) } // 1 = start, 2 = end, 0 = none
 
     ModalBottomSheet(
         onDismissRequest = {
-            if (!isProcessing) onDismiss()
+            if (!isProcessing) {
+                previewPlayer.pause()
+                onDismiss()
+            }
         },
         containerColor = surfaceColor
     ) {
@@ -158,15 +208,27 @@ fun RingtoneMakerDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(stringResource(R.string.ringtone_start_label), fontSize = 11.sp, color = mutedColor)
-                    Text(formatClipTime(startMs), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = onSurfaceColor)
+                    Text(
+                        text = stringResource(R.string.ringtone_start_label),
+                        fontSize = 11.sp,
+                        color = mutedColor
+                    )
+                    Text(
+                        text = formatClipTimePrecise(startMs),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = onSurfaceColor
+                    )
                 }
                 Surface(
                     color = primaryColor.copy(alpha = 0.16f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.ringtone_duration_label, formatClipTime(clipDurationMs)),
+                        text = stringResource(
+                            R.string.ringtone_duration_label,
+                            formatClipTime(clipDurationMs)
+                        ),
                         color = primaryColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -174,18 +236,79 @@ fun RingtoneMakerDialog(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(stringResource(R.string.ringtone_end_label), fontSize = 11.sp, color = mutedColor)
-                    Text(formatClipTime(endMs), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = onSurfaceColor)
+                    Text(
+                        text = stringResource(R.string.ringtone_end_label),
+                        fontSize = 11.sp,
+                        color = mutedColor
+                    )
+                    Text(
+                        text = formatClipTimePrecise(endMs),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = onSurfaceColor
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
             RangeSlider(
-                value = range,
+                value = startMs.toFloat()..endMs.toFloat(),
                 onValueChange = { next ->
-                    range = next
+                    val oldStart = startMs.toFloat()
+                    val oldEnd = endMs.toFloat()
+
+                    var newStart = next.start.toLong().coerceIn(0L, safeTotalMs - MIN_CLIP_DURATION_MS)
+                    var newEnd = next.endInclusive.toLong().coerceIn(MIN_CLIP_DURATION_MS, safeTotalMs)
+
+                    val startDelta = abs(next.start - oldStart)
+                    val endDelta = abs(next.endInclusive - oldEnd)
+                    val movingStart = startDelta >= endDelta
+
+                    if (newEnd - newStart < MIN_CLIP_DURATION_MS) {
+                        if (movingStart) {
+                            newStart = (newEnd - MIN_CLIP_DURATION_MS).coerceAtLeast(0L)
+                        } else {
+                            newEnd = (newStart + MIN_CLIP_DURATION_MS).coerceAtMost(safeTotalMs)
+                        }
+                    }
+
+                    range = newStart.toFloat()..newEnd.toFloat()
                     errorMessage = null
+
+                    if (movingStart) {
+                        lastDraggedThumb = 1
+                        // Real-time scrub tepat di titik awal baru
+                        seekPreview(newStart, force = false)
+                    } else {
+                        lastDraggedThumb = 2
+                        if (isPreviewPlaying) {
+                            val currentPos = previewPlayer.currentPosition
+                            // Jika kursor akhir digeser melewati atau terlalu dekat dengan posisi suara,
+                            // langsung putar bagian menjelang akhir potongan baru (tail-preview)
+                            if (currentPos >= newEnd - 120L || currentPos < newStart) {
+                                val tailStart = (newEnd - TAIL_PREVIEW_WINDOW_MS).coerceAtLeast(newStart)
+                                seekPreview(tailStart, force = false)
+                            }
+                        } else {
+                            playheadMs = newEnd
+                        }
+                    }
+                },
+                onValueChangeFinished = {
+                    when (lastDraggedThumb) {
+                        1 -> {
+                            seekPreview(latestStartMs, force = true)
+                        }
+                        2 -> {
+                            if (isPreviewPlaying) {
+                                val tailStart = (latestEndMs - TAIL_PREVIEW_WINDOW_MS)
+                                    .coerceAtLeast(latestStartMs)
+                                seekPreview(tailStart, force = true)
+                            }
+                        }
+                    }
+                    lastDraggedThumb = 0
                 },
                 valueRange = 0f..safeTotalMs.toFloat(),
                 enabled = !isProcessing,
@@ -195,31 +318,90 @@ fun RingtoneMakerDialog(
                 )
             )
 
-            // Tombol Fine-Tune ±1 detik
+            // Indikator posisi playhead di dalam rentang potongan
+            val playheadProgress = if (clipDurationMs > 0L) {
+                ((playheadMs - startMs).toFloat() / clipDurationMs.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+
+            LinearProgressIndicator(
+                progress = { playheadProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = primaryColor,
+                trackColor = borderSubtle
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatClipTimePrecise(playheadMs),
+                    fontSize = 10.sp,
+                    color = primaryColor,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = formatClipTime(safeTotalMs),
+                    fontSize = 10.sp,
+                    color = mutedColor
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Tombol Fine-Tune ±1 detik (langsung ikut memindahkan playhead)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
-                        onClick = { range = (startMs - 1000L).coerceAtLeast(0L).toFloat()..endMs.toFloat() },
+                        onClick = {
+                            val newStart = (startMs - 1000L).coerceAtLeast(0L)
+                            range = newStart.toFloat()..endMs.toFloat()
+                            seekPreview(newStart, force = true)
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         enabled = !isProcessing
                     ) { Text("-1s", fontSize = 11.sp) }
                     OutlinedButton(
-                        onClick = { range = (startMs + 1000L).coerceAtMost(endMs - 1000L).coerceAtLeast(0L).toFloat()..endMs.toFloat() },
+                        onClick = {
+                            val newStart = (startMs + 1000L)
+                                .coerceAtMost(endMs - MIN_CLIP_DURATION_MS)
+                                .coerceAtLeast(0L)
+                            range = newStart.toFloat()..endMs.toFloat()
+                            seekPreview(newStart, force = true)
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         enabled = !isProcessing
                     ) { Text("+1s", fontSize = 11.sp) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
-                        onClick = { range = startMs.toFloat()..(endMs - 1000L).coerceAtLeast(startMs + 1000L).toFloat() },
+                        onClick = {
+                            val newEnd = (endMs - 1000L)
+                                .coerceAtLeast(startMs + MIN_CLIP_DURATION_MS)
+                            range = startMs.toFloat()..newEnd.toFloat()
+                            if (isPreviewPlaying) {
+                                val tailStart = (newEnd - TAIL_PREVIEW_WINDOW_MS).coerceAtLeast(startMs)
+                                seekPreview(tailStart, force = true)
+                            }
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         enabled = !isProcessing
                     ) { Text("-1s", fontSize = 11.sp) }
                     OutlinedButton(
-                        onClick = { range = startMs.toFloat()..(endMs + 1000L).coerceAtMost(safeTotalMs).toFloat() },
+                        onClick = {
+                            val newEnd = (endMs + 1000L).coerceAtMost(safeTotalMs)
+                            range = startMs.toFloat()..newEnd.toFloat()
+                            if (isPreviewPlaying) {
+                                val tailStart = (newEnd - TAIL_PREVIEW_WINDOW_MS).coerceAtLeast(startMs)
+                                seekPreview(tailStart, force = true)
+                            }
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         enabled = !isProcessing
                     ) { Text("+1s", fontSize = 11.sp) }
@@ -232,9 +414,10 @@ fun RingtoneMakerDialog(
             OutlinedButton(
                 onClick = {
                     if (isPreviewPlaying) {
-                        previewPlayer.pause()
+                        stopPreviewAndReset()
                     } else {
                         previewPlayer.seekTo(startMs)
+                        playheadMs = startMs
                         previewPlayer.play()
                     }
                 },
@@ -316,11 +499,11 @@ fun RingtoneMakerDialog(
 
             Button(
                 onClick = {
-                    if (clipDurationMs < 1000L) {
+                    if (clipDurationMs < MIN_CLIP_DURATION_MS) {
                         errorMessage = context.getString(R.string.ringtone_invalid_range)
                         return@Button
                     }
-                    previewPlayer.pause()
+                    stopPreviewAndReset()
                     isProcessing = true
                     errorMessage = null
                     scope.launch {
@@ -376,4 +559,13 @@ private fun formatClipTime(ms: Long): String {
     val min = totalSec / 60L
     val sec = totalSec % 60L
     return String.format("%02d:%02d", min, sec)
+}
+
+private fun formatClipTimePrecise(ms: Long): String {
+    val safe = ms.coerceAtLeast(0L)
+    val totalSec = safe / 1000L
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    val tenths = (safe % 1000L) / 100L
+    return String.format("%02d:%02d.%d", min, sec, tenths)
 }
