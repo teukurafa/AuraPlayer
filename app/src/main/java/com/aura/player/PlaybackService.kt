@@ -139,11 +139,13 @@ class PlaybackService : MediaSessionService() {
 
     private fun pushWidgetUpdate() {
         val player = activePlayer ?: return
-        val metadata = player.currentMediaItem?.mediaMetadata
+        val currentItem = player.currentMediaItem
+        val metadata = currentItem?.mediaMetadata
         val title = metadata?.title?.toString().orEmpty()
         val artist = metadata?.artist?.toString().orEmpty()
         val isPlaying = player.isPlaying
         val artworkUri = metadata?.artworkUri
+        val mediaUri = currentItem?.localConfiguration?.uri
         val positionMs = player.currentPosition.coerceAtLeast(0L)
         val durationMs = if (player.duration != C.TIME_UNSET) player.duration.coerceAtLeast(0L) else 0L
         val totalTracks = player.mediaItemCount
@@ -163,7 +165,8 @@ class PlaybackService : MediaSessionService() {
                 trackIndex = trackIndex,
                 totalTracks = totalTracks,
                 isShuffleOn = isShuffleOn,
-                repeatMode = repeatMode
+                repeatMode = repeatMode,
+                mediaUri = mediaUri
             )
         }
     }
