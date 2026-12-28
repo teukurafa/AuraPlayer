@@ -130,6 +130,7 @@ fun PlayerScreen(
     var showCrossfadeSheet by remember { mutableStateOf(false) }
 
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showDrivingMode by remember { mutableStateOf(false) }
     var showEffectSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
     var showRingtoneMaker by remember { mutableStateOf(false) }
@@ -788,6 +789,15 @@ fun PlayerScreen(
                                                 )
                                             }
                                         }
+                                    }
+
+                                    // Mode Berkendara (plug-and-play)
+                                    IconButton(onClick = { showDrivingMode = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.DirectionsCar,
+                                            contentDescription = "Mode Berkendara",
+                                            tint = if (showDrivingMode) primaryColor else mutedColor
+                                        )
                                     }
 
                                     // Potong / Ringtone Maker (muncul halus hanya saat audio aktif)
@@ -1449,6 +1459,13 @@ fun PlayerScreen(
             onSaved = { msg ->
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
+        )
+    }
+
+    if (showDrivingMode) {
+        DrivingModeOverlay(
+            controller = controller,
+            onDismiss = { showDrivingMode = false }
         )
     }
 }
