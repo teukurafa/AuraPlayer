@@ -14,12 +14,15 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Size
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
+import java.io.File
 
 class AuraWidgetProvider : AppWidgetProvider() {
 
@@ -35,13 +38,14 @@ class AuraWidgetProvider : AppWidgetProvider() {
             ?: context.getString(R.string.widget_tap_to_open)
         val isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false)
         val artworkUriStr = prefs.getString(KEY_ARTWORK_URI, null)
+        val mediaUriStr = prefs.getString(KEY_MEDIA_URI, null)
         val positionMs = prefs.getLong(KEY_POSITION_MS, 0L)
         val durationMs = prefs.getLong(KEY_DURATION_MS, 0L)
         val trackIndex = prefs.getInt(KEY_TRACK_INDEX, 0)
         val totalTracks = prefs.getInt(KEY_TOTAL_TRACKS, 0)
         val isShuffleOn = prefs.getBoolean(KEY_SHUFFLE, false)
         val repeatMode = prefs.getInt(KEY_REPEAT_MODE, 0)
-        val bitmap = artworkUriStr?.let { loadRoundedArtwork(context, it) }
+        val bitmap = loadRoundedArtwork(context, artworkUriStr, mediaUriStr)
 
         appWidgetIds.forEach { widgetId ->
             val views = buildRemoteViews(
@@ -99,6 +103,7 @@ class AuraWidgetProvider : AppWidgetProvider() {
         private const val KEY_ARTIST = "widget_artist"
         private const val KEY_IS_PLAYING = "widget_is_playing"
         private const val KEY_ARTWORK_URI = "widget_artwork_uri"
+        private const val KEY_MEDIA_URI = "widget_media_uri"
         private const val KEY_POSITION_MS = "widget_position_ms"
         private const val KEY_DURATION_MS = "widget_duration_ms"
         private const val KEY_TRACK_INDEX = "widget_track_index"
@@ -117,11 +122,13 @@ class AuraWidgetProvider : AppWidgetProvider() {
             trackIndex: Int = 0,
             totalTracks: Int = 0,
             isShuffleOn: Boolean = false,
-            repeatMode: Int = 0
+            repeatMode: Int = 0,
+            mediaUri: Uri? = null
         ) {
             val safeTitle = title.ifBlank { context.getString(R.string.widget_no_track) }
             val safeArtist = artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
             val artworkStr = artworkUri?.toString()
+            val mediaStr = mediaUri?.toString()
             val safePos = positionMs.coerceAtLeast(0L)
             val safeDur = durationMs.coerceAtLeast(0L)
 
@@ -130,6 +137,7 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 .putString(KEY_ARTIST, safeArtist)
                 .putBoolean(KEY_IS_PLAYING, isPlaying)
                 .putString(KEY_ARTWORK_URI, artworkStr)
+                .putString(KEY_MEDIA_URI, mediaStr)
                 .putLong(KEY_POSITION_MS, safePos)
                 .putLong(KEY_DURATION_MS, safeDur)
                 .putInt(KEY_TRACK_INDEX, trackIndex.coerceAtLeast(0))
@@ -143,7 +151,7 @@ class AuraWidgetProvider : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(component)
             if (ids.isEmpty()) return
 
-            val bitmap = artworkStr?.let { loadRoundedArtwork(context, it) }
+            val bitmap = loadRoundedArtwork(context, artworkStr, mediaStr)
             val views = buildRemoteViews(
                 context = context,
                 title = safeTitle,
@@ -181,16 +189,13 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
             )
 
-            // Penghitung lagu (contoh: 30/594)
             val counterText = if (totalTracks > 0) "$trackIndex/$totalTracks" else "0/0"
             views.setTextViewText(R.id.widget_track_counter, counterText)
 
-            // Waktu berjalan live (Chronometer) + total durasi
             val baseTime = SystemClock.elapsedRealtime() - positionMs.coerceAtLeast(0L)
             views.setChronometer(R.id.widget_chronometer, baseTime, null, isPlaying)
             views.setTextViewText(R.id.widget_time_total, " / ${formatWidgetTime(durationMs)}")
 
-            // Warna status Repeat & Shuffle + indikator angka "1" saat Repeat One
             val repeatActive = repeatMode != 0
             val isRepeatOne = repeatMode == 1
             views.setInt(
@@ -280,28 +285,18 @@ class AuraWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun loadRoundedArtwork(context: Context, uriString: String): Bitmap? {
+        private fun loadRoundedArtwork(
+            context: Context,
+            artworkUriString: String?,
+            mediaUriString: String?
+        ): Bitmap? {
+            val raw = decodeFromArtworkUri(context, artworkUriString)
+                ?: decodeEmbeddedFromMediaUri(context, mediaUriString)
+                ?: return null
+
             return runCatching {
-                val uri = Uri.parse(uriString)
-                val targetSize = 180
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, bounds)
-                }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-                var sampleSize = 1
-                while ((bounds.outWidth / sampleSize) > targetSize * 2 ||
-                    (bounds.outHeight / sampleSize) > targetSize * 2
-                ) {
-                    sampleSize *= 2
-                }
-                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, opts)
-                } ?: return null
-
                 val size = minOf(raw.width, raw.height)
+                if (size <= 0) return null
                 val x = (raw.width - size) / 2
                 val y = (raw.height - size) / 2
                 val squared = Bitmap.createBitmap(raw, x, y, size, size)
@@ -317,6 +312,98 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 canvas.drawBitmap(squared, rect, rect, paint)
                 output
             }.getOrNull()
+        }
+
+        private fun decodeFromArtworkUri(context: Context, uriString: String?): Bitmap? {
+            if (uriString.isNullOrBlank()) return null
+            val targetSize = 180
+            val uri = Uri.parse(uriString)
+
+            // 1. Jika skema file://, baca langsung dari path file
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                val file = File(uri.path!!)
+                if (file.exists()) {
+                    return runCatching {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(file.absolutePath, bounds)
+                        val opts = BitmapFactory.Options().apply {
+                            inSampleSize = calculateInSampleSize(bounds, targetSize)
+                        }
+                        BitmapFactory.decodeFile(file.absolutePath, opts)
+                    }.getOrNull()
+                }
+            }
+
+            // 2. Coba openInputStream untuk content://
+            val fromStream = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = calculateInSampleSize(bounds, targetSize)
+                }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            }.getOrNull()
+            if (fromStream != null) return fromStream
+
+            // 3. Fallback Scoped Storage Android 10+ (API 29+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return runCatching {
+                    context.contentResolver.loadThumbnail(uri, Size(targetSize, targetSize), null)
+                }.getOrNull()
+            }
+
+            return null
+        }
+
+        private fun decodeEmbeddedFromMediaUri(context: Context, mediaUriString: String?): Bitmap? {
+            if (mediaUriString.isNullOrBlank()) return null
+            val targetSize = 180
+            val uri = Uri.parse(mediaUriString)
+
+            // Fallback loadThumbnail untuk URI media langsung di Android 10+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
+                val thumb = runCatching {
+                    context.contentResolver.loadThumbnail(uri, Size(targetSize, targetSize), null)
+                }.getOrNull()
+                if (thumb != null) return thumb
+            }
+
+            // Ekstrak embedded picture (atau frame video) lewat MediaMetadataRetriever
+            val retriever = MediaMetadataRetriever()
+            return try {
+                retriever.setDataSource(context, uri)
+                val embedded = retriever.embeddedPicture
+                if (embedded != null && embedded.isNotEmpty()) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(embedded, 0, embedded.size, bounds)
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = calculateInSampleSize(bounds, targetSize)
+                    }
+                    BitmapFactory.decodeByteArray(embedded, 0, embedded.size, opts)
+                } else {
+                    retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+
+        private fun calculateInSampleSize(bounds: BitmapFactory.Options, targetSize: Int): Int {
+            var sampleSize = 1
+            while ((bounds.outWidth / sampleSize) > targetSize * 2 ||
+                (bounds.outHeight / sampleSize) > targetSize * 2
+            ) {
+                sampleSize *= 2
+            }
+            return sampleSize
         }
     }
 }
