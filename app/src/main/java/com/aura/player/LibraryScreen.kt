@@ -3,6 +3,7 @@ package com.aura.player
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -20,8 +21,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -33,9 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +60,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private enum class LibraryTab(@StringRes val titleResId: Int) {
     SEMUA(R.string.lib_tab_all),
@@ -71,6 +79,20 @@ private data class MediaGroup(
     val subtitle: String,
     val representativeMedia: ScannedMedia?,
     val items: List<ScannedMedia>
+)
+
+private data class ExtendedMediaInfo(
+    val fileName: String,
+    val displayPath: String,
+    val format: String,
+    val mimeType: String?,
+    val genre: String?,
+    val year: String?,
+    val trackNumber: String?,
+    val bitrateKbps: Int?,
+    val sampleRateHz: Int?,
+    val resolution: String?,
+    val dateModified: String?
 )
 
 @StringRes
@@ -143,6 +165,7 @@ fun LibraryScreen(
     var isLoadingFolders by remember { mutableStateOf(false) }
     var excludedFolders by remember { mutableStateOf(FolderFilterPrefs.getExcludedFolders(context)) }
 
+    var infoMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var editingLyricsMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var ringtoneMedia by remember { mutableStateOf<ScannedMedia?>(null) }
@@ -1207,6 +1230,15 @@ fun LibraryScreen(
                                     modifier = Modifier.background(surfaceColor)
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text("Informasi", color = onSurfaceColor) },
+                                        leadingIcon = { Icon(Icons.Default.Info, null, tint = primaryColor) },
+                                        onClick = {
+                                            infoMedia = media
+                                            expandedMenuId = null
+                                        }
+                                    )
+                                    HorizontalDivider(color = dividerColor)
+                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.lib_menu_play_next), color = onSurfaceColor) },
                                         leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = onSurfaceColor) },
                                         onClick = {
@@ -1318,6 +1350,18 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    infoMedia?.let { media ->
+        MediaInfoDialog(
+            media = media,
+            onDismiss = { infoMedia = null },
+            onCopyPath = { copiedPath ->
+                scope.launch {
+                    snackbarHostState.showSnackbar("Lokasi file disalin: $copiedPath")
+                }
+            }
+        )
     }
 
     if (showFilterDialog) {
@@ -1665,6 +1709,230 @@ fun LibraryScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun MediaInfoDialog(
+    media: ScannedMedia,
+    onDismiss: () -> Unit,
+    onCopyPath: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val dividerColor = onSurfaceColor.copy(alpha = 0.12f)
+
+    var info by remember(media.uri) { mutableStateOf<ExtendedMediaInfo?>(null) }
+    var isLoadingInfo by remember(media.uri) { mutableStateOf(true) }
+
+    LaunchedEffect(media.uri) {
+        isLoadingInfo = true
+        info = withContext(Dispatchers.IO) {
+            val file = File(media.path)
+            val fileName = file.name.ifBlank { media.title }
+            val ext = file.extension.uppercase(Locale.getDefault()).ifBlank {
+                if (media.isVideo) "VIDEO" else "AUDIO"
+            }
+            val displayPath = media.path
+                .replace("/storage/emulated/0", "Internal")
+                .ifBlank { media.uri }
+
+            val dateFormatter = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+            val dateModifiedStr = when {
+                file.exists() && file.lastModified() > 0L -> dateFormatter.format(Date(file.lastModified()))
+                media.dateAdded > 0L -> {
+                    val millis = if (media.dateAdded < 10_000_000_000L) media.dateAdded * 1000L else media.dateAdded
+                    dateFormatter.format(Date(millis))
+                }
+                else -> null
+            }
+
+            var mime: String? = null
+            var genre: String? = null
+            var year: String? = null
+            var trackNumber: String? = null
+            var bitrateKbps: Int? = null
+            var sampleRateHz: Int? = null
+            var resolution: String? = null
+
+            val retriever = MediaMetadataRetriever()
+            try {
+                if (file.exists() && file.canRead()) {
+                    retriever.setDataSource(file.absolutePath)
+                } else {
+                    retriever.setDataSource(context, Uri.parse(media.uri))
+                }
+                mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                    ?.takeIf { it.isNotBlank() }
+                year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                    ?.takeIf { it.isNotBlank() && it != "0" }
+                trackNumber = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+                    ?.takeIf { it.isNotBlank() && it != "0" }
+                bitrateKbps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+                    ?.let { (it / 1000L).toInt() }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    sampleRateHz = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+                        ?.toIntOrNull()
+                        ?.takeIf { it > 0 }
+                }
+
+                if (media.isVideo) {
+                    val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    if (!w.isNullOrBlank() && !h.isNullOrBlank()) {
+                        resolution = "${w} × ${h} px"
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                runCatching { retriever.release() }
+            }
+
+            ExtendedMediaInfo(
+                fileName = fileName,
+                displayPath = displayPath,
+                format = ext,
+                mimeType = mime,
+                genre = genre,
+                year = year,
+                trackNumber = trackNumber,
+                bitrateKbps = bitrateKbps,
+                sampleRateHz = sampleRateHz,
+                resolution = resolution,
+                dateModified = dateModifiedStr
+            )
+        }
+        isLoadingInfo = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = surfaceColor,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Info, contentDescription = null, tint = primaryColor)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Informasi File",
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            if (isLoadingInfo && info == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = primaryColor)
+                }
+            } else {
+                val data = info!!
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MediaInfoRow("Judul", media.title, onSurfaceColor, mutedColor)
+                    MediaInfoRow("Artis", media.artist.ifBlank { "-" }, onSurfaceColor, mutedColor)
+                    MediaInfoRow("Album", media.album.ifBlank { "-" }, onSurfaceColor, mutedColor)
+                    data.genre?.let { MediaInfoRow("Genre", it, onSurfaceColor, mutedColor) }
+                    data.year?.let { MediaInfoRow("Tahun", it, onSurfaceColor, mutedColor) }
+                    data.trackNumber?.let { MediaInfoRow("Track", it, onSurfaceColor, mutedColor) }
+
+                    HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
+
+                    MediaInfoRow("Durasi", formatInfoDuration(media.durationMs), onSurfaceColor, mutedColor)
+                    MediaInfoRow("Ukuran File", formatSize(media.sizeBytes), onSurfaceColor, mutedColor)
+                    MediaInfoRow(
+                        "Format",
+                        if (!data.mimeType.isNullOrBlank()) "${data.format} (${data.mimeType})" else data.format,
+                        onSurfaceColor,
+                        mutedColor
+                    )
+                    data.bitrateKbps?.let { MediaInfoRow("Bitrate", "$it kbps", onSurfaceColor, mutedColor) }
+                    data.sampleRateHz?.let { MediaInfoRow("Sample Rate", "$it Hz", onSurfaceColor, mutedColor) }
+                    data.resolution?.let { MediaInfoRow("Resolusi", it, onSurfaceColor, mutedColor) }
+                    data.dateModified?.let { MediaInfoRow("Tanggal", it, onSurfaceColor, mutedColor) }
+
+                    HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
+
+                    MediaInfoRow("Nama File", data.fileName, onSurfaceColor, mutedColor)
+                    MediaInfoRow("Lokasi File", data.displayPath, onSurfaceColor, mutedColor)
+                }
+            }
+        },
+        dismissButton = {
+            info?.let { data ->
+                TextButton(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(data.displayPath))
+                        onCopyPath(data.displayPath)
+                    }
+                ) {
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Salin Lokasi", color = primaryColor)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup", color = onSurfaceColor, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun MediaInfoRow(
+    label: String,
+    value: String,
+    valueColor: Color,
+    labelColor: Color
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            color = labelColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 13.sp
+        )
+    }
+}
+
+private fun formatInfoDuration(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hours > 0L) {
+        String.format(Locale.getDefault(), "%d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(Locale.getDefault(), "%02d:%02d", mins, secs)
     }
 }
 
