@@ -9,13 +9,16 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
-import kotlin.math.abs
 
 class AuraWidgetProvider : AppWidgetProvider() {
 
@@ -33,11 +36,25 @@ class AuraWidgetProvider : AppWidgetProvider() {
         val artworkUriStr = prefs.getString(KEY_ARTWORK_URI, null)
         val positionMs = prefs.getLong(KEY_POSITION_MS, 0L)
         val durationMs = prefs.getLong(KEY_DURATION_MS, 0L)
-        val bitmap = artworkUriStr?.let { loadScaledArtwork(context, it) }
+        val trackIndex = prefs.getInt(KEY_TRACK_INDEX, 0)
+        val totalTracks = prefs.getInt(KEY_TOTAL_TRACKS, 0)
+        val isShuffleOn = prefs.getBoolean(KEY_SHUFFLE, false)
+        val repeatMode = prefs.getInt(KEY_REPEAT_MODE, 0)
+        val bitmap = artworkUriStr?.let { loadRoundedArtwork(context, it) }
 
         appWidgetIds.forEach { widgetId ->
             val views = buildRemoteViews(
-                context, title, artist, isPlaying, bitmap, positionMs, durationMs
+                context = context,
+                title = title,
+                artist = artist,
+                isPlaying = isPlaying,
+                artworkBitmap = bitmap,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                trackIndex = trackIndex,
+                totalTracks = totalTracks,
+                isShuffleOn = isShuffleOn,
+                repeatMode = repeatMode
             )
             appWidgetManager.updateAppWidget(widgetId, views)
         }
@@ -50,7 +67,9 @@ class AuraWidgetProvider : AppWidgetProvider() {
             ACTION_WIDGET_NEXT,
             ACTION_WIDGET_PREV,
             ACTION_WIDGET_REWIND_10,
-            ACTION_WIDGET_FORWARD_10 -> {
+            ACTION_WIDGET_FORWARD_10,
+            ACTION_WIDGET_REPEAT,
+            ACTION_WIDGET_SHUFFLE -> {
                 val serviceIntent = Intent(context, PlaybackService::class.java).apply {
                     action = intent.action
                 }
@@ -71,6 +90,8 @@ class AuraWidgetProvider : AppWidgetProvider() {
         const val ACTION_WIDGET_PREV = "com.aura.player.ACTION_WIDGET_PREV"
         const val ACTION_WIDGET_REWIND_10 = "com.aura.player.ACTION_WIDGET_REWIND_10"
         const val ACTION_WIDGET_FORWARD_10 = "com.aura.player.ACTION_WIDGET_FORWARD_10"
+        const val ACTION_WIDGET_REPEAT = "com.aura.player.ACTION_WIDGET_REPEAT"
+        const val ACTION_WIDGET_SHUFFLE = "com.aura.player.ACTION_WIDGET_SHUFFLE"
 
         private const val WIDGET_PREFS = "aura_widget_prefs"
         private const val KEY_TITLE = "widget_title"
@@ -79,6 +100,10 @@ class AuraWidgetProvider : AppWidgetProvider() {
         private const val KEY_ARTWORK_URI = "widget_artwork_uri"
         private const val KEY_POSITION_MS = "widget_position_ms"
         private const val KEY_DURATION_MS = "widget_duration_ms"
+        private const val KEY_TRACK_INDEX = "widget_track_index"
+        private const val KEY_TOTAL_TRACKS = "widget_total_tracks"
+        private const val KEY_SHUFFLE = "widget_shuffle"
+        private const val KEY_REPEAT_MODE = "widget_repeat_mode"
 
         fun updateAllWidgets(
             context: Context,
@@ -87,7 +112,11 @@ class AuraWidgetProvider : AppWidgetProvider() {
             isPlaying: Boolean,
             artworkUri: Uri?,
             positionMs: Long = 0L,
-            durationMs: Long = 0L
+            durationMs: Long = 0L,
+            trackIndex: Int = 0,
+            totalTracks: Int = 0,
+            isShuffleOn: Boolean = false,
+            repeatMode: Int = 0
         ) {
             val safeTitle = title.ifBlank { context.getString(R.string.widget_no_track) }
             val safeArtist = artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
@@ -102,6 +131,10 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 .putString(KEY_ARTWORK_URI, artworkStr)
                 .putLong(KEY_POSITION_MS, safePos)
                 .putLong(KEY_DURATION_MS, safeDur)
+                .putInt(KEY_TRACK_INDEX, trackIndex.coerceAtLeast(0))
+                .putInt(KEY_TOTAL_TRACKS, totalTracks.coerceAtLeast(0))
+                .putBoolean(KEY_SHUFFLE, isShuffleOn)
+                .putInt(KEY_REPEAT_MODE, repeatMode)
                 .apply()
 
             val manager = AppWidgetManager.getInstance(context)
@@ -109,9 +142,19 @@ class AuraWidgetProvider : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(component)
             if (ids.isEmpty()) return
 
-            val bitmap = artworkStr?.let { loadScaledArtwork(context, it) }
+            val bitmap = artworkStr?.let { loadRoundedArtwork(context, it) }
             val views = buildRemoteViews(
-                context, safeTitle, safeArtist, isPlaying, bitmap, safePos, safeDur
+                context = context,
+                title = safeTitle,
+                artist = safeArtist,
+                isPlaying = isPlaying,
+                artworkBitmap = bitmap,
+                positionMs = safePos,
+                durationMs = safeDur,
+                trackIndex = trackIndex,
+                totalTracks = totalTracks,
+                isShuffleOn = isShuffleOn,
+                repeatMode = repeatMode
             )
             ids.forEach { manager.updateAppWidget(it, views) }
         }
@@ -123,7 +166,11 @@ class AuraWidgetProvider : AppWidgetProvider() {
             isPlaying: Boolean,
             artworkBitmap: Bitmap?,
             positionMs: Long,
-            durationMs: Long
+            durationMs: Long,
+            trackIndex: Int,
+            totalTracks: Int,
+            isShuffleOn: Boolean,
+            repeatMode: Int
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_aura_player)
             views.setTextViewText(R.id.widget_title, title)
@@ -133,17 +180,27 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
             )
 
-            val fraction = if (durationMs > 0L) {
-                (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-            } else 0f
+            // Penghitung lagu (contoh: 30/594)
+            val counterText = if (totalTracks > 0) "$trackIndex/$totalTracks" else "0/0"
+            views.setTextViewText(R.id.widget_track_counter, counterText)
 
-            views.setProgressBar(R.id.widget_progress, 1000, (fraction * 1000f).toInt(), false)
-            views.setTextViewText(R.id.widget_time_current, formatWidgetTime(positionMs))
-            views.setTextViewText(R.id.widget_time_total, formatWidgetTime(durationMs))
+            // Waktu berjalan live (Chronometer) + total durasi
+            val baseTime = SystemClock.elapsedRealtime() - positionMs.coerceAtLeast(0L)
+            views.setChronometer(R.id.widget_chronometer, baseTime, null, isPlaying)
+            views.setTextViewText(R.id.widget_time_total, " / ${formatWidgetTime(durationMs)}")
 
-            // Render visualizer waveform ringan (hemat baterai) mengikuti progres lagu
-            val waveBitmap = generateWaveformBitmap(title, fraction, isPlaying)
-            views.setImageViewBitmap(R.id.widget_visualizer, waveBitmap)
+            // Warna status Repeat & Shuffle
+            val repeatActive = repeatMode != 0
+            views.setInt(
+                R.id.widget_btn_repeat,
+                "setColorFilter",
+                if (repeatActive) 0xFF00E5FF.toInt() else 0x99FFFFFF.toInt()
+            )
+            views.setInt(
+                R.id.widget_btn_shuffle,
+                "setColorFilter",
+                if (isShuffleOn) 0xFF00E5FF.toInt() else 0x99FFFFFF.toInt()
+            )
 
             if (artworkBitmap != null) {
                 views.setImageViewBitmap(R.id.widget_cover, artworkBitmap)
@@ -183,42 +240,15 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 R.id.widget_btn_fwd10,
                 createActionPendingIntent(context, ACTION_WIDGET_FORWARD_10, 105)
             )
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_repeat,
+                createActionPendingIntent(context, ACTION_WIDGET_REPEAT, 106)
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_shuffle,
+                createActionPendingIntent(context, ACTION_WIDGET_SHUFFLE, 107)
+            )
             return views
-        }
-
-        private fun generateWaveformBitmap(
-            seedText: String,
-            progressFraction: Float,
-            isPlaying: Boolean
-        ): Bitmap {
-            val width = 320
-            val height = 32
-            val barCount = 36
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-
-            val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isPlaying) Color.parseColor("#00E5FF") else Color.parseColor("#8000E5FF")
-            }
-            val inactivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#44FFFFFF")
-            }
-
-            val step = width.toFloat() / barCount
-            val barWidth = (step * 0.56f).coerceAtLeast(3f)
-            val seed = seedText.hashCode()
-            val activeCutoff = (barCount * progressFraction).toInt()
-
-            for (i in 0 until barCount) {
-                val hash = abs((seed * 31 + i * 97) xor (i * 13)) % 100
-                val norm = 0.22f + (hash / 100f) * 0.78f
-                val barHeight = (height * norm).coerceAtLeast(4f)
-                val left = i * step + (step - barWidth) / 2f
-                val top = (height - barHeight) / 2f
-                val paint = if (i <= activeCutoff && progressFraction > 0f) activePaint else inactivePaint
-                canvas.drawRoundRect(left, top, left + barWidth, top + barHeight, 3f, 3f, paint)
-            }
-            return bitmap
         }
 
         private fun formatWidgetTime(ms: Long): String {
@@ -244,10 +274,10 @@ class AuraWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun loadScaledArtwork(context: Context, uriString: String): Bitmap? {
+        private fun loadRoundedArtwork(context: Context, uriString: String): Bitmap? {
             return runCatching {
                 val uri = Uri.parse(uriString)
-                val targetSize = 144
+                val targetSize = 180
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, bounds)
@@ -261,9 +291,25 @@ class AuraWidgetProvider : AppWidgetProvider() {
                     sampleSize *= 2
                 }
                 val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                context.contentResolver.openInputStream(uri)?.use { stream ->
+                val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, opts)
-                }
+                } ?: return null
+
+                val size = minOf(raw.width, raw.height)
+                val x = (raw.width - size) / 2
+                val y = (raw.height - size) / 2
+                val squared = Bitmap.createBitmap(raw, x, y, size, size)
+                val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(output)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val rect = Rect(0, 0, size, size)
+                val rectF = RectF(rect)
+                val radius = size * 0.28f
+
+                canvas.drawRoundRect(rectF, radius, radius, paint)
+                paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+                canvas.drawBitmap(squared, rect, rect, paint)
+                output
             }.getOrNull()
         }
     }
