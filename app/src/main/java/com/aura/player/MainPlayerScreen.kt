@@ -131,6 +131,7 @@ fun PlayerScreen(
 
     var showEffectSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
+    var showRingtoneMaker by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
 
     // State Lirik Otomatis (.lrc / Embedded / .txt / DB) & Sync Offset
@@ -737,6 +738,21 @@ fun PlayerScreen(
                                             stringResource(R.string.action_lyrics),
                                             tint = if (lyricLines.isNotEmpty()) primaryColor else onBgColor
                                         )
+                                    }
+
+                                    // Potong / Ringtone Maker (muncul halus hanya saat audio aktif)
+                                    AnimatedVisibility(
+                                        visible = hasMedia && !isVideo && currentMediaUri != null,
+                                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                    ) {
+                                        IconButton(onClick = { showRingtoneMaker = true }) {
+                                            Icon(
+                                                Icons.Default.ContentCut,
+                                                stringResource(R.string.ringtone_menu_title),
+                                                tint = onBgColor
+                                            )
+                                        }
                                     }
 
                                     // PiP di ujung kanan: muncul halus hanya saat video aktif tanpa menggeser ikon lain
@@ -1359,6 +1375,18 @@ fun PlayerScreen(
             onSaved = {
                 showLyricsEditor = false
                 scope.launch { reloadLyricsAuto(forceExternal = false) }
+            }
+        )
+    }
+
+    if (showRingtoneMaker && currentMediaUri != null && !isVideo) {
+        RingtoneMakerDialog(
+            mediaUri = Uri.parse(currentMediaUri!!),
+            title = currentTitle,
+            durationMs = duration,
+            onDismiss = { showRingtoneMaker = false },
+            onSaved = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )
     }
