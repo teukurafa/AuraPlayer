@@ -121,6 +121,7 @@ fun LibraryScreen(
     var allMediaList by remember { mutableStateOf(cachedInitial) }
     var isLoading by remember { mutableStateOf(cachedInitial.isEmpty()) }
     var isRefreshing by remember { mutableStateOf(false) }
+    var refreshStatusText by remember { mutableStateOf("Sedang memindai media baru...") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var selectedTab by remember {
@@ -146,6 +147,7 @@ fun LibraryScreen(
     var editingLyricsMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var ringtoneMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var deletingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
+    var pendingDeleteMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var addingToPlaylistMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var expandedMenuId by remember { mutableStateOf<Long?>(null) }
 
@@ -235,6 +237,38 @@ fun LibraryScreen(
                 mediaWithLyrics = lrcSet
                 mediaWithSubtitle = subSet
             }
+        }
+    }
+
+    // Hapus satu item langsung dari daftar, cache, badge, dan antrean pemutar (tanpa scan ulang)
+    fun removeDeletedMediaLocally(target: ScannedMedia) {
+        val updatedList = allMediaList.filterNot { it.uri == target.uri && it.id == target.id }
+        allMediaList = updatedList
+        mediaWithLyrics = mediaWithLyrics - target.uri
+        mediaWithSubtitle = mediaWithSubtitle - target.uri
+
+        if (lastPlayedUri == target.uri) {
+            lastPlayedUri = null
+            prefs.edit().remove("last_played_uri").apply()
+        }
+
+        // Bersihkan juga dari antrean pemutar aktif jika lagu yang dihapus sedang ada di queue
+        controller?.let { ctrl ->
+            for (i in ctrl.mediaItemCount - 1 downTo 0) {
+                val itemUri = ctrl.getMediaItemAt(i).localConfiguration?.uri?.toString()
+                if (itemUri == target.uri) {
+                    ctrl.removeMediaItem(i)
+                }
+            }
+        }
+
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                MediaCache.save(context, updatedList)
+                val fp = LibraryBadgeCache.computeFingerprint(updatedList)
+                LibraryBadgeCache.save(context, mediaWithLyrics, mediaWithSubtitle, fp)
+            }
+            snackbarHostState.showSnackbar(context.getString(R.string.lib_delete_success))
         }
     }
 
@@ -444,8 +478,10 @@ fun LibraryScreen(
         }
     }
 
+    // Full scan (dipakai saat pustaka masih kosong atau filter folder berubah)
     fun performManualScan() {
         isRefreshing = true
+        refreshStatusText = "Sedang memindai seluruh media..."
         errorMessage = null
         scope.launch {
             try {
@@ -468,12 +504,75 @@ fun LibraryScreen(
         }
     }
 
+    // Scan inkremental untuk tombol Refresh pojok kanan atas (cepat & beri laporan hasil)
+    fun performIncrementalScan() {
+        if (isRefreshing) return
+        val lastScanTime = MediaCache.getLastScanTime(context)
+        if (allMediaList.isEmpty() || lastScanTime <= 0L) {
+            performManualScan()
+            return
+        }
+
+        isRefreshing = true
+        refreshStatusText = "Sedang memindai media baru... mohon tunggu sebentar."
+        errorMessage = null
+
+        scope.launch {
+            try {
+                val (cleanedExisting, removedCount) = withContext(Dispatchers.IO) {
+                    val kept = allMediaList.filter { item ->
+                        item.path.isBlank() || File(item.path).exists()
+                    }
+                    kept to (allMediaList.size - kept.size)
+                }
+
+                val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
+                val existingUris = cleanedExisting.map { it.uri }.toSet()
+                val uniqueNew = newMedia.filterNot { it.uri in existingUris }
+
+                val updatedList = if (uniqueNew.isNotEmpty()) {
+                    cleanedExisting + uniqueNew
+                } else {
+                    cleanedExisting
+                }
+
+                if (uniqueNew.isNotEmpty() || removedCount > 0) {
+                    allMediaList = updatedList
+                    MediaCache.save(context, updatedList)
+                    refreshMediaBadgesFast(updatedList)
+                }
+
+                val summaryMessage = when {
+                    uniqueNew.isNotEmpty() && removedCount > 0 ->
+                        "Scan selesai: ${uniqueNew.size} media baru ditambahkan, $removedCount file dihapus dibersihkan."
+                    uniqueNew.isNotEmpty() ->
+                        "Scan selesai: ${uniqueNew.size} media baru ditemukan."
+                    removedCount > 0 ->
+                        "Scan selesai: $removedCount file lama dibersihkan, tidak ada media baru."
+                    else ->
+                        "Scan selesai: tidak ada media baru."
+                }
+                snackbarHostState.showSnackbar(summaryMessage)
+            } catch (e: Exception) {
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.lib_scan_error, e.message ?: "")
+                )
+            } finally {
+                isLoading = false
+                isRefreshing = false
+            }
+        }
+    }
+
     fun performFastSync() {
         val lastScanTime = MediaCache.getLastScanTime(context)
         val currentFp = LibraryBadgeCache.computeFingerprint(allMediaList)
         val needsBadgeScan = initialBadges == null || initialBadges.mediaFingerprint != currentFp
 
         isRefreshing = needsBadgeScan
+        if (needsBadgeScan) {
+            refreshStatusText = "Menyinkronkan info lirik & subtitle..."
+        }
         scope.launch {
             try {
                 if (needsBadgeScan && allMediaList.isNotEmpty()) {
@@ -513,17 +612,15 @@ fun LibraryScreen(
     val deleteRequestLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            scope.launch {
-                snackbarHostState.showSnackbar(context.getString(R.string.lib_delete_success))
-                performManualScan()
-            }
+        val target = pendingDeleteMedia
+        pendingDeleteMedia = null
+        if (result.resultCode == Activity.RESULT_OK && target != null) {
+            removeDeletedMediaLocally(target)
         } else {
             scope.launch {
                 snackbarHostState.showSnackbar(context.getString(R.string.lib_delete_cancelled))
             }
         }
-        deletingMedia = null
     }
 
     val manualFilePicker = rememberLauncherForActivityResult(
@@ -650,12 +747,23 @@ fun LibraryScreen(
                             tint = onBackgroundColor
                         )
                     }
-                    IconButton(onClick = { performManualScan() }) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            stringResource(R.string.lib_scan_manual_cd),
-                            tint = onBackgroundColor
-                        )
+                    IconButton(
+                        onClick = { performIncrementalScan() },
+                        enabled = !isRefreshing && !isLoading
+                    ) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = primaryColor,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                Icons.Default.Refresh,
+                                stringResource(R.string.lib_scan_manual_cd),
+                                tint = onBackgroundColor
+                            )
+                        }
                     }
                     IconButton(onClick = { showFilterDialog = true }) {
                         Icon(
@@ -703,6 +811,47 @@ fun LibraryScreen(
         containerColor = backgroundColor
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+
+            // Banner status aktif saat scan manual/inkremental berjalan
+            if (isRefreshing && !isLoading) {
+                Surface(
+                    color = primaryColor.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = primaryColor,
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = refreshStatusText,
+                                color = onBackgroundColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp),
+                            color = primaryColor,
+                            trackColor = Color.Transparent
+                        )
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = searchQuery,
@@ -796,14 +945,6 @@ fun LibraryScreen(
                         else -> stringResource(R.string.lib_count_media, displayedMediaItems.size)
                     }
                     Text(countLabel, color = mutedColor, fontSize = 12.sp)
-                    if (isRefreshing) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            color = primaryColor,
-                            strokeWidth = 1.5.dp
-                        )
-                    }
                 }
 
                 if (!isGroupView && displayedMediaItems.isNotEmpty()) {
@@ -1427,7 +1568,7 @@ fun LibraryScreen(
                 ringtoneMedia = null
                 scope.launch {
                     snackbarHostState.showSnackbar(msg)
-                    performFastSync()
+                    performIncrementalScan()
                 }
             }
         )
@@ -1475,6 +1616,8 @@ fun LibraryScreen(
                             try {
                                 val targetUri = Uri.parse(media.uri)
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && media.uri.startsWith("content://")) {
+                                    pendingDeleteMedia = media
+                                    deletingMedia = null
                                     val pendingIntent = MediaStore.createDeleteRequest(
                                         context.contentResolver,
                                         listOf(targetUri)
@@ -1498,11 +1641,11 @@ fun LibraryScreen(
                                             null
                                         )
                                     }
-                                    snackbarHostState.showSnackbar(context.getString(R.string.lib_delete_success))
-                                    performManualScan()
                                     deletingMedia = null
+                                    removeDeletedMediaLocally(media)
                                 }
                             } catch (e: Exception) {
+                                pendingDeleteMedia = null
                                 errorMessage = context.getString(R.string.lib_delete_error, e.message ?: "")
                                 deletingMedia = null
                             }
