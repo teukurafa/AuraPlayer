@@ -129,6 +129,7 @@ fun PlayerScreen(
     var fadeSmoothCurve by remember { mutableStateOf(true) }
     var showCrossfadeSheet by remember { mutableStateOf(false) }
 
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showEffectSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
     var showRingtoneMaker by remember { mutableStateOf(false) }
@@ -175,6 +176,21 @@ fun PlayerScreen(
         controller?.sendCustomCommand(SessionCommand("SET_FADE_CONFIG", Bundle.EMPTY), args)
         scope.launch {
             auraPrefs.setFadeConfig(safeIn, safeOut, newSmooth)
+        }
+    }
+
+    fun applySleepTimer(minutes: Int, label: String) {
+        val args = Bundle().apply { putInt("minutes", minutes) }
+        controller?.sendCustomCommand(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY), args)
+        scope.launch {
+            auraPrefs.setSleepTimerMinutes(minutes)
+            snackbarHostState.showSnackbar(
+                if (minutes != 0) {
+                    context.getString(R.string.sleep_set_msg, label)
+                } else {
+                    context.getString(R.string.sleep_off_msg)
+                }
+            )
         }
     }
 
@@ -619,6 +635,12 @@ fun PlayerScreen(
                 R.string.crossfade_seconds_short,
                 maxOf(fadeInSeconds, fadeOutSeconds)
             )
+            val isSleepTimerActive = sleepTimerMinutes != 0
+            val sleepBadgeText = when {
+                sleepTimerMinutes == -1 -> "1"
+                sleepTimerMinutes > 0 -> "${sleepTimerMinutes}m"
+                else -> ""
+            }
 
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -738,6 +760,34 @@ fun PlayerScreen(
                                             stringResource(R.string.action_lyrics),
                                             tint = if (lyricLines.isNotEmpty()) primaryColor else onBgColor
                                         )
+                                    }
+
+                                    // Sleep Timer / Berhenti setelah lagu ini
+                                    Box(contentAlignment = Alignment.Center) {
+                                        IconButton(onClick = { showSleepTimerSheet = true }) {
+                                            Icon(
+                                                Icons.Default.Bedtime,
+                                                contentDescription = stringResource(R.string.settings_sleep_timer),
+                                                tint = if (isSleepTimerActive) primaryColor else mutedColor
+                                            )
+                                        }
+                                        if (isSleepTimerActive) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 6.dp, end = 4.dp)
+                                                    .background(primaryColor, RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                            ) {
+                                                Text(
+                                                    text = sleepBadgeText,
+                                                    color = onPrimaryColor,
+                                                    fontSize = 7.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    lineHeight = 8.sp
+                                                )
+                                            }
+                                        }
                                     }
 
                                     // Potong / Ringtone Maker (muncul halus hanya saat audio aktif)
@@ -1315,6 +1365,17 @@ fun PlayerScreen(
         }
     }
 
+    if (showSleepTimerSheet) {
+        SleepTimerQuickSheet(
+            currentMinutes = sleepTimerMinutes,
+            onSelect = { minutes, label ->
+                applySleepTimer(minutes, label)
+                showSleepTimerSheet = false
+            },
+            onDismiss = { showSleepTimerSheet = false }
+        )
+    }
+
     if (showCrossfadeSheet) {
         CrossfadeSettingsSheet(
             fadeInSeconds = fadeInSeconds,
@@ -1389,6 +1450,105 @@ fun PlayerScreen(
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepTimerQuickSheet(
+    currentMinutes: Int,
+    onSelect: (minutes: Int, label: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
+    val borderSubtle = onSurfaceColor.copy(alpha = 0.08f)
+
+    val sleepOptions = listOf(
+        stringResource(R.string.settings_sleep_off) to 0,
+        stringResource(R.string.sleep_after_track) to -1,
+        stringResource(R.string.sleep_15m) to 15,
+        stringResource(R.string.sleep_30m) to 30,
+        stringResource(R.string.sleep_45m) to 45,
+        stringResource(R.string.sleep_60m) to 60,
+        stringResource(R.string.sleep_90m) to 90
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = surfaceColor
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bedtime,
+                    contentDescription = null,
+                    tint = primaryColor
+                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.settings_sleep_timer),
+                        color = onSurfaceColor,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.sleep_page_desc),
+                        color = mutedColor,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            sleepOptions.forEach { (label, minutes) ->
+                val isSelected = currentMinutes == minutes
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isSelected) primaryColor.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        )
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) primaryColor else borderSubtle,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelect(minutes, label) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = label,
+                        color = onSurfaceColor,
+                        fontSize = 14.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = primaryColor
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
