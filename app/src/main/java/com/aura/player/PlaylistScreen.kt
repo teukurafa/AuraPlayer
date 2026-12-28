@@ -1,6 +1,11 @@
 package com.aura.player
 
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,8 +33,10 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,10 +63,75 @@ fun PlaylistScreen(
 
     var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var currentPlaylistItems by remember { mutableStateOf<List<PlaylistItemEntity>>(emptyList()) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
+
+    // Launcher Impor Playlist (.m3u / .m3u8)
+    val importM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { pickedUri: Uri? ->
+        if (pickedUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = M3uPlaylistCodec.readFromUri(context, pickedUri)
+            result.onSuccess { entries ->
+                if (entries.isEmpty()) {
+                    snackbarHostState.showSnackbar("File playlist kosong atau format tidak didukung")
+                    return@onSuccess
+                }
+                val plName = queryDisplayName(context, pickedUri)
+                    ?.substringBeforeLast('.')
+                    ?.ifBlank { null }
+                    ?: "Imported Playlist"
+                val newPlaylistId = repo.createPlaylist(plName)
+                withContext(Dispatchers.IO) {
+                    val db = PlaylistDatabase.getDatabase(context).openHelper.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        entries.forEachIndexed { idx, entry ->
+                            val cv = ContentValues().apply {
+                                put("playlistId", newPlaylistId)
+                                put("mediaUri", entry.uri)
+                                put("title", entry.title)
+                                put("artist", entry.artist)
+                                put("album", "")
+                                put("durationMs", entry.durationMs)
+                                put("position", idx)
+                                put("isVideo", 0)
+                            }
+                            db.insert("playlist_items", SQLiteDatabase.CONFLICT_REPLACE, cv)
+                        }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
+                snackbarHostState.showSnackbar("Berhasil impor ${entries.size} lagu ke '$plName'")
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar("Gagal impor: ${err.message ?: "Error"}")
+            }
+        }
+    }
+
+    // Launcher Ekspor Playlist (.m3u8)
+    val exportM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { targetUri: Uri? ->
+        if (targetUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = M3uPlaylistCodec.encodeToM3u8(currentPlaylistItems)
+            val result = M3uPlaylistCodec.writeToUri(context, targetUri, content)
+            result.onSuccess {
+                snackbarHostState.showSnackbar(
+                    "Playlist diekspor (${currentPlaylistItems.size} lagu)"
+                )
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar("Gagal ekspor: ${err.message ?: "Error"}")
+            }
+        }
+    }
 
     DisposableEffect(controller) {
         val listener = object : Player.Listener {
@@ -97,6 +169,17 @@ fun PlaylistScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            importM3uLauncher.launch(
+                                arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "*/*")
+                            )
+                        }) {
+                            Icon(
+                                Icons.Default.FileOpen,
+                                contentDescription = "Impor .m3u / .m3u8",
+                                tint = onBackgroundColor
+                            )
+                        }
                         IconButton(onClick = { showCreateDialog = true }) {
                             Icon(
                                 Icons.Default.Add,
@@ -183,7 +266,10 @@ fun PlaylistScreen(
         var items by remember { mutableStateOf<List<PlaylistItemEntity>>(emptyList()) }
 
         LaunchedEffect(playlist.id) {
-            repo.getItems(playlist.id).collectLatest { items = it }
+            repo.getItems(playlist.id).collectLatest {
+                items = it
+                currentPlaylistItems = it
+            }
         }
 
         Scaffold(
@@ -201,6 +287,26 @@ fun PlaylistScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            if (items.isEmpty()) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.pl_empty_items)
+                                    )
+                                }
+                            } else {
+                                val safeName = playlist.name
+                                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                    .ifBlank { "playlist" }
+                                exportM3uLauncher.launch("$safeName.m3u8")
+                            }
+                        }) {
+                            Icon(
+                                Icons.Default.FileUpload,
+                                contentDescription = "Ekspor .m3u8",
+                                tint = onBackgroundColor
+                            )
+                        }
                         IconButton(onClick = {
                             if (items.isNotEmpty()) {
                                 val mediaItems = items.map { m ->
@@ -419,4 +525,12 @@ fun PlaylistScreen(
             }
         )
     }
+}
+
+private fun queryDisplayName(context: android.content.Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 }
