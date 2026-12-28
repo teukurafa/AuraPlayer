@@ -506,4 +506,6 @@
     <string name="dsp_link_tape_desc">Menyamakan tempo dan nada seperti piringan hitam / kaset analog</string>
     <string name="dsp_voice_reset_btn">Reset Normal (1.0x)</string>
     <string name="dsp_voice_note">Tips: Slowed + Reverb otomatis memadukan reverb ruang hangat dengan tempo &amp; nada turun agar vokal tetap natural.</string>
+
+    <string name="sleep_after_track">Setelah lagu ini selesai</string>
 </resources>
