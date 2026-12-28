@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,41 +110,85 @@ fun SettingsScreen(
     var errorLogContent by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
-    var isBackupBusy by remember { mutableStateOf(false) }
 
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { targetUri: Uri? ->
-        if (targetUri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            isBackupBusy = true
-            val result = BackupRestoreManager.exportBackupToUri(context, targetUri)
-            isBackupBusy = false
-            result.onSuccess { summary ->
-                snackbarHostState.showSnackbar(
-                    "Backup disimpan (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
-                )
-            }.onFailure { err ->
-                snackbarHostState.showSnackbar("Gagal backup: ${err.message ?: "Error"}")
+    // State Backup & Restore
+    var isBackupBusy by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var backupFileName by remember { mutableStateOf(BackupRestoreManager.defaultBackupFileName()) }
+    var customBackupFolderUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun sendCommand(action: String, args: Bundle) {
+        val cmd = SessionCommand(action, Bundle.EMPTY)
+        controller?.sendCustomCommand(cmd, args)
+    }
+
+    suspend fun syncPlaybackServiceAfterRestore() {
+        val snap = auraPrefs.getSnapshot()
+        currentLang = snap.appLanguage
+        autoPlayBluetooth = snap.autoPlayBluetooth
+        skipSilenceEnabled = snap.skipSilenceEnabled
+        volumeNormalizeEnabled = snap.volumeNormalizeEnabled
+
+        sendCommand("SET_FADE_CONFIG", Bundle().apply {
+            putInt("fade_in_seconds", snap.fadeInSeconds)
+            putInt("fade_out_seconds", snap.fadeOutSeconds)
+            putBoolean("smooth_curve", snap.fadeSmoothCurve)
+        })
+        sendCommand("SET_AUTO_PLAY_BLUETOOTH", Bundle().apply {
+            putBoolean("enabled", snap.autoPlayBluetooth)
+        })
+        sendCommand("SET_SKIP_SILENCE", Bundle().apply {
+            putBoolean("enabled", snap.skipSilenceEnabled)
+        })
+        sendCommand("SET_VOLUME_NORMALIZE", Bundle().apply {
+            putBoolean("enabled", snap.volumeNormalizeEnabled)
+        })
+        sendCommand("SET_PLAYBACK_PITCH", Bundle().apply {
+            putFloat("speed", snap.playbackSpeed)
+            putFloat("pitch", snap.playbackPitch)
+        })
+        sendCommand("UPDATE_DSP_STATE", Bundle().apply {
+            putBoolean("dsp_enabled", snap.dspEnabled)
+            putFloat("preamp_db", snap.preampDb)
+            putFloat("sub_bass", snap.subBassBoost)
+            putFloat("stereo_width", snap.stereoWidth)
+            putFloat("stereo_balance", snap.stereoBalance)
+            putBoolean("limiter_enabled", snap.limiterEnabled)
+            putFloat("reverb_mix", snap.reverbMix)
+            putFloat("reverb_room", snap.reverbRoomSize)
+            putFloat("reverb_damp", snap.reverbDamping)
+            putFloat("echo_delay_ms", snap.echoDelayMs)
+        })
+        if (snap.eqPreset >= 0) {
+            sendCommand("APPLY_EQ31_PRESET", Bundle().apply {
+                putInt("preset_index", snap.eqPreset)
+            })
+        } else {
+            snap.eq31BandsDb.forEachIndexed { idx, db ->
+                sendCommand("SET_EQ31_BAND", Bundle().apply {
+                    putInt("band", idx)
+                    putFloat("gain_db", db)
+                })
             }
+        }
+        controller?.shuffleModeEnabled = snap.shuffleEnabled
+        controller?.repeatMode = snap.repeatMode
+    }
+
+    val pickFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            customBackupFolderUri = treeUri
         }
     }
 
     val restoreBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { sourceUri: Uri? ->
-        if (sourceUri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            isBackupBusy = true
-            val result = BackupRestoreManager.restoreBackupFromUri(context, sourceUri)
-            isBackupBusy = false
-            result.onSuccess { summary ->
-                snackbarHostState.showSnackbar(
-                    "Restore selesai (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
-                )
-            }.onFailure { err ->
-                snackbarHostState.showSnackbar("Gagal restore: ${err.message ?: "Error"}")
-            }
+        if (sourceUri != null) {
+            pendingRestoreUri = sourceUri
         }
     }
 
@@ -201,11 +247,6 @@ fun SettingsScreen(
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     val mutedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
     val borderSubtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-
-    fun sendCommand(action: String, args: Bundle) {
-        val cmd = SessionCommand(action, Bundle.EMPTY)
-        controller?.sendCustomCommand(cmd, args)
-    }
 
     fun openPlayStoreRating() {
         val pkgName = context.packageName
@@ -381,7 +422,9 @@ fun SettingsScreen(
 
                         Button(
                             onClick = {
-                                exportBackupLauncher.launch("AuraPlayer_Backup_${System.currentTimeMillis()}.json")
+                                backupFileName = BackupRestoreManager.defaultBackupFileName()
+                                customBackupFolderUri = null
+                                showExportDialog = true
                             },
                             enabled = !isBackupBusy,
                             modifier = Modifier.fillMaxWidth(),
@@ -414,8 +457,28 @@ fun SettingsScreen(
                             )
                         }
 
+                        if (isBackupBusy) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = primaryColor,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Sedang memproses file backup...",
+                                    fontSize = 12.sp,
+                                    color = mutedColor
+                                )
+                            }
+                        }
+
                         Text(
-                            text = "Catatan: Proses restore akan mengganti data playlist, favorit, riwayat, bookmark, dan lirik lokal saat ini dengan isi file backup.",
+                            text = "Catatan: File backup disimpan secara default di folder Download, atau kamu bisa memilih folder lain sebelum menyimpan.",
                             fontSize = 11.sp,
                             color = mutedColor,
                             lineHeight = 16.sp
@@ -917,6 +980,192 @@ fun SettingsScreen(
                 SettingsPage.BATTERY -> Unit
             }
         }
+    }
+
+    // === DIALOG SIMPAN BACKUP (UBAH NAMA & PILIH FOLDER) ===
+    if (showExportDialog) {
+        val folderDisplay = customBackupFolderUri?.let {
+            BackupRestoreManager.extractFolderLabel(it)
+        } ?: "Download (Default)"
+
+        AlertDialog(
+            onDismissRequest = { if (!isBackupBusy) showExportDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Simpan File Backup",
+                    color = onSurfaceColor,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = backupFileName,
+                        onValueChange = { backupFileName = it },
+                        label = { Text("Nama File") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = onSurfaceColor,
+                            unfocusedTextColor = onSurfaceColor,
+                            focusedBorderColor = primaryColor
+                        )
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, borderSubtle, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Lokasi Simpan",
+                            fontSize = 11.sp,
+                            color = mutedColor,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = folderDisplay,
+                            fontSize = 13.sp,
+                            color = primaryColor,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = { pickFolderLauncher.launch(null) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Pilih Folder Lain", fontSize = 12.sp, color = onSurfaceColor)
+                            }
+                            if (customBackupFolderUri != null) {
+                                TextButton(
+                                    onClick = { customBackupFolderUri = null },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Reset Download", fontSize = 12.sp, color = mutedColor)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val chosenName = backupFileName
+                        val targetTree = customBackupFolderUri
+                        showExportDialog = false
+                        scope.launch {
+                            isBackupBusy = true
+                            val result = if (targetTree != null) {
+                                BackupRestoreManager.exportBackupToFolder(context, targetTree, chosenName)
+                            } else {
+                                BackupRestoreManager.exportBackupToDownloads(context, chosenName)
+                            }
+                            isBackupBusy = false
+                            result.onSuccess { summary ->
+                                snackbarHostState.showSnackbar(
+                                    "Backup tersimpan di ${summary.savedLocation} (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
+                                )
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar("Gagal backup: ${err.message ?: "Error"}")
+                            }
+                        }
+                    },
+                    enabled = !isBackupBusy && backupFileName.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
+                ) {
+                    Text("Simpan", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showExportDialog = false },
+                    enabled = !isBackupBusy
+                ) {
+                    Text(stringResource(R.string.tag_cancel), color = mutedColor)
+                }
+            }
+        )
+    }
+
+    // === DIALOG KONFIRMASI RESTORE ===
+    pendingRestoreUri?.let { sourceUri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = Color(0xFFFFB74D)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Konfirmasi Restore",
+                        color = onSurfaceColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "Proses restore akan mengganti seluruh playlist, favorit, riwayat, bookmark, lirik lokal, dan pengaturan DSP/EQ saat ini dengan isi file backup yang dipilih. Lanjutkan?",
+                    color = onSurfaceColor.copy(alpha = 0.85f),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRestoreUri = null
+                        scope.launch {
+                            isBackupBusy = true
+                            val result = BackupRestoreManager.restoreBackupFromUri(context, sourceUri)
+                            if (result.isSuccess) {
+                                syncPlaybackServiceAfterRestore()
+                            }
+                            isBackupBusy = false
+                            result.onSuccess { summary ->
+                                snackbarHostState.showSnackbar(
+                                    "Restore selesai & disinkronkan (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
+                                )
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar("Gagal restore: ${err.message ?: "Error"}")
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = onPrimaryColor
+                    )
+                ) {
+                    Text("Ya, Pulihkan", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreUri = null }) {
+                    Text(stringResource(R.string.tag_cancel), color = mutedColor)
+                }
+            }
+        )
     }
 
     if (showPrivacyDialog) {
