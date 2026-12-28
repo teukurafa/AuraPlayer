@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SupportAgent
@@ -69,6 +73,7 @@ private enum class SettingsPage(val titleRes: Int) {
     SLEEP_TIMER(R.string.settings_sleep_timer),
     AUDIO(R.string.settings_audio),
     BATTERY(R.string.settings_battery),
+    BACKUP(R.string.settings_title),
     DIAGNOSTICS(R.string.settings_diagnostics),
     SUPPORT(R.string.settings_support),
     PRIVACY(R.string.settings_privacy),
@@ -103,6 +108,43 @@ fun SettingsScreen(
     var errorLogContent by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var isBackupBusy by remember { mutableStateOf(false) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { targetUri: Uri? ->
+        if (targetUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isBackupBusy = true
+            val result = BackupRestoreManager.exportBackupToUri(context, targetUri)
+            isBackupBusy = false
+            result.onSuccess { summary ->
+                snackbarHostState.showSnackbar(
+                    "Backup disimpan (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
+                )
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar("Gagal backup: ${err.message ?: "Error"}")
+            }
+        }
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri: Uri? ->
+        if (sourceUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isBackupBusy = true
+            val result = BackupRestoreManager.restoreBackupFromUri(context, sourceUri)
+            isBackupBusy = false
+            result.onSuccess { summary ->
+                snackbarHostState.showSnackbar(
+                    "Restore selesai (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
+                )
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar("Gagal restore: ${err.message ?: "Error"}")
+            }
+        }
+    }
 
     LaunchedEffect(savedSleepMinutes) {
         sleepTimerMinutes = savedSleepMinutes
@@ -208,11 +250,17 @@ fun SettingsScreen(
         runCatching { context.startActivity(emailIntent) }
     }
 
+    val topTitle = if (activePage == SettingsPage.BACKUP) {
+        "Backup & Restore"
+    } else {
+        stringResource(activePage.titleRes)
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(activePage.titleRes), fontWeight = FontWeight.Bold) },
+                title = { Text(topTitle, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = {
                         if (activePage == SettingsPage.MAIN) onBack() else activePage = SettingsPage.MAIN
@@ -275,6 +323,12 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_battery_subtitle),
                         onClick = { activePage = SettingsPage.BATTERY }
                     )
+                    SettingsMenuItem(
+                        icon = Icons.Default.Save,
+                        title = "Backup & Restore",
+                        subtitle = "Cadangkan atau pulihkan playlist, favorit, lirik, dan DSP (.json)",
+                        onClick = { activePage = SettingsPage.BACKUP }
+                    )
 
                     HorizontalDivider(
                         color = borderSubtle,
@@ -310,6 +364,63 @@ fun SettingsScreen(
                         onClick = { activePage = SettingsPage.ABOUT }
                     )
                     Spacer(modifier = Modifier.height(24.dp))
+                }
+
+                // === SUB-HALAMAN: BACKUP & RESTORE ===
+                SettingsPage.BACKUP -> {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Simpan seluruh playlist, favorit, riwayat, bookmark, posisi terakhir, lirik tersimpan, dan pengaturan DSP/EQ/Crossfade ke satu file lokal (.json).",
+                            fontSize = 12.sp,
+                            color = mutedColor,
+                            lineHeight = 18.sp
+                        )
+
+                        Button(
+                            onClick = {
+                                exportBackupLauncher.launch("AuraPlayer_Backup_${System.currentTimeMillis()}.json")
+                            },
+                            enabled = !isBackupBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = primaryColor,
+                                contentColor = onPrimaryColor
+                            )
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isBackupBusy) "Memproses..." else "Ekspor Backup (.json)",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                            },
+                            enabled = !isBackupBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, tint = primaryColor)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isBackupBusy) "Memproses..." else "Pulihkan dari Backup (.json)",
+                                color = onSurfaceColor,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Text(
+                            text = "Catatan: Proses restore akan mengganti data playlist, favorit, riwayat, bookmark, dan lirik lokal saat ini dengan isi file backup.",
+                            fontSize = 11.sp,
+                            color = mutedColor,
+                            lineHeight = 16.sp
+                        )
+                    }
                 }
 
                 // === SUB-HALAMAN: TAMPILAN & TEMA ===
