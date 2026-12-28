@@ -508,4 +508,26 @@
     <string name="dsp_voice_note">Tips: Slowed + Reverb otomatis memadukan reverb ruang hangat dengan tempo &amp; nada turun agar vokal tetap natural.</string>
 
     <string name="sleep_after_track">Setelah lagu ini selesai</string>
+
+        <!-- Ringtone Maker -->
+    <string name="ringtone_menu_title">Potong / Nada Dering</string>
+    <string name="ringtone_sheet_title">Pembuat Nada Dering</string>
+    <string name="ringtone_sheet_subtitle">Potong audio 100% offline langsung dari HP</string>
+    <string name="ringtone_start_label">Mulai</string>
+    <string name="ringtone_end_label">Akhir</string>
+    <string name="ringtone_duration_label">Durasi: %1$s</string>
+    <string name="ringtone_filename_label">Nama File</string>
+    <string name="ringtone_type_label">Simpan Sebagai</string>
+    <string name="ringtone_type_ringtone">Nada Dering</string>
+    <string name="ringtone_type_notification">Notifikasi</string>
+    <string name="ringtone_type_alarm">Alarm</string>
+    <string name="ringtone_type_music">Musik</string>
+    <string name="ringtone_preview_play">Pratinjau</string>
+    <string name="ringtone_preview_stop">Hentikan</string>
+    <string name="ringtone_save_btn">Simpan Potongan</string>
+    <string name="ringtone_saving">Memproses audio…</string>
+    <string name="ringtone_saved_msg">Berhasil disimpan: %1$s</string>
+    <string name="ringtone_error_msg">Gagal memotong audio: %1$s</string>
+    <string name="ringtone_invalid_range">Durasi potongan minimal 1 detik</string>
+
 </resources>
