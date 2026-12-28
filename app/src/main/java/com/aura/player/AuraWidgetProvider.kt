@@ -17,6 +17,7 @@ import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 
@@ -189,12 +190,17 @@ class AuraWidgetProvider : AppWidgetProvider() {
             views.setChronometer(R.id.widget_chronometer, baseTime, null, isPlaying)
             views.setTextViewText(R.id.widget_time_total, " / ${formatWidgetTime(durationMs)}")
 
-            // Warna status Repeat & Shuffle
+            // Warna status Repeat & Shuffle + indikator angka "1" saat Repeat One
             val repeatActive = repeatMode != 0
+            val isRepeatOne = repeatMode == 1
             views.setInt(
                 R.id.widget_btn_repeat,
                 "setColorFilter",
                 if (repeatActive) 0xFF00E5FF.toInt() else 0x99FFFFFF.toInt()
+            )
+            views.setViewVisibility(
+                R.id.widget_repeat_one_badge,
+                if (isRepeatOne) View.VISIBLE else View.GONE
             )
             views.setInt(
                 R.id.widget_btn_shuffle,
