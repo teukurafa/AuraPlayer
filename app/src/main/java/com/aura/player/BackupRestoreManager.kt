@@ -4,12 +4,21 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class BackupSummary(
     val playlists: Int,
@@ -17,12 +26,36 @@ data class BackupSummary(
     val favorites: Int,
     val history: Int,
     val bookmarks: Int,
-    val lyrics: Int
+    val lyrics: Int,
+    val savedLocation: String = ""
 )
 
 object BackupRestoreManager {
 
     private const val BACKUP_FORMAT_VERSION = 1
+
+    fun defaultBackupFileName(): String {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+        return "AuraPlayer_Backup_$stamp.json"
+    }
+
+    fun sanitizeFileName(rawName: String): String {
+        val cleaned = rawName
+            .trim()
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim('.')
+        val base = cleaned.ifBlank {
+            defaultBackupFileName().removeSuffix(".json")
+        }
+        return if (base.lowercase(Locale.getDefault()).endsWith(".json")) base else "$base.json"
+    }
+
+    fun extractFolderLabel(treeUri: Uri): String {
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull().orEmpty()
+        return docId
+            .replace("primary:", "Internal/")
+            .ifBlank { treeUri.lastPathSegment ?: "Folder Pilihan" }
+    }
 
     suspend fun createBackupJson(context: Context): String = withContext(Dispatchers.IO) {
         val db = PlaylistDatabase.getDatabase(context).openHelper.readableDatabase
@@ -134,7 +167,7 @@ object BackupRestoreManager {
                         put("artist", c.getString(2))
                         put("album", c.getString(3))
                         put("durationMs", c.getLong(4))
-                        if (!c.isNull(5)) put("albumArtUri", c.getString(5))
+                        if (!c.isNull(5)) put("albumArtUri", c.getString(6))
                         put("isVideo", c.getInt(6) != 0)
                         put("playedAt", c.getLong(7))
                     })
@@ -188,6 +221,103 @@ object BackupRestoreManager {
         root.toString(2)
     }
 
+    suspend fun exportBackupToDownloads(
+        context: Context,
+        rawFileName: String
+    ): Result<BackupSummary> = withContext(Dispatchers.IO) {
+        try {
+            val fileName = sanitizeFileName(rawFileName)
+            val jsonText = createBackupJson(context)
+            val obj = JSONObject(jsonText)
+            val bytes = jsonText.toByteArray(Charsets.UTF_8)
+
+            val savedDisplayName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@withContext Result.failure(IllegalStateException("Gagal membuat file di folder Download"))
+
+                resolver.openOutputStream(itemUri, "wt")?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: return@withContext Result.failure(IllegalStateException("Gagal membuka stream file Download"))
+
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(itemUri, values, null, null)
+
+                val actualName = resolver.query(
+                    itemUri,
+                    arrayOf(MediaStore.Downloads.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: fileName
+
+                "Download/$actualName"
+            } else {
+                @Suppress("DEPRECATION")
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!downloadsDir.exists()) downloadsDir.mkdirs()
+
+                val baseName = fileName.removeSuffix(".json")
+                var targetFile = File(downloadsDir, fileName)
+                var counter = 1
+                while (targetFile.exists()) {
+                    targetFile = File(downloadsDir, "$baseName ($counter).json")
+                    counter++
+                }
+                FileOutputStream(targetFile).use { out ->
+                    out.write(bytes)
+                    out.flush()
+                }
+                "Download/${targetFile.name}"
+            }
+
+            Result.success(buildSummaryFromJson(obj, savedDisplayName))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun exportBackupToFolder(
+        context: Context,
+        treeUri: Uri,
+        rawFileName: String
+    ): Result<BackupSummary> = withContext(Dispatchers.IO) {
+        try {
+            val fileName = sanitizeFileName(rawFileName)
+            val jsonText = createBackupJson(context)
+            val obj = JSONObject(jsonText)
+
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val createdUri = DocumentsContract.createDocument(
+                context.contentResolver,
+                parentDocUri,
+                "application/json",
+                fileName
+            ) ?: return@withContext Result.failure(IllegalStateException("Gagal membuat file di folder tujuan"))
+
+            context.contentResolver.openOutputStream(createdUri, "wt")?.use { out ->
+                out.write(jsonText.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return@withContext Result.failure(IllegalStateException("Gagal menulis ke file tujuan"))
+
+            val folderLabel = extractFolderLabel(treeUri)
+            Result.success(buildSummaryFromJson(obj, "$folderLabel/$fileName"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun exportBackupToUri(context: Context, targetUri: Uri): Result<BackupSummary> =
         withContext(Dispatchers.IO) {
             try {
@@ -199,20 +329,23 @@ object BackupRestoreManager {
                     it.write(jsonText.toByteArray(Charsets.UTF_8))
                     it.flush()
                 }
-                Result.success(
-                    BackupSummary(
-                        playlists = obj.optJSONArray("playlists")?.length() ?: 0,
-                        playlistItems = obj.optJSONArray("playlist_items")?.length() ?: 0,
-                        favorites = obj.optJSONArray("favorites")?.length() ?: 0,
-                        history = obj.optJSONArray("history")?.length() ?: 0,
-                        bookmarks = obj.optJSONArray("bookmarks")?.length() ?: 0,
-                        lyrics = obj.optJSONArray("lyrics")?.length() ?: 0
-                    )
-                )
+                Result.success(buildSummaryFromJson(obj, targetUri.lastPathSegment ?: "backup.json"))
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
+
+    private fun buildSummaryFromJson(obj: JSONObject, savedLocation: String): BackupSummary {
+        return BackupSummary(
+            playlists = obj.optJSONArray("playlists")?.length() ?: 0,
+            playlistItems = obj.optJSONArray("playlist_items")?.length() ?: 0,
+            favorites = obj.optJSONArray("favorites")?.length() ?: 0,
+            history = obj.optJSONArray("history")?.length() ?: 0,
+            bookmarks = obj.optJSONArray("bookmarks")?.length() ?: 0,
+            lyrics = obj.optJSONArray("lyrics")?.length() ?: 0,
+            savedLocation = savedLocation
+        )
+    }
 
     suspend fun restoreBackupFromUri(context: Context, sourceUri: Uri): Result<BackupSummary> =
         withContext(Dispatchers.IO) {
