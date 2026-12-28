@@ -508,4 +508,26 @@
     <string name="dsp_voice_note">Tip: Slowed + Reverb automatically blends warm room reverb with lower tempo &amp; tone for natural vocals.</string>
 
     <string name="sleep_after_track">Finish current track</string>
+
+        <!-- Ringtone Maker -->
+    <string name="ringtone_menu_title">Trim / Ringtone Maker</string>
+    <string name="ringtone_sheet_title">Ringtone Maker</string>
+    <string name="ringtone_sheet_subtitle">Cut audio offline without losing clarity</string>
+    <string name="ringtone_start_label">Start</string>
+    <string name="ringtone_end_label">End</string>
+    <string name="ringtone_duration_label">Clip: %1$s</string>
+    <string name="ringtone_filename_label">File Name</string>
+    <string name="ringtone_type_label">Save As</string>
+    <string name="ringtone_type_ringtone">Ringtone</string>
+    <string name="ringtone_type_notification">Notification</string>
+    <string name="ringtone_type_alarm">Alarm</string>
+    <string name="ringtone_type_music">Music</string>
+    <string name="ringtone_preview_play">Preview Clip</string>
+    <string name="ringtone_preview_stop">Stop Preview</string>
+    <string name="ringtone_save_btn">Save Audio Clip</string>
+    <string name="ringtone_saving">Processing audio…</string>
+    <string name="ringtone_saved_msg">Saved successfully: %1$s</string>
+    <string name="ringtone_error_msg">Failed to trim audio: %1$s</string>
+    <string name="ringtone_invalid_range">Clip duration must be at least 1 second</string>
+
 </resources>
