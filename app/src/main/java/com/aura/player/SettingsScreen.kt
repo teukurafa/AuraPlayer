@@ -132,6 +132,7 @@ fun SettingsScreen(
 
     val sleepOptions = listOf(
         stringResource(R.string.settings_sleep_off) to 0,
+        stringResource(R.string.sleep_after_track) to -1,
         stringResource(R.string.sleep_15m) to 15,
         stringResource(R.string.sleep_30m) to 30,
         stringResource(R.string.sleep_45m) to 45,
@@ -255,7 +256,7 @@ fun SettingsScreen(
                     SettingsMenuItem(
                         icon = Icons.Default.Bedtime,
                         title = stringResource(R.string.settings_sleep_timer),
-                        subtitle = if (sleepTimerMinutes > 0) {
+                        subtitle = if (sleepTimerMinutes != 0) {
                             stringResource(R.string.settings_sleep_active, currentSleepLabel)
                         } else {
                             stringResource(R.string.settings_sleep_off)
@@ -522,7 +523,7 @@ fun SettingsScreen(
                                         scope.launch {
                                             auraPrefs.setSleepTimerMinutes(minutes)
                                             snackbarHostState.showSnackbar(
-                                                if (minutes > 0) {
+                                                if (minutes != 0) {
                                                     context.getString(R.string.sleep_set_msg, label)
                                                 } else {
                                                     context.getString(R.string.sleep_off_msg)
