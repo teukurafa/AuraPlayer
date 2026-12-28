@@ -144,13 +144,26 @@ class PlaybackService : MediaSessionService() {
         val artist = metadata?.artist?.toString().orEmpty()
         val isPlaying = player.isPlaying
         val artworkUri = metadata?.artworkUri
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+        val durationMs = if (player.duration != C.TIME_UNSET) player.duration.coerceAtLeast(0L) else 0L
+        val totalTracks = player.mediaItemCount
+        val trackIndex = if (totalTracks > 0) player.currentMediaItemIndex + 1 else 0
+        val isShuffleOn = player.shuffleModeEnabled
+        val repeatMode = player.repeatMode
+
         serviceScope.launch(Dispatchers.IO) {
             AuraWidgetProvider.updateAllWidgets(
                 context = applicationContext,
                 title = title,
                 artist = artist,
                 isPlaying = isPlaying,
-                artworkUri = artworkUri
+                artworkUri = artworkUri,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                trackIndex = trackIndex,
+                totalTracks = totalTracks,
+                isShuffleOn = isShuffleOn,
+                repeatMode = repeatMode
             )
         }
     }
@@ -281,6 +294,9 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (deck !== activePlayer || isSwappingSession) return
+                if (playbackState == Player.STATE_READY) {
+                    pushWidgetUpdate()
+                }
                 if (isCrossfading && playbackState == Player.STATE_ENDED) {
                     val incoming = getIdlePlayer()
                     if (incoming != null && incoming.mediaItemCount > 0) {
@@ -343,6 +359,7 @@ class PlaybackService : MediaSessionService() {
                     } else {
                         resetPreload()
                     }
+                    pushWidgetUpdate()
                 }
             }
 
@@ -352,6 +369,7 @@ class PlaybackService : MediaSessionService() {
                 if (!isRestoringState) {
                     persistFullQueueState()
                 }
+                pushWidgetUpdate()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -380,6 +398,7 @@ class PlaybackService : MediaSessionService() {
                 if (!isRestoringState) {
                     serviceScope.launch { auraPrefs.setShuffleEnabled(shuffleModeEnabled) }
                 }
+                pushWidgetUpdate()
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
@@ -388,6 +407,7 @@ class PlaybackService : MediaSessionService() {
                 if (!isRestoringState) {
                     serviceScope.launch { auraPrefs.setRepeatMode(repeatMode) }
                 }
+                pushWidgetUpdate()
             }
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -1146,6 +1166,43 @@ class PlaybackService : MediaSessionService() {
             AuraWidgetProvider.ACTION_WIDGET_PREV -> {
                 cancelCrossfade(restoreActiveVolume = true)
                 activePlayer?.seekToPreviousMediaItem()
+            }
+            AuraWidgetProvider.ACTION_WIDGET_REWIND_10 -> {
+                val player = activePlayer
+                if (player != null && player.mediaItemCount > 0) {
+                    cancelCrossfade(restoreActiveVolume = true)
+                    val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                    player.seekTo(target)
+                    pushWidgetUpdate()
+                }
+            }
+            AuraWidgetProvider.ACTION_WIDGET_FORWARD_10 -> {
+                val player = activePlayer
+                if (player != null && player.mediaItemCount > 0) {
+                    cancelCrossfade(restoreActiveVolume = true)
+                    val maxDur = if (player.duration != C.TIME_UNSET) player.duration else Long.MAX_VALUE
+                    val target = (player.currentPosition + 10_000L).coerceAtMost(maxDur)
+                    player.seekTo(target)
+                    pushWidgetUpdate()
+                }
+            }
+            AuraWidgetProvider.ACTION_WIDGET_REPEAT -> {
+                val player = activePlayer
+                if (player != null) {
+                    player.repeatMode = when (player.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    pushWidgetUpdate()
+                }
+            }
+            AuraWidgetProvider.ACTION_WIDGET_SHUFFLE -> {
+                val player = activePlayer
+                if (player != null) {
+                    player.shuffleModeEnabled = !player.shuffleModeEnabled
+                    pushWidgetUpdate()
+                }
             }
         }
         return super.onStartCommand(intent, flags, startId)
