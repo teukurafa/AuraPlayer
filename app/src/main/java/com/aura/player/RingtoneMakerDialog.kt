@@ -1,6 +1,9 @@
 package com.aura.player
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -24,17 +27,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private const val MIN_CLIP_DURATION_MS = 1000L
 private const val TAIL_PREVIEW_WINDOW_MS = 1500L
-private const val SCRUB_THROTTLE_MS = 45L
+private const val BOUNDARY_TICK_MS = 20L
+private const val SCRUB_SEEK_INTERVAL_MS = 140L
+private const val SEEK_GUARD_MS = 180L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,31 +60,37 @@ fun RingtoneMakerDialog(
     val mutedColor = onSurfaceColor.copy(alpha = 0.65f)
     val borderSubtle = onSurfaceColor.copy(alpha = 0.14f)
 
-    val safeTotalMs = durationMs.coerceAtLeast(2000L)
-    val defaultEndMs = minOf(safeTotalMs, 30_000L)
-
-    var range by remember {
-        mutableStateOf(0f..defaultEndMs.toFloat())
+    var totalDurationMs by remember(mediaUri) {
+        mutableLongStateOf(durationMs.coerceAtLeast(2000L))
     }
-    var fileName by remember {
+    var range by remember(mediaUri) {
+        val initTotal = durationMs.coerceAtLeast(2000L)
+        mutableStateOf(0f..minOf(initTotal, 30_000L).toFloat())
+    }
+    var fileName by remember(mediaUri) {
         mutableStateOf("${title.take(36)}_Cut")
     }
     var selectedType by remember { mutableStateOf(AudioClipType.RINGTONE) }
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Status pemutar pratinjau lokal
-    var isPreviewPlaying by remember { mutableStateOf(false) }
+    // State pratinjau yang terpisah dari buffering sementara ExoPlayer
+    var isPreviewActive by remember { mutableStateOf(false) }
     var playheadMs by remember { mutableLongStateOf(0L) }
-    var lastScrubTimeMs by remember { mutableLongStateOf(0L) }
+    var isDragging by remember { mutableStateOf(false) }
+    var activeThumb by remember { mutableIntStateOf(0) } // 0 = none, 1 = start, 2 = end
+    var lastScrubSeekClock by remember { mutableLongStateOf(0L) }
+    var seekGuardUntilClock by remember { mutableLongStateOf(0L) }
 
+    val safeTotalMs = totalDurationMs.coerceAtLeast(2000L)
     val startMs = range.start.toLong().coerceIn(0L, safeTotalMs - MIN_CLIP_DURATION_MS)
     val endMs = range.endInclusive.toLong().coerceIn(startMs + MIN_CLIP_DURATION_MS, safeTotalMs)
     val clipDurationMs = (endMs - startMs).coerceAtLeast(0L)
 
-    // Selalu simpan referensi terbaru agar loop boundary tidak perlu di-cancel saat kursor digeser
     val latestStartMs by rememberUpdatedState(startMs)
     val latestEndMs by rememberUpdatedState(endMs)
+    val latestIsPreviewActive by rememberUpdatedState(isPreviewActive)
+    val latestIsDragging by rememberUpdatedState(isDragging)
 
     val previewPlayer = remember(mediaUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -90,68 +100,93 @@ fun RingtoneMakerDialog(
         }
     }
 
-    fun seekPreview(targetMs: Long, force: Boolean = false) {
+    fun seekStrict(targetMs: Long) {
         val clamped = targetMs.coerceIn(0L, safeTotalMs)
+        seekGuardUntilClock = SystemClock.uptimeMillis() + SEEK_GUARD_MS
+        lastScrubSeekClock = SystemClock.uptimeMillis()
+        previewPlayer.seekTo(clamped)
         playheadMs = clamped
-        val now = System.currentTimeMillis()
-        if (force || now - lastScrubTimeMs >= SCRUB_THROTTLE_MS) {
-            previewPlayer.seekTo(clamped)
-            lastScrubTimeMs = now
-        }
     }
 
-    fun stopPreviewAndReset() {
+    fun stopPreviewToStart(resetTo: Long = latestStartMs) {
+        isPreviewActive = false
+        previewPlayer.playWhenReady = false
         previewPlayer.pause()
-        isPreviewPlaying = false
-        previewPlayer.seekTo(latestStartMs)
-        playheadMs = latestStartMs
+        val clamped = resetTo.coerceIn(0L, safeTotalMs)
+        seekGuardUntilClock = SystemClock.uptimeMillis() + SEEK_GUARD_MS
+        previewPlayer.seekTo(clamped)
+        playheadMs = clamped
+    }
+
+    fun startPreviewFrom(fromMs: Long) {
+        val clamped = fromMs.coerceIn(latestStartMs, (latestEndMs - 80L).coerceAtLeast(latestStartMs))
+        seekStrict(clamped)
+        isPreviewActive = true
+        previewPlayer.playWhenReady = true
+        previewPlayer.play()
     }
 
     DisposableEffect(previewPlayer) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                isPreviewPlaying = isPlaying
-            }
+        val mainHandler = Handler(Looper.getMainLooper())
 
+        val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
-                    stopPreviewAndReset()
+                if (playbackState == Player.STATE_READY) {
+                    val realDuration = previewPlayer.duration
+                    if (realDuration != C.TIME_UNSET && realDuration >= 2000L && realDuration != totalDurationMs) {
+                        val wasDefault = totalDurationMs <= 2000L
+                        totalDurationMs = realDuration
+                        if (wasDefault) {
+                            range = 0f..minOf(realDuration, 30_000L).toFloat()
+                        } else {
+                            val clampedStart = range.start.toLong().coerceIn(0L, realDuration - MIN_CLIP_DURATION_MS)
+                            val clampedEnd = range.endInclusive.toLong().coerceIn(clampedStart + MIN_CLIP_DURATION_MS, realDuration)
+                            range = clampedStart.toFloat()..clampedEnd.toFloat()
+                        }
+                    }
+                } else if (playbackState == Player.STATE_ENDED) {
+                    if (latestIsPreviewActive) {
+                        stopPreviewToStart(latestStartMs)
+                    }
                 }
             }
         }
+
+        // Timer native Android main-thread agar tidak pernah ter-cancel oleh recomposition Compose
+        val boundaryRunnable = object : Runnable {
+            override fun run() {
+                if (latestIsPreviewActive && !latestIsDragging) {
+                    val now = SystemClock.uptimeMillis()
+                    if (now >= seekGuardUntilClock) {
+                        val pos = previewPlayer.currentPosition.coerceAtLeast(0L)
+                        val boundEnd = latestEndMs
+                        val boundStart = latestStartMs
+
+                        if (pos >= boundEnd) {
+                            stopPreviewToStart(boundStart)
+                        } else {
+                            playheadMs = pos.coerceIn(boundStart, boundEnd)
+                        }
+                    }
+                }
+                mainHandler.postDelayed(this, BOUNDARY_TICK_MS)
+            }
+        }
+
         previewPlayer.addListener(listener)
+        mainHandler.post(boundaryRunnable)
+
         onDispose {
+            mainHandler.removeCallbacks(boundaryRunnable)
             previewPlayer.removeListener(listener)
             previewPlayer.release()
         }
     }
 
-    // Loop penegak batas (boundary enforcement) presisi tinggi — tidak di-restart saat range digeser
-    LaunchedEffect(previewPlayer, isPreviewPlaying) {
-        while (isActive && isPreviewPlaying) {
-            val currentPos = previewPlayer.currentPosition.coerceAtLeast(0L)
-            val boundStart = latestStartMs
-            val boundEnd = latestEndMs
-
-            if (currentPos >= boundEnd) {
-                previewPlayer.pause()
-                previewPlayer.seekTo(boundStart)
-                playheadMs = boundStart
-                isPreviewPlaying = false
-                break
-            } else {
-                playheadMs = currentPos
-            }
-            delay(25L)
-        }
-    }
-
-    // Simpan info kursor mana yang terakhir digeser untuk sinkronisasi onValueChangeFinished
-    var lastDraggedThumb by remember { mutableIntStateOf(0) } // 1 = start, 2 = end, 0 = none
-
     ModalBottomSheet(
         onDismissRequest = {
             if (!isProcessing) {
+                isPreviewActive = false
                 previewPlayer.pause()
                 onDismiss()
             }
@@ -258,12 +293,19 @@ fun RingtoneMakerDialog(
                     val oldStart = startMs.toFloat()
                     val oldEnd = endMs.toFloat()
 
-                    var newStart = next.start.toLong().coerceIn(0L, safeTotalMs - MIN_CLIP_DURATION_MS)
-                    var newEnd = next.endInclusive.toLong().coerceIn(MIN_CLIP_DURATION_MS, safeTotalMs)
-
                     val startDelta = abs(next.start - oldStart)
                     val endDelta = abs(next.endInclusive - oldEnd)
-                    val movingStart = startDelta >= endDelta
+                    val movingStart = if (isDragging && activeThumb != 0) {
+                        activeThumb == 1
+                    } else {
+                        startDelta >= endDelta
+                    }
+
+                    isDragging = true
+                    activeThumb = if (movingStart) 1 else 2
+
+                    var newStart = next.start.toLong().coerceIn(0L, safeTotalMs - MIN_CLIP_DURATION_MS)
+                    var newEnd = next.endInclusive.toLong().coerceIn(MIN_CLIP_DURATION_MS, safeTotalMs)
 
                     if (newEnd - newStart < MIN_CLIP_DURATION_MS) {
                         if (movingStart) {
@@ -276,39 +318,39 @@ fun RingtoneMakerDialog(
                     range = newStart.toFloat()..newEnd.toFloat()
                     errorMessage = null
 
+                    val now = SystemClock.uptimeMillis()
                     if (movingStart) {
-                        lastDraggedThumb = 1
-                        // Real-time scrub tepat di titik awal baru
-                        seekPreview(newStart, force = false)
+                        playheadMs = newStart
+                        if (now - lastScrubSeekClock >= SCRUB_SEEK_INTERVAL_MS) {
+                            seekStrict(newStart)
+                        }
                     } else {
-                        lastDraggedThumb = 2
-                        if (isPreviewPlaying) {
-                            val currentPos = previewPlayer.currentPosition
-                            // Jika kursor akhir digeser melewati atau terlalu dekat dengan posisi suara,
-                            // langsung putar bagian menjelang akhir potongan baru (tail-preview)
-                            if (currentPos >= newEnd - 120L || currentPos < newStart) {
-                                val tailStart = (newEnd - TAIL_PREVIEW_WINDOW_MS).coerceAtLeast(newStart)
-                                seekPreview(tailStart, force = false)
-                            }
-                        } else {
-                            playheadMs = newEnd
+                        playheadMs = newEnd
+                        // Saat kursor akhir digeser mundur melewati posisi putar saat ini,
+                        // tahan langsung di batas baru supaya audio tidak pernah kebablasan
+                        if (isPreviewActive && previewPlayer.currentPosition >= newEnd) {
+                            previewPlayer.pause()
                         }
                     }
                 },
                 onValueChangeFinished = {
-                    when (lastDraggedThumb) {
-                        1 -> {
-                            seekPreview(latestStartMs, force = true)
+                    val finishedThumb = activeThumb
+                    isDragging = false
+                    activeThumb = 0
+
+                    if (isPreviewActive) {
+                        if (finishedThumb == 1) {
+                            // Mulai ulang tepat dari kursor awal yang baru
+                            startPreviewFrom(latestStartMs)
+                        } else if (finishedThumb == 2) {
+                            // Putar cuplikan akhir menuju kursor akhir baru lalu berhenti tepat di endMs
+                            val tailStart = (latestEndMs - TAIL_PREVIEW_WINDOW_MS)
+                                .coerceAtLeast(latestStartMs)
+                            startPreviewFrom(tailStart)
                         }
-                        2 -> {
-                            if (isPreviewPlaying) {
-                                val tailStart = (latestEndMs - TAIL_PREVIEW_WINDOW_MS)
-                                    .coerceAtLeast(latestStartMs)
-                                seekPreview(tailStart, force = true)
-                            }
-                        }
+                    } else {
+                        seekStrict(if (finishedThumb == 2) latestEndMs else latestStartMs)
                     }
-                    lastDraggedThumb = 0
                 },
                 valueRange = 0f..safeTotalMs.toFloat(),
                 enabled = !isProcessing,
@@ -318,11 +360,8 @@ fun RingtoneMakerDialog(
                 )
             )
 
-            // Indikator posisi playhead di dalam rentang potongan
-            val playheadProgress = if (clipDurationMs > 0L) {
-                ((playheadMs - startMs).toFloat() / clipDurationMs.toFloat()).coerceIn(0f, 1f)
-            } else 0f
-
+            // Indikator posisi playhead relatif terhadap keseluruhan lagu
+            val playheadProgress = (playheadMs.toFloat() / safeTotalMs.toFloat()).coerceIn(0f, 1f)
             LinearProgressIndicator(
                 progress = { playheadProgress },
                 modifier = Modifier
@@ -352,7 +391,7 @@ fun RingtoneMakerDialog(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Tombol Fine-Tune ±1 detik (langsung ikut memindahkan playhead)
+            // Tombol Fine-Tune ±1 detik
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -362,7 +401,7 @@ fun RingtoneMakerDialog(
                         onClick = {
                             val newStart = (startMs - 1000L).coerceAtLeast(0L)
                             range = newStart.toFloat()..endMs.toFloat()
-                            seekPreview(newStart, force = true)
+                            if (isPreviewActive) startPreviewFrom(newStart) else seekStrict(newStart)
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         enabled = !isProcessing
@@ -373,7 +412,7 @@ fun RingtoneMakerDialog(
                                 .coerceAtMost(endMs - MIN_CLIP_DURATION_MS)
                                 .coerceAtLeast(0L)
                             range = newStart.toFloat()..endMs.toFloat()
-                            seekPreview(newStart, force = true)
+                            if (isPreviewActive) startPreviewFrom(newStart) else seekStrict(newStart)
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         enabled = !isProcessing
@@ -385,9 +424,11 @@ fun RingtoneMakerDialog(
                             val newEnd = (endMs - 1000L)
                                 .coerceAtLeast(startMs + MIN_CLIP_DURATION_MS)
                             range = startMs.toFloat()..newEnd.toFloat()
-                            if (isPreviewPlaying) {
+                            if (isPreviewActive) {
                                 val tailStart = (newEnd - TAIL_PREVIEW_WINDOW_MS).coerceAtLeast(startMs)
-                                seekPreview(tailStart, force = true)
+                                startPreviewFrom(tailStart)
+                            } else {
+                                seekStrict(newEnd)
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -397,9 +438,11 @@ fun RingtoneMakerDialog(
                         onClick = {
                             val newEnd = (endMs + 1000L).coerceAtMost(safeTotalMs)
                             range = startMs.toFloat()..newEnd.toFloat()
-                            if (isPreviewPlaying) {
+                            if (isPreviewActive) {
                                 val tailStart = (newEnd - TAIL_PREVIEW_WINDOW_MS).coerceAtLeast(startMs)
-                                seekPreview(tailStart, force = true)
+                                startPreviewFrom(tailStart)
+                            } else {
+                                seekStrict(newEnd)
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -413,26 +456,24 @@ fun RingtoneMakerDialog(
             // Tombol Pratinjau
             OutlinedButton(
                 onClick = {
-                    if (isPreviewPlaying) {
-                        stopPreviewAndReset()
+                    if (isPreviewActive) {
+                        stopPreviewToStart(startMs)
                     } else {
-                        previewPlayer.seekTo(startMs)
-                        playheadMs = startMs
-                        previewPlayer.play()
+                        startPreviewFrom(startMs)
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !isProcessing
             ) {
                 Icon(
-                    imageVector = if (isPreviewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    imageVector = if (isPreviewActive) Icons.Default.Stop else Icons.Default.PlayArrow,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(
-                        if (isPreviewPlaying) R.string.ringtone_preview_stop
+                        if (isPreviewActive) R.string.ringtone_preview_stop
                         else R.string.ringtone_preview_play
                     )
                 )
@@ -503,7 +544,7 @@ fun RingtoneMakerDialog(
                         errorMessage = context.getString(R.string.ringtone_invalid_range)
                         return@Button
                     }
-                    stopPreviewAndReset()
+                    stopPreviewToStart(startMs)
                     isProcessing = true
                     errorMessage = null
                     scope.launch {
