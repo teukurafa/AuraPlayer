@@ -144,6 +144,7 @@ fun LibraryScreen(
 
     var editingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var editingLyricsMedia by remember { mutableStateOf<ScannedMedia?>(null) }
+    var ringtoneMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var deletingMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var addingToPlaylistMedia by remember { mutableStateOf<ScannedMedia?>(null) }
     var expandedMenuId by remember { mutableStateOf<Long?>(null) }
@@ -1150,6 +1151,14 @@ fun LibraryScreen(
                                                 expandedMenuId = null
                                             }
                                         )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.ringtone_menu_title), color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.ContentCut, null, tint = primaryColor) },
+                                            onClick = {
+                                                ringtoneMedia = media
+                                                expandedMenuId = null
+                                            }
+                                        )
                                     }
                                     HorizontalDivider(color = dividerColor)
                                     DropdownMenuItem(
@@ -1403,6 +1412,22 @@ fun LibraryScreen(
                         context.getString(R.string.lib_snack_lyrics_saved, media.title)
                     )
                     refreshMediaBadgesFast(allMediaList)
+                }
+            }
+        )
+    }
+
+    ringtoneMedia?.let { media ->
+        RingtoneMakerDialog(
+            mediaUri = Uri.parse(media.uri),
+            title = media.title,
+            durationMs = media.durationMs,
+            onDismiss = { ringtoneMedia = null },
+            onSaved = { msg ->
+                ringtoneMedia = null
+                scope.launch {
+                    snackbarHostState.showSnackbar(msg)
+                    performFastSync()
                 }
             }
         )
