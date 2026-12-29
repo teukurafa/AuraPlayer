@@ -268,7 +268,9 @@ object AuraThemeManager {
 
         val fontsJson = json.optJSONObject("fonts")
         val fonts = AuraThemeFonts(
+            brand = loadFont(dir, fontsJson?.optString("brand")),
             display = loadFont(dir, fontsJson?.optString("display")),
+            about = loadFont(dir, fontsJson?.optString("about")),
             body = loadFont(dir, fontsJson?.optString("body")),
             mono = loadFont(dir, fontsJson?.optString("mono"))
         )
