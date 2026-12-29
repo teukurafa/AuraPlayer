@@ -480,11 +480,11 @@
     <string name="audio_bt_autoplay_on_msg">Putar otomatis Bluetooth diaktifkan</string>
     <string name="audio_bt_autoplay_off_msg">Putar otomatis Bluetooth dinonaktifkan</string>
 
-        <!-- Skip Silence -->
-    <string name="audio_skip_silence_title">Skip Silence</string>
-    <string name="audio_skip_silence_desc">Automatically skip long silent sections in songs, podcasts, or recordings</string>
-    <string name="audio_skip_silence_on_msg">Skip Silence enabled</string>
-    <string name="audio_skip_silence_off_msg">Skip Silence disabled</string>
+            <!-- Skip Silence -->
+    <string name="audio_skip_silence_title">Lewati Hening (Skip Silence)</string>
+    <string name="audio_skip_silence_desc">Otomatis melewati bagian hening yang panjang pada lagu, podcast, atau rekaman</string>
+    <string name="audio_skip_silence_on_msg">Lewati Hening diaktifkan</string>
+    <string name="audio_skip_silence_off_msg">Lewati Hening dinonaktifkan</string>
 
         <!-- Volume Normalization -->
     <string name="audio_normalize_title">Normalisasi Volume</string>
@@ -529,5 +529,70 @@
     <string name="ringtone_saved_msg">Berhasil disimpan: %1$s</string>
     <string name="ringtone_error_msg">Gagal memotong audio: %1$s</string>
     <string name="ringtone_invalid_range">Durasi potongan minimal 1 detik</string>
+
+        <!-- Scan Inkremental Pustaka -->
+    <string name="lib_scan_full_running">Sedang memindai seluruh media...</string>
+    <string name="lib_scan_new_running">Sedang memindai media baru... mohon tunggu sebentar.</string>
+    <string name="lib_scan_sync_badges">Menyinkronkan info lirik &amp; subtitle...</string>
+    <string name="lib_scan_inc_added_cleaned">Scan selesai: %1$d media baru ditambahkan, %2$d file dihapus dibersihkan.</string>
+    <string name="lib_scan_inc_added">Scan selesai: %1$d media baru ditemukan.</string>
+    <string name="lib_scan_inc_cleaned">Scan selesai: %1$d file lama dibersihkan, tidak ada media baru.</string>
+    <string name="lib_scan_inc_none">Scan selesai: tidak ada media baru.</string>
+
+    <!-- Menu & Dialog Informasi File -->
+    <string name="lib_menu_info">Informasi</string>
+    <string name="info_dialog_title">Informasi File</string>
+    <string name="info_title">Judul</string>
+    <string name="info_artist">Artis</string>
+    <string name="info_album">Album</string>
+    <string name="info_genre">Genre</string>
+    <string name="info_year">Tahun</string>
+    <string name="info_track">Track</string>
+    <string name="info_duration">Durasi</string>
+    <string name="info_size">Ukuran File</string>
+    <string name="info_format">Format</string>
+    <string name="info_bitrate">Bitrate</string>
+    <string name="info_sample_rate">Sample Rate</string>
+    <string name="info_resolution">Resolusi</string>
+    <string name="info_date">Tanggal</string>
+    <string name="info_filename">Nama File</string>
+    <string name="info_location">Lokasi File</string>
+    <string name="info_copy_location">Salin Lokasi</string>
+    <string name="info_path_copied">Lokasi file disalin: %1$s</string>
+
+    <!-- Backup & Restore -->
+    <string name="backup_title">Backup &amp; Restore</string>
+    <string name="backup_subtitle">Cadangkan atau pulihkan playlist, favorit, lirik, dan DSP (.json)</string>
+    <string name="backup_desc">Simpan seluruh playlist, favorit, riwayat, bookmark, posisi terakhir, lirik tersimpan, dan pengaturan DSP/EQ/Crossfade ke satu file lokal (.json).</string>
+    <string name="backup_export_btn">Ekspor Backup (.json)</string>
+    <string name="backup_restore_btn">Pulihkan dari Backup (.json)</string>
+    <string name="backup_processing">Memproses...</string>
+    <string name="backup_note">Catatan: File backup disimpan secara default di folder Download, atau kamu bisa memilih folder lain sebelum menyimpan.</string>
+    <string name="backup_dialog_save_title">Simpan File Backup</string>
+    <string name="backup_filename_label">Nama File</string>
+    <string name="backup_location_label">Lokasi Simpan</string>
+    <string name="backup_default_download">Download (Default)</string>
+    <string name="backup_pick_folder">Pilih Folder Lain</string>
+    <string name="backup_reset_download">Reset Download</string>
+    <string name="backup_save_btn">Simpan</string>
+    <string name="backup_saved_snack">Backup tersimpan di %1$s (%2$d playlist, %3$d favorit, %4$d lirik)</string>
+    <string name="backup_error_snack">Gagal backup: %1$s</string>
+    <string name="backup_restore_confirm_title">Konfirmasi Restore</string>
+    <string name="backup_restore_confirm_body">Proses restore akan mengganti seluruh playlist, favorit, riwayat, bookmark, lirik lokal, dan pengaturan DSP/EQ saat ini dengan isi file backup yang dipilih. Lanjutkan?</string>
+    <string name="backup_restore_confirm_btn">Ya, Pulihkan</string>
+    <string name="backup_restored_snack">Restore selesai &amp; disinkronkan (%1$d playlist, %2$d favorit, %3$d lirik)</string>
+    <string name="backup_restore_error_snack">Gagal restore: %1$s</string>
+
+    <!-- Mode Berkendara -->
+    <string name="driving_title">MODE BERKENDARA</string>
+    <string name="driving_close_cd">Tutup Mode Berkendara</string>
+    <string name="driving_no_track">Tidak ada lagu</string>
+    <string name="driving_empty_queue">Antrean kosong</string>
+    <string name="driving_empty_hint">Pilih lagu di Pustaka</string>
+    <string name="driving_prev_cd">Sebelumnya</string>
+    <string name="driving_next_cd">Berikutnya</string>
+    <string name="driving_play_cd">Putar</string>
+    <string name="driving_pause_cd">Jeda</string>
+
 
 </resources>
