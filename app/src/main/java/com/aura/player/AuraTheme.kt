@@ -9,20 +9,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class AuraAccent(val label: String, val color: Color) {
-    GREEN("Hijau Aura", Color(0xFF1DB954)),
-    BLUE("Biru Laut", Color(0xFF29B6F6)),
-    ORANGE("Oranye Senja", Color(0xFFFF7043)),
-    PURPLE("Ungu Ametis", Color(0xFFAB47BC)),
-    RED("Merah Kirmizi", Color(0xFFEF5350)),
-    GOLD("Emas Premium", Color(0xFFFFCA28))
+enum class AuraAccent(val labelRes: Int, val color: Color) {
+    GREEN(R.string.theme_accent_green, Color(0xFF1DB954)),
+    BLUE(R.string.theme_accent_blue, Color(0xFF29B6F6)),
+    ORANGE(R.string.theme_accent_orange, Color(0xFFFF7043)),
+    PURPLE(R.string.theme_accent_purple, Color(0xFFAB47BC)),
+    RED(R.string.theme_accent_red, Color(0xFFEF5350)),
+    GOLD(R.string.theme_accent_gold, Color(0xFFFFCA28))
 }
 
-enum class AuraBgMode(val label: String, val background: Color, val surface: Color) {
-    DARK("Gelap (Default)", Color(0xFF121212), Color(0xFF282828)),
-    AMOLED("AMOLED Hitam Pekat", Color(0xFF000000), Color(0xFF161616)),
-    CHARCOAL("Abu-Abu Arang", Color(0xFF1B1D22), Color(0xFF2A2E37)),
-    MIDNIGHT("Biru Malam", Color(0xFF0D1321), Color(0xFF1D2D44))
+enum class AuraBgMode(val labelRes: Int, val background: Color, val surface: Color) {
+    DARK(R.string.theme_bg_dark, Color(0xFF121212), Color(0xFF282828)),
+    AMOLED(R.string.theme_bg_amoled, Color(0xFF000000), Color(0xFF161616)),
+    CHARCOAL(R.string.theme_bg_charcoal, Color(0xFF1B1D22), Color(0xFF2A2E37)),
+    MIDNIGHT(R.string.theme_bg_midnight, Color(0xFF0D1321), Color(0xFF1D2D44))
 }
 
 data class AuraThemeConfig(
