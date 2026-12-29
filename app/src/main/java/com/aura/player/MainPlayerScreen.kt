@@ -795,7 +795,8 @@ fun PlayerScreen(
                                     IconButton(onClick = { showDrivingMode = true }) {
                                         Icon(
                                             imageVector = Icons.Default.DirectionsCar,
-                                            contentDescription = "Mode Berkendara",
+                                            contentDescription = stringResource(R.string.driving_title),
+
                                             tint = if (showDrivingMode) primaryColor else mutedColor
                                         )
                                     }
