@@ -4,7 +4,13 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,13 +82,49 @@ fun AuraTheme(
     config: AuraThemeConfig,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = darkColorScheme(
-        primary = config.accent.color,
-        background = config.bgMode.background,
-        surface = config.bgMode.surface
-    )
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content
-    )
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        AuraThemeManager.init(context)
+    }
+
+    val activePack by AuraThemeManager.activePack.collectAsState()
+
+    val effectivePack = remember(activePack, config) {
+        if (activePack.isExternal) {
+            activePack
+        } else {
+            AuraThemePack.Default.copy(
+                colors = AuraThemePack.Default.colors.copy(
+                    background = config.bgMode.background,
+                    surface = config.bgMode.surface,
+                    primary = config.accent.color,
+                    progressStart = config.accent.color
+                )
+            )
+        }
+    }
+
+    val colorScheme = if (activePack.isExternal) {
+        darkColorScheme(
+            primary = activePack.colors.primary,
+            secondary = activePack.colors.secondary,
+            background = activePack.colors.background,
+            surface = activePack.colors.surface,
+            onBackground = activePack.colors.onBackground,
+            onSurface = activePack.colors.onBackground
+        )
+    } else {
+        darkColorScheme(
+            primary = config.accent.color,
+            background = config.bgMode.background,
+            surface = config.bgMode.surface
+        )
+    }
+
+    CompositionLocalProvider(LocalAuraThemePack provides effectivePack) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }
