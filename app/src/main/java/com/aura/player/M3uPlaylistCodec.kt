@@ -5,6 +5,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 
 data class M3uEntry(
@@ -13,6 +14,14 @@ data class M3uEntry(
     val artist: String = "Unknown Artist",
     val durationMs: Long = 0L
 )
+
+data class M3uImportResult(
+    val validEntries: List<M3uEntry>,
+    val missingEntries: List<M3uEntry>
+) {
+    val totalCount: Int get() = validEntries.size + missingEntries.size
+    val missingCount: Int get() = missingEntries.size
+}
 
 object M3uPlaylistCodec {
 
@@ -50,6 +59,62 @@ object M3uPlaylistCodec {
         }
 
     /**
+     * Membaca `.m3u` / `.m3u8` sekaligus memisahkan entry yang file-nya masih ada vs sudah dipindah/dihapus.
+     */
+    suspend fun readValidFromUri(context: Context, sourceUri: Uri): Result<M3uImportResult> =
+        withContext(Dispatchers.IO) {
+            readFromUri(context, sourceUri).map { entries ->
+                filterAccessibleEntries(context, entries)
+            }
+        }
+
+    /**
+     * Memeriksa keberadaan setiap entry agar impor playlist tidak gagal jika ada file yang hilang.
+     */
+    suspend fun filterAccessibleEntries(
+        context: Context,
+        entries: List<M3uEntry>
+    ): M3uImportResult = withContext(Dispatchers.IO) {
+        val valid = mutableListOf<M3uEntry>()
+        val missing = mutableListOf<M3uEntry>()
+
+        for (entry in entries) {
+            if (isEntryAccessible(context, entry.uri)) {
+                valid.add(entry)
+            } else {
+                missing.add(entry)
+            }
+        }
+        M3uImportResult(validEntries = valid, missingEntries = missing)
+    }
+
+    private fun isEntryAccessible(context: Context, uriStr: String): Boolean {
+        if (uriStr.isBlank()) return false
+        return try {
+            when {
+                uriStr.startsWith("http://", ignoreCase = true) ||
+                    uriStr.startsWith("https://", ignoreCase = true) -> true
+
+                uriStr.startsWith("file://", ignoreCase = true) -> {
+                    val path = Uri.parse(uriStr).path ?: return false
+                    File(path).exists()
+                }
+
+                uriStr.startsWith("/") -> File(uriStr).exists()
+
+                uriStr.startsWith("content://", ignoreCase = true) -> {
+                    val uri = Uri.parse(uriStr)
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                }
+
+                else -> false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * Menulis string `.m3u8` ke [targetUri] (hasil dari Storage Access Framework).
      */
     suspend fun writeToUri(context: Context, targetUri: Uri, content: String): Result<Unit> =
@@ -69,7 +134,7 @@ object M3uPlaylistCodec {
 
     fun parseM3u(rawText: String): List<M3uEntry> {
         val cleaned = rawText.removePrefix("\uFEFF")
-        val lines = cleaned.lineSequence().map { it.trim() }.toList()
+        val lines = cleaned.lineSequence().map { it.replace("\r", "").trim() }.toList()
         val result = mutableListOf<M3uEntry>()
 
         var pendingDurationMs = 0L
@@ -100,6 +165,8 @@ object M3uPlaylistCodec {
             if (line.startsWith("#")) continue
 
             val normalizedUri = normalizeMediaUri(line)
+            if (normalizedUri.isBlank()) continue
+
             val finalTitle = pendingTitle ?: guessTitleFromUri(normalizedUri)
             val finalArtist = pendingArtist ?: "Unknown Artist"
 
@@ -121,13 +188,14 @@ object M3uPlaylistCodec {
     }
 
     private fun normalizeMediaUri(raw: String): String {
+        val fixed = raw.trim().replace('\\', '/')
         return when {
-            raw.startsWith("content://", ignoreCase = true) -> raw
-            raw.startsWith("file://", ignoreCase = true) -> raw
-            raw.startsWith("http://", ignoreCase = true) -> raw
-            raw.startsWith("https://", ignoreCase = true) -> raw
-            raw.startsWith("/") -> "file://$raw"
-            else -> raw
+            fixed.startsWith("content://", ignoreCase = true) -> fixed
+            fixed.startsWith("file://", ignoreCase = true) -> fixed
+            fixed.startsWith("http://", ignoreCase = true) -> fixed
+            fixed.startsWith("https://", ignoreCase = true) -> fixed
+            fixed.startsWith("/") -> "file://$fixed"
+            else -> fixed
         }
     }
 
