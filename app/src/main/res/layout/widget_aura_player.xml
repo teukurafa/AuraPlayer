@@ -76,7 +76,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:background="@android:color/transparent"
-                    android:contentDescription="Repeat"
+                    android:contentDescription="@string/player_cd_repeat"
                     android:padding="2dp"
                     android:scaleType="fitCenter"
                     android:src="@android:drawable/ic_menu_revert"
@@ -100,7 +100,7 @@
                 android:layout_height="22dp"
                 android:layout_marginStart="6dp"
                 android:background="@android:color/transparent"
-                android:contentDescription="Shuffle"
+                android:contentDescription="@string/player_cd_shuffle"
                 android:padding="2dp"
                 android:scaleType="fitCenter"
                 android:src="@android:drawable/ic_menu_sort_by_size"
@@ -155,7 +155,7 @@
                 android:layout_height="32dp"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:contentDescription="Previous"
+                android:contentDescription="@string/player_cd_prev"
                 android:scaleType="centerInside"
                 android:src="@android:drawable/ic_media_previous"
                 android:tint="#FFFFFF" />
@@ -166,7 +166,7 @@
                 android:layout_height="32dp"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:contentDescription="Rewind"
+                android:contentDescription="@string/player_cd_rewind_10"
                 android:scaleType="centerInside"
                 android:src="@android:drawable/ic_media_rew"
                 android:tint="#FFFFFF" />
@@ -177,7 +177,7 @@
                 android:layout_height="36dp"
                 android:layout_weight="1.15"
                 android:background="@android:color/transparent"
-                android:contentDescription="Play or Pause"
+                android:contentDescription="@string/player_cd_play_pause"
                 android:scaleType="centerInside"
                 android:src="@android:drawable/ic_media_play"
                 android:tint="#00E5FF" />
@@ -188,7 +188,7 @@
                 android:layout_height="32dp"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:contentDescription="Forward"
+                android:contentDescription="@string/player_cd_forward_10"
                 android:scaleType="centerInside"
                 android:src="@android:drawable/ic_media_ff"
                 android:tint="#FFFFFF" />
@@ -199,7 +199,7 @@
                 android:layout_height="32dp"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:contentDescription="Next"
+                android:contentDescription="@string/player_cd_next"
                 android:scaleType="centerInside"
                 android:src="@android:drawable/ic_media_next"
                 android:tint="#FFFFFF" />
