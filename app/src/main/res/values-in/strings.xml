@@ -594,5 +594,18 @@
     <string name="driving_play_cd">Putar</string>
     <string name="driving_pause_cd">Jeda</string>
 
+        <!-- Nama Warna Aksen & Background Tema -->
+    <string name="theme_accent_green">Hijau Aura</string>
+    <string name="theme_accent_blue">Biru Laut</string>
+    <string name="theme_accent_orange">Oranye Senja</string>
+    <string name="theme_accent_purple">Ungu Ametis</string>
+    <string name="theme_accent_red">Merah Kirmizi</string>
+    <string name="theme_accent_gold">Emas Premium</string>
+
+    <string name="theme_bg_dark">Gelap (Default)</string>
+    <string name="theme_bg_amoled">AMOLED Hitam Pekat</string>
+    <string name="theme_bg_charcoal">Abu-Abu Arang</string>
+    <string name="theme_bg_midnight">Biru Malam</string>
+
 
 </resources>
