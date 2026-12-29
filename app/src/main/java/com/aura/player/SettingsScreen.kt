@@ -99,6 +99,10 @@ fun SettingsScreen(
     val themeConfig by AuraThemePrefs.themeFlow.collectAsState()
     val activeThemePack by AuraThemeManager.activePack.collectAsState()
     val installedThemes by AuraThemeManager.installedThemes.collectAsState()
+    val themePack = LocalAuraThemePack.current
+    val brandFont = themePack.fonts.brand ?: themePack.fonts.display
+    val aboutFont = themePack.fonts.about ?: themePack.fonts.display
+    val bodyFont = themePack.fonts.body
     var isThemeBusy by remember { mutableStateOf(false) }
     var pendingDeleteTheme by remember { mutableStateOf<InstalledThemeMeta?>(null) }
 
@@ -1155,16 +1159,33 @@ fun SettingsScreen(
                                     .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("AuraPlayer v1.0.0", color = onSurfaceColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "AuraPlayer v1.0.0",
+                                    color = onSurfaceColor,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = brandFont
+                                )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(stringResource(R.string.about_tagline), fontSize = 13.sp, color = mutedColor)
+                                Text(
+                                    stringResource(R.string.about_tagline),
+                                    fontSize = 13.sp,
+                                    color = mutedColor,
+                                    fontFamily = bodyFont
+                                )
                                 Spacer(modifier = Modifier.height(24.dp))
 
-                                Text(text = stringResource(R.string.about_created_by), fontSize = 12.sp, color = mutedColor)
+                                Text(
+                                    text = stringResource(R.string.about_created_by),
+                                    fontSize = 12.sp,
+                                    color = mutedColor,
+                                    fontFamily = bodyFont
+                                )
                                 Text(
                                     text = "TEUKU FAUZI",
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.Bold,
+                                    fontFamily = aboutFont,
                                     color = primaryColor,
                                     modifier = Modifier.padding(top = 4.dp)
                                 )
@@ -1172,6 +1193,7 @@ fun SettingsScreen(
                                 Text(
                                     text = stringResource(R.string.about_edition),
                                     fontSize = 13.sp,
+                                    fontFamily = bodyFont,
                                     color = Color(0xFFFFD700),
                                     fontWeight = FontWeight.Medium
                                 )
