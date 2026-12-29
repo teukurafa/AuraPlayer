@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -85,6 +86,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val auraPrefs = remember { AuraPrefs(context) }
 
+    val themePack = LocalAuraThemePack.current
     val bgColor = MaterialTheme.colorScheme.background
     val onBgColor = MaterialTheme.colorScheme.onBackground
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
@@ -93,6 +95,10 @@ fun PlayerScreen(
     val borderSubtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val primaryColor = MaterialTheme.colorScheme.primary
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+
+    val displayFont = themePack.fonts.display
+    val bodyFont = themePack.fonts.body
+    val monoFont = themePack.fonts.mono ?: bodyFont
 
     var currentTitle by remember { mutableStateOf(context.getString(R.string.player_tap_library)) }
     var currentArtist by remember { mutableStateOf(context.getString(R.string.app_name)) }
@@ -642,733 +648,905 @@ fun PlayerScreen(
                 sleepTimerMinutes > 0 -> "${sleepTimerMinutes}m"
                 else -> ""
             }
+            val useGlassDock = themePack.shapes.navBarStyle == NavBarStyle.FLOATING_GLASS_DOCK
 
-            Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                topBar = {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .height(64.dp)
-                            .padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Judul tetap diam di kiri & tidak akan pernah patah baris di layar mana pun
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            color = onBgColor,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = 10.dp)
-                        )
-
-                        // Area ikon kanan yang dapat digeser (Model A) dengan fading edge halus
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .horizontalScroll(actionsScrollState),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // 4 Ikon Utama (selalu terlihat di posisi tetap)
-                                    IconButton(onClick = { showVisualizerSettings = true }) {
-                                        Icon(
-                                            Icons.Default.GraphicEq,
-                                            stringResource(R.string.player_cd_visualizer),
-                                            tint = if (visStyle != 5) palette.primary else mutedColor
-                                        )
-                                    }
-                                    Box(contentAlignment = Alignment.Center) {
-                                        IconButton(onClick = { showCrossfadeSheet = true }) {
-                                            Icon(
-                                                Icons.Default.SwapHoriz,
-                                                contentDescription = stringResource(R.string.crossfade_title),
-                                                tint = if (isCrossfadeActive) primaryColor else mutedColor
-                                            )
-                                        }
-                                        if (isCrossfadeActive) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(top = 6.dp, end = 4.dp)
-                                                    .background(primaryColor, RoundedCornerShape(4.dp))
-                                                    .padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                            ) {
-                                                Text(
-                                                    text = crossfadeBadgeText,
-                                                    color = onPrimaryColor,
-                                                    fontSize = 7.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    lineHeight = 8.sp
-                                                )
-                                            }
-                                        }
-                                    }
-                                    IconButton(onClick = { showEffectSheet = true }) {
-                                        Icon(
-                                            Icons.Default.Equalizer,
-                                            stringResource(R.string.player_cd_dsp),
-                                            tint = if (hasActiveDsp) primaryColor else onBgColor
-                                        )
-                                    }
-                                    IconButton(onClick = onOpenSettings) {
-                                        Icon(
-                                            Icons.Default.Settings,
-                                            stringResource(R.string.action_settings),
-                                            tint = onBgColor
-                                        )
-                                    }
-
-                                    // Ikon Lanjutan (geser ke kiri untuk mengakses)
-                                    IconButton(onClick = {
-                                        val nextShuffle = !isShuffleOn
-                                        isShuffleOn = nextShuffle
-                                        controller?.shuffleModeEnabled = nextShuffle
-                                        scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
-                                    }) {
-                                        Icon(
-                                            Icons.Default.Shuffle,
-                                            stringResource(R.string.player_cd_shuffle),
-                                            tint = if (isShuffleOn) primaryColor else mutedColor
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        val nextRepeat = when (repeatMode) {
-                                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                            else -> Player.REPEAT_MODE_OFF
-                                        }
-                                        repeatMode = nextRepeat
-                                        controller?.repeatMode = nextRepeat
-                                        scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
-                                    }) {
-                                        Icon(
-                                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                                            stringResource(R.string.player_cd_repeat),
-                                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else mutedColor
-                                        )
-                                    }
-                                    IconButton(onClick = { if (currentMediaUri != null) showLyricsEditor = true }) {
-                                        Icon(
-                                            Icons.Default.Subtitles,
-                                            stringResource(R.string.action_lyrics),
-                                            tint = if (lyricLines.isNotEmpty()) primaryColor else onBgColor
-                                        )
-                                    }
-
-                                    // Sleep Timer / Berhenti setelah lagu ini
-                                    Box(contentAlignment = Alignment.Center) {
-                                        IconButton(onClick = { showSleepTimerSheet = true }) {
-                                            Icon(
-                                                Icons.Default.Bedtime,
-                                                contentDescription = stringResource(R.string.settings_sleep_timer),
-                                                tint = if (isSleepTimerActive) primaryColor else mutedColor
-                                            )
-                                        }
-                                        if (isSleepTimerActive) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(top = 6.dp, end = 4.dp)
-                                                    .background(primaryColor, RoundedCornerShape(4.dp))
-                                                    .padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                            ) {
-                                                Text(
-                                                    text = sleepBadgeText,
-                                                    color = onPrimaryColor,
-                                                    fontSize = 7.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    lineHeight = 8.sp
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // Mode Berkendara (plug-and-play)
-                                    IconButton(onClick = { showDrivingMode = true }) {
-                                        Icon(
-                                            imageVector = Icons.Default.DirectionsCar,
-                                            contentDescription = stringResource(R.string.driving_title),
-
-                                            tint = if (showDrivingMode) primaryColor else mutedColor
-                                        )
-                                    }
-
-                                    // Potong / Ringtone Maker (muncul halus hanya saat audio aktif)
-                                    AnimatedVisibility(
-                                        visible = hasMedia && !isVideo && currentMediaUri != null,
-                                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
-                                    ) {
-                                        IconButton(onClick = { showRingtoneMaker = true }) {
-                                            Icon(
-                                                Icons.Default.ContentCut,
-                                                stringResource(R.string.ringtone_menu_title),
-                                                tint = onBgColor
-                                            )
-                                        }
-                                    }
-
-                                    // PiP di ujung kanan: muncul halus hanya saat video aktif tanpa menggeser ikon lain
-                                    AnimatedVisibility(
-                                        visible = isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
-                                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
-                                    ) {
-                                        IconButton(onClick = { enterPipMode() }) {
-                                            Icon(
-                                                Icons.Default.PictureInPicture,
-                                                stringResource(R.string.player_cd_pip),
-                                                tint = onBgColor
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Fading edge kiri (batas antara AuraPlayer dan baris ikon)
-                                if (actionsScrollState.canScrollBackward) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterStart)
-                                            .width(18.dp)
-                                            .height(48.dp)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(bgColor, Color.Transparent)
-                                                )
-                                            )
-                                    )
-                                }
-
-                                // Fading edge kanan (petunjuk masih ada ikon di sebelah kanan)
-                                if (actionsScrollState.canScrollForward) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterEnd)
-                                            .width(18.dp)
-                                            .height(48.dp)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(Color.Transparent, bgColor)
-                                                )
-                                            )
-                                    )
-                                }
-                            }
-
-                            // Micro-hint tipis bahwa deretan ikon dapat digeser
-                            val canScrollAny = actionsScrollState.canScrollBackward || actionsScrollState.canScrollForward
-                            if (canScrollAny) {
-                                val maxScroll = actionsScrollState.maxValue.coerceAtLeast(1)
-                                val scrollFraction = (actionsScrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
-                                Box(
-                                    modifier = Modifier
-                                        .padding(end = 12.dp, bottom = 2.dp)
-                                        .width(36.dp)
-                                        .height(2.dp)
-                                        .clip(CircleShape)
-                                        .background(onBgColor.copy(alpha = 0.14f))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .offset(x = (18.dp * scrollFraction))
-                                            .width(18.dp)
-                                            .height(2.dp)
-                                            .clip(CircleShape)
-                                            .background(primaryColor.copy(alpha = 0.65f))
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
-                containerColor = bgColor
-            ) { padding ->
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.88f)
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(surfaceColor)
-                            .border(1.dp, borderSubtle, RoundedCornerShape(18.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when (coverState) {
-                            PlayerCoverState.VIDEO -> {
-                                if (!isAudioOnly) {
-                                    AndroidView(
-                                        factory = { ctx ->
-                                            PlayerView(ctx).apply {
-                                                player = controller
-                                                useController = false
-                                                keepScreenOn = true
-                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
-                                        update = { view -> view.player = controller; view.keepScreenOn = true }
-                                    )
-                                } else {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Default.Headphones, null, tint = primaryColor, modifier = Modifier.size(56.dp))
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            stringResource(R.string.player_audio_only_active),
-                                            color = onSurfaceColor,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-
-                                if (!isAudioOnly && activeSubtitleCue != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 44.dp, start = 12.dp, end = 12.dp)
-                                            .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = activeSubtitleCue.text,
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-                                    IconButton(
-                                        onClick = {
-                                            isFullscreen = true
-                                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                        },
-                                        modifier = Modifier.padding(8.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Fullscreen,
-                                            stringResource(R.string.vis_fullscreen),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            PlayerCoverState.AUDIO_WITH_COVER -> {
-                                AsyncImage(
-                                    model = effectiveCoverModel,
-                                    contentDescription = stringResource(R.string.player_cd_cover),
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                    placeholder = painterResource(id = R.drawable.default_cover),
-                                    error = painterResource(id = R.drawable.default_cover),
-                                    fallback = painterResource(id = R.drawable.default_cover)
-                                )
-                            }
-                            else -> {
-                                Image(
-                                    painter = painterResource(id = R.drawable.default_cover),
-                                    contentDescription = stringResource(R.string.player_cd_default_cover),
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-
-                        if (showCoverVisualizer && (coverState != PlayerCoverState.VIDEO || isAudioOnly)) {
-                            AuraVisualizerCanvas(
-                                magnitudes = visualizerMagnitudes,
-                                style = visStyle,
-                                themeIndex = visTheme,
-                                intensity = visIntensity,
-                                isOverlay = true,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        if (coverState != PlayerCoverState.VIDEO || isAudioOnly) {
-                            IconButton(
-                                onClick = { showFullscreenVisualizer = true },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(8.dp)
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.52f))
-                            ) {
-                                Icon(
-                                    Icons.Default.OpenInFull,
-                                    contentDescription = stringResource(R.string.player_cd_vis_stage),
-                                    tint = palette.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        if (currentLyric != null && coverState != PlayerCoverState.VIDEO) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    lyricSourceLabel?.let { src ->
-                                        Text(
-                                            text = if (lyricsOffsetMs != 0L) "$src • ${String.format("%+d ms", lyricsOffsetMs)}" else src,
-                                            color = Color.White.copy(alpha = 0.55f),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.padding(bottom = 3.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = currentLyric.text,
-                                        color = palette.primary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    if (nextLyric != null) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = nextLyric.text,
-                                            color = Color.White.copy(alpha = 0.65f),
-                                            fontSize = 13.sp,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            currentTitle,
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = onBgColor,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(currentArtist, fontSize = 14.sp, color = mutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(modifier = Modifier.height(6.dp))
+            AuraThemedBackground(
+                scrimAlpha = if (themePack.isExternal) 0.30f else 0f
+            ) {
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    topBar = {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .height(64.dp)
+                                .padding(start = 16.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                stringResource(R.string.player_speed_label, playbackSpeed.toString()),
-                                fontSize = 12.sp,
-                                color = primaryColor,
-                                modifier = Modifier.clickable {
-                                    val nextSpeed = when (playbackSpeed) {
-                                        1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
-                                    }
-                                    playbackSpeed = nextSpeed
-                                    controller?.setPlaybackSpeed(nextSpeed)
-                                    scope.launch { auraPrefs.setPlaybackSpeed(nextSpeed) }
-                                }
+                                text = stringResource(R.string.app_name),
+                                color = onBgColor,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = displayFont,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 10.dp)
                             )
 
-                            if (lyricLines.isNotEmpty() && currentMediaUri != null) {
-                                Text(
-                                    text = "Sync: ${String.format("%+d ms", lyricsOffsetMs)}",
-                                    fontSize = 12.sp,
-                                    color = primaryColor,
-                                    modifier = Modifier.clickable {
-                                        val nextOffset = when (lyricsOffsetMs) {
-                                            0L -> 500L
-                                            500L -> 1000L
-                                            1000L -> -500L
-                                            -500L -> -1000L
-                                            else -> 0L
-                                        }
-                                        lyricsOffsetMs = nextOffset
-                                        LocalLyricsAutoLoader.saveLyricsOffsetMs(context, currentMediaUri!!, nextOffset)
-                                    }
-                                )
-                            }
-
-                            if (isVideo && subtitleCues.isNotEmpty() && currentMediaUri != null) {
-                                Text(
-                                    text = "Sub Sync: ${String.format("%+d ms", subtitleOffsetMs)}",
-                                    fontSize = 12.sp,
-                                    color = primaryColor,
-                                    modifier = Modifier.clickable {
-                                        val nextOffset = when (subtitleOffsetMs) {
-                                            0L -> 500L
-                                            500L -> 1000L
-                                            1000L -> -500L
-                                            -500L -> -1000L
-                                            else -> 0L
-                                        }
-                                        subtitleOffsetMs = nextOffset
-                                        ExternalSubtitleLoader.saveSubtitleOffsetMs(context, currentMediaUri!!, nextOffset)
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    if (isVideo) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilterChip(
-                                selected = isAudioOnly,
-                                onClick = {
-                                    val nextAudioOnly = !isAudioOnly
-                                    isAudioOnly = nextAudioOnly
-                                    scope.launch { auraPrefs.setAudioOnlyMode(nextAudioOnly) }
-                                },
-                                label = {
-                                    Text(
-                                        if (isAudioOnly) stringResource(R.string.player_audio_only_active_short)
-                                        else stringResource(R.string.player_audio_only),
-                                        color = if (isAudioOnly) onPrimaryColor else onSurfaceColor,
-                                        fontSize = 11.sp
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Headphones,
-                                        null,
-                                        tint = if (isAudioOnly) onPrimaryColor else mutedColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = primaryColor,
-                                    containerColor = surfaceColor
-                                )
-                            )
-
-                            FilterChip(
-                                selected = subtitleCues.isNotEmpty(),
-                                onClick = { subtitlePickerLauncher.launch("*/*") },
-                                label = {
-                                    Text(
-                                        text = if (subtitleCues.isNotEmpty()) {
-                                            stringResource(
-                                                R.string.player_sub_active,
-                                                subtitleSourceLabel ?: stringResource(R.string.player_active_label),
-                                                String.format("%+d", subtitleOffsetMs)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .horizontalScroll(actionsScrollState),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(onClick = { showVisualizerSettings = true }) {
+                                            AuraThemeIcon(
+                                                key = "visualizer",
+                                                fallback = Icons.Default.GraphicEq,
+                                                contentDescription = stringResource(R.string.player_cd_visualizer),
+                                                tint = if (visStyle != 5) palette.primary else mutedColor,
+                                                modifier = Modifier.size(22.dp)
                                             )
-                                        } else {
-                                            stringResource(R.string.player_select_subtitle)
-                                        },
-                                        color = if (subtitleCues.isNotEmpty()) onPrimaryColor else onSurfaceColor,
-                                        fontSize = 11.sp
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Subtitles,
-                                        null,
-                                        tint = if (subtitleCues.isNotEmpty()) onPrimaryColor else mutedColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = primaryColor,
-                                    containerColor = surfaceColor
-                                )
-                            )
-                        }
-                    }
+                                        }
+                                        Box(contentAlignment = Alignment.Center) {
+                                            IconButton(onClick = { showCrossfadeSheet = true }) {
+                                                AuraThemeIcon(
+                                                    key = "crossfade",
+                                                    fallback = Icons.Default.SwapHoriz,
+                                                    contentDescription = stringResource(R.string.crossfade_title),
+                                                    tint = if (isCrossfadeActive) primaryColor else mutedColor,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            if (isCrossfadeActive) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 6.dp, end = 4.dp)
+                                                        .background(primaryColor, RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = crossfadeBadgeText,
+                                                        color = onPrimaryColor,
+                                                        fontSize = 7.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        lineHeight = 8.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        IconButton(onClick = { showEffectSheet = true }) {
+                                            AuraThemeIcon(
+                                                key = "equalizer",
+                                                fallback = Icons.Default.Equalizer,
+                                                contentDescription = stringResource(R.string.player_cd_dsp),
+                                                tint = if (hasActiveDsp) primaryColor else onBgColor,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        IconButton(onClick = onOpenSettings) {
+                                            AuraThemeIcon(
+                                                key = "settings",
+                                                fallback = Icons.Default.Settings,
+                                                contentDescription = stringResource(R.string.action_settings),
+                                                tint = onBgColor,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
 
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        val progressFraction = if (duration > 0) currentPosition.toFloat() / duration else 0f
-                        if (showWaveformSeekbar) {
-                            PowerampWaveformSeekbar(
-                                progress = progressFraction,
-                                magnitudes = visualizerMagnitudes,
-                                themeIndex = visTheme,
-                                onSeek = { fraction ->
-                                    val newPos = (fraction * duration).toLong()
-                                    controller?.seekTo(newPos)
-                                    currentPosition = newPos
+                                        IconButton(onClick = {
+                                            val nextShuffle = !isShuffleOn
+                                            isShuffleOn = nextShuffle
+                                            controller?.shuffleModeEnabled = nextShuffle
+                                            scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
+                                        }) {
+                                            AuraThemeIcon(
+                                                key = "shuffle",
+                                                fallback = Icons.Default.Shuffle,
+                                                contentDescription = stringResource(R.string.player_cd_shuffle),
+                                                tint = if (isShuffleOn) primaryColor else mutedColor,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            val nextRepeat = when (repeatMode) {
+                                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                                else -> Player.REPEAT_MODE_OFF
+                                            }
+                                            repeatMode = nextRepeat
+                                            controller?.repeatMode = nextRepeat
+                                            scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
+                                        }) {
+                                            AuraThemeIcon(
+                                                key = if (repeatMode == Player.REPEAT_MODE_ONE) "repeat_one" else "repeat",
+                                                fallback = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                                contentDescription = stringResource(R.string.player_cd_repeat),
+                                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else mutedColor,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        IconButton(onClick = { if (currentMediaUri != null) showLyricsEditor = true }) {
+                                            AuraThemeIcon(
+                                                key = "lyrics",
+                                                fallback = Icons.Default.Subtitles,
+                                                contentDescription = stringResource(R.string.action_lyrics),
+                                                tint = if (lyricLines.isNotEmpty()) primaryColor else onBgColor,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+
+                                        Box(contentAlignment = Alignment.Center) {
+                                            IconButton(onClick = { showSleepTimerSheet = true }) {
+                                                AuraThemeIcon(
+                                                    key = "sleep_timer",
+                                                    fallback = Icons.Default.Bedtime,
+                                                    contentDescription = stringResource(R.string.settings_sleep_timer),
+                                                    tint = if (isSleepTimerActive) primaryColor else mutedColor,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            if (isSleepTimerActive) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 6.dp, end = 4.dp)
+                                                        .background(primaryColor, RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = sleepBadgeText,
+                                                        color = onPrimaryColor,
+                                                        fontSize = 7.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        lineHeight = 8.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        IconButton(onClick = { showDrivingMode = true }) {
+                                            AuraThemeIcon(
+                                                key = "driving",
+                                                fallback = Icons.Default.DirectionsCar,
+                                                contentDescription = stringResource(R.string.driving_title),
+                                                tint = if (showDrivingMode) primaryColor else mutedColor,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = hasMedia && !isVideo && currentMediaUri != null,
+                                            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                                            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                        ) {
+                                            IconButton(onClick = { showRingtoneMaker = true }) {
+                                                AuraThemeIcon(
+                                                    key = "ringtone",
+                                                    fallback = Icons.Default.ContentCut,
+                                                    contentDescription = stringResource(R.string.ringtone_menu_title),
+                                                    tint = onBgColor,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
+                                            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                                            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                        ) {
+                                            IconButton(onClick = { enterPipMode() }) {
+                                                AuraThemeIcon(
+                                                    key = "pip",
+                                                    fallback = Icons.Default.PictureInPicture,
+                                                    contentDescription = stringResource(R.string.player_cd_pip),
+                                                    tint = onBgColor,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Fading edge hanya dipakai saat latar solid (agar tidak muncul kotak hitam di atas background aurora)
+                                    if (!themePack.isExternal && actionsScrollState.canScrollBackward) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .width(18.dp)
+                                                .height(48.dp)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(bgColor, Color.Transparent)
+                                                    )
+                                                )
+                                        )
+                                    }
+                                    if (!themePack.isExternal && actionsScrollState.canScrollForward) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .width(18.dp)
+                                                .height(48.dp)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color.Transparent, bgColor)
+                                                    )
+                                                )
+                                        )
+                                    }
                                 }
+
+                                val canScrollAny = actionsScrollState.canScrollBackward || actionsScrollState.canScrollForward
+                                if (canScrollAny) {
+                                    val maxScroll = actionsScrollState.maxValue.coerceAtLeast(1)
+                                    val scrollFraction = (actionsScrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(end = 12.dp, bottom = 2.dp)
+                                            .width(36.dp)
+                                            .height(2.dp)
+                                            .clip(CircleShape)
+                                            .background(onBgColor.copy(alpha = 0.14f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .offset(x = (18.dp * scrollFraction))
+                                                .width(18.dp)
+                                                .height(2.dp)
+                                                .clip(CircleShape)
+                                                .background(primaryColor.copy(alpha = 0.65f))
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    containerColor = Color.Transparent
+                ) { padding ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        // Bingkai Album Art kaca transparan dengan efek border cahaya saat tema eksternal aktif
+                        AuraGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth(0.88f)
+                                .aspectRatio(1f),
+                            borderHighlight = themePack.isExternal,
+                            content = {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when (coverState) {
+                                        PlayerCoverState.VIDEO -> {
+                                            if (!isAudioOnly) {
+                                                AndroidView(
+                                                    factory = { ctx ->
+                                                        PlayerView(ctx).apply {
+                                                            player = controller
+                                                            useController = false
+                                                            keepScreenOn = true
+                                                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                        }
+                                                    },
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    update = { view -> view.player = controller; view.keepScreenOn = true }
+                                                )
+                                            } else {
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Icon(Icons.Default.Headphones, null, tint = primaryColor, modifier = Modifier.size(56.dp))
+                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                    Text(
+                                                        stringResource(R.string.player_audio_only_active),
+                                                        color = onSurfaceColor,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontFamily = bodyFont
+                                                    )
+                                                }
+                                            }
+
+                                            if (!isAudioOnly && activeSubtitleCue != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomCenter)
+                                                        .padding(bottom = 44.dp, start = 12.dp, end = 12.dp)
+                                                        .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
+                                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = activeSubtitleCue.text,
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontFamily = bodyFont,
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+
+                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                                                IconButton(
+                                                    onClick = {
+                                                        isFullscreen = true
+                                                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                                    },
+                                                    modifier = Modifier.padding(8.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Fullscreen,
+                                                        stringResource(R.string.vis_fullscreen),
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(32.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        PlayerCoverState.AUDIO_WITH_COVER -> {
+                                            AsyncImage(
+                                                model = effectiveCoverModel,
+                                                contentDescription = stringResource(R.string.player_cd_cover),
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                                placeholder = painterResource(id = R.drawable.default_cover),
+                                                error = painterResource(id = R.drawable.default_cover),
+                                                fallback = painterResource(id = R.drawable.default_cover)
+                                            )
+                                        }
+                                        else -> {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.default_cover),
+                                                contentDescription = stringResource(R.string.player_cd_default_cover),
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        }
+                                    }
+
+                                    if (showCoverVisualizer && (coverState != PlayerCoverState.VIDEO || isAudioOnly)) {
+                                        AuraVisualizerCanvas(
+                                            magnitudes = visualizerMagnitudes,
+                                            style = visStyle,
+                                            themeIndex = visTheme,
+                                            intensity = visIntensity,
+                                            isOverlay = true,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+
+                                    if (coverState != PlayerCoverState.VIDEO || isAudioOnly) {
+                                        IconButton(
+                                            onClick = { showFullscreenVisualizer = true },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp)
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.52f))
+                                        ) {
+                                            Icon(
+                                                Icons.Default.OpenInFull,
+                                                contentDescription = stringResource(R.string.player_cd_vis_stage),
+                                                tint = palette.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (currentLyric != null && coverState != PlayerCoverState.VIDEO) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
+                                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                lyricSourceLabel?.let { src ->
+                                                    Text(
+                                                        text = if (lyricsOffsetMs != 0L) "$src • ${String.format("%+d ms", lyricsOffsetMs)}" else src,
+                                                        color = Color.White.copy(alpha = 0.55f),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontFamily = bodyFont,
+                                                        modifier = Modifier.padding(bottom = 3.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = currentLyric.text,
+                                                    color = palette.primary,
+                                                    fontSize = 17.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = displayFont,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                if (nextLyric != null) {
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = nextLyric.text,
+                                                        color = Color.White.copy(alpha = 0.65f),
+                                                        fontSize = 13.sp,
+                                                        fontFamily = bodyFont,
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        )
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                currentTitle,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = displayFont,
+                                color = onBgColor,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                currentArtist,
+                                fontSize = 14.sp,
+                                fontFamily = bodyFont,
+                                color = mutedColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    stringResource(R.string.player_speed_label, playbackSpeed.toString()),
+                                    fontSize = 12.sp,
+                                    fontFamily = monoFont,
+                                    color = primaryColor,
+                                    modifier = Modifier.clickable {
+                                        val nextSpeed = when (playbackSpeed) {
+                                            1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f
+                                        }
+                                        playbackSpeed = nextSpeed
+                                        controller?.setPlaybackSpeed(nextSpeed)
+                                        scope.launch { auraPrefs.setPlaybackSpeed(nextSpeed) }
+                                    }
+                                )
+
+                                if (lyricLines.isNotEmpty() && currentMediaUri != null) {
+                                    Text(
+                                        text = "Sync: ${String.format("%+d ms", lyricsOffsetMs)}",
+                                        fontSize = 12.sp,
+                                        fontFamily = monoFont,
+                                        color = primaryColor,
+                                        modifier = Modifier.clickable {
+                                            val nextOffset = when (lyricsOffsetMs) {
+                                                0L -> 500L
+                                                500L -> 1000L
+                                                1000L -> -500L
+                                                -500L -> -1000L
+                                                else -> 0L
+                                            }
+                                            lyricsOffsetMs = nextOffset
+                                            LocalLyricsAutoLoader.saveLyricsOffsetMs(context, currentMediaUri!!, nextOffset)
+                                        }
+                                    )
+                                }
+
+                                if (isVideo && subtitleCues.isNotEmpty() && currentMediaUri != null) {
+                                    Text(
+                                        text = "Sub Sync: ${String.format("%+d ms", subtitleOffsetMs)}",
+                                        fontSize = 12.sp,
+                                        fontFamily = monoFont,
+                                        color = primaryColor,
+                                        modifier = Modifier.clickable {
+                                            val nextOffset = when (subtitleOffsetMs) {
+                                                0L -> 500L
+                                                500L -> 1000L
+                                                1000L -> -500L
+                                                -500L -> -1000L
+                                                else -> 0L
+                                            }
+                                            subtitleOffsetMs = nextOffset
+                                            ExternalSubtitleLoader.saveSubtitleOffsetMs(context, currentMediaUri!!, nextOffset)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isVideo) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = isAudioOnly,
+                                    onClick = {
+                                        val nextAudioOnly = !isAudioOnly
+                                        isAudioOnly = nextAudioOnly
+                                        scope.launch { auraPrefs.setAudioOnlyMode(nextAudioOnly) }
+                                    },
+                                    label = {
+                                        Text(
+                                            if (isAudioOnly) stringResource(R.string.player_audio_only_active_short)
+                                            else stringResource(R.string.player_audio_only),
+                                            color = if (isAudioOnly) onPrimaryColor else onSurfaceColor,
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Headphones,
+                                            null,
+                                            tint = if (isAudioOnly) onPrimaryColor else mutedColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primaryColor,
+                                        containerColor = surfaceColor.copy(alpha = themePack.colors.surfaceAlpha)
+                                    )
+                                )
+
+                                FilterChip(
+                                    selected = subtitleCues.isNotEmpty(),
+                                    onClick = { subtitlePickerLauncher.launch("*/*") },
+                                    label = {
+                                        Text(
+                                            text = if (subtitleCues.isNotEmpty()) {
+                                                stringResource(
+                                                    R.string.player_sub_active,
+                                                    subtitleSourceLabel ?: stringResource(R.string.player_active_label),
+                                                    String.format("%+d", subtitleOffsetMs)
+                                                )
+                                            } else {
+                                                stringResource(R.string.player_select_subtitle)
+                                            },
+                                            color = if (subtitleCues.isNotEmpty()) onPrimaryColor else onSurfaceColor,
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Subtitles,
+                                            null,
+                                            tint = if (subtitleCues.isNotEmpty()) onPrimaryColor else mutedColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primaryColor,
+                                        containerColor = surfaceColor.copy(alpha = themePack.colors.surfaceAlpha)
+                                    )
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val progressFraction = if (duration > 0) currentPosition.toFloat() / duration else 0f
+                            if (showWaveformSeekbar) {
+                                PowerampWaveformSeekbar(
+                                    progress = progressFraction,
+                                    magnitudes = visualizerMagnitudes,
+                                    themeIndex = visTheme,
+                                    onSeek = { fraction ->
+                                        val newPos = (fraction * duration).toLong()
+                                        controller?.seekTo(newPos)
+                                        currentPosition = newPos
+                                    }
+                                )
+                            } else {
+                                Slider(
+                                    value = progressFraction,
+                                    onValueChange = {
+                                        val newPos = (it * duration).toLong()
+                                        controller?.seekTo(newPos)
+                                        currentPosition = newPos
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = primaryColor,
+                                        activeTrackColor = primaryColor
+                                    )
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(formatTime(currentPosition), color = mutedColor, fontSize = 12.sp, fontFamily = monoFont)
+                                Text(formatTime(duration), color = mutedColor, fontSize = 12.sp, fontFamily = monoFont)
+                            }
+                        }
+
+                        // Baris A-B Repeat / Bookmark / Queue dibungkus kapsul kaca saat tema eksternal aktif
+                        val abRowContent: @Composable () -> Unit = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = if (themePack.isExternal) 10.dp else 0.dp, vertical = if (themePack.isExternal) 4.dp else 0.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = pointA != null,
+                                    onClick = {
+                                        pointA = controller?.currentPosition
+                                        if (pointB != null && pointB!! <= pointA!!) pointB = null
+                                    },
+                                    label = {
+                                        Text(
+                                            "A: ${pointA?.let { formatTime(it) } ?: "--:--"}",
+                                            color = if (pointA != null) onPrimaryColor else onSurfaceColor,
+                                            fontSize = 10.sp
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primaryColor,
+                                        containerColor = surfaceColor.copy(alpha = themePack.colors.surfaceAlpha)
+                                    )
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                FilterChip(
+                                    selected = pointB != null,
+                                    onClick = {
+                                        val pos = controller?.currentPosition ?: 0L
+                                        if (pointA != null && pos > pointA!!) pointB = pos
+                                    },
+                                    label = {
+                                        Text(
+                                            "B: ${pointB?.let { formatTime(it) } ?: "--:--"}",
+                                            color = if (pointB != null) onPrimaryColor else onSurfaceColor,
+                                            fontSize = 10.sp
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primaryColor,
+                                        containerColor = surfaceColor.copy(alpha = themePack.colors.surfaceAlpha)
+                                    )
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                FilterChip(
+                                    selected = abRepeatEnabled,
+                                    onClick = { abRepeatEnabled = !abRepeatEnabled },
+                                    label = {
+                                        Text(
+                                            if (abRepeatEnabled) stringResource(R.string.player_ab_on)
+                                            else stringResource(R.string.player_ab_off),
+                                            color = if (abRepeatEnabled) Color.Black else onSurfaceColor,
+                                            fontSize = 10.sp
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = themePack.colors.accentGold,
+                                        containerColor = surfaceColor.copy(alpha = themePack.colors.surfaceAlpha)
+                                    )
+                                )
+                                IconButton(onClick = {
+                                    val uri = controller?.currentMediaItem?.localConfiguration?.uri?.toString() ?: return@IconButton
+                                    val pos = controller?.currentPosition ?: 0L
+                                    val title = controller?.currentMediaItem?.mediaMetadata?.title?.toString()
+                                        ?: context.getString(R.string.player_bookmark)
+                                    scope.launch {
+                                        val timeText = formatTime(pos)
+                                        repository.addBookmark(uri, title, pos, context.getString(R.string.player_bookmark_at, timeText))
+                                        snackbarHostState.showSnackbar(context.getString(R.string.player_bookmark_saved, timeText))
+                                    }
+                                }) {
+                                    AuraThemeIcon(
+                                        key = "bookmark_add",
+                                        fallback = Icons.Default.BookmarkAdd,
+                                        contentDescription = stringResource(R.string.player_bookmark),
+                                        tint = onBgColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(onClick = onOpenBookmarks) {
+                                    AuraThemeIcon(
+                                        key = "bookmarks",
+                                        fallback = Icons.Default.Bookmarks,
+                                        contentDescription = stringResource(R.string.player_cd_bookmarks),
+                                        tint = onBgColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    pointA = null
+                                    pointB = null
+                                    abRepeatEnabled = false
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(context.getString(R.string.player_ab_reset))
+                                    }
+                                }) {
+                                    AuraThemeIcon(
+                                        key = "reset_ab",
+                                        fallback = Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.player_cd_reset_ab),
+                                        tint = mutedColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(onClick = { showQueueSheet = true }) {
+                                    AuraThemeIcon(
+                                        key = "queue",
+                                        fallback = Icons.Filled.QueueMusic,
+                                        contentDescription = stringResource(R.string.action_queue),
+                                        tint = onBgColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (themePack.isExternal) {
+                            AuraGlassSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                radiusDp = themePack.shapes.buttonRadiusDp,
+                                content = { abRowContent() }
                             )
                         } else {
-                            Slider(
-                                value = progressFraction,
-                                onValueChange = {
-                                    val newPos = (it * duration).toLong()
-                                    controller?.seekTo(newPos)
-                                    currentPosition = newPos
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = primaryColor,
-                                    activeTrackColor = primaryColor
-                                )
-                            )
+                            abRowContent()
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(formatTime(currentPosition), color = mutedColor, fontSize = 12.sp)
-                            Text(formatTime(duration), color = mutedColor, fontSize = 12.sp)
-                        }
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilterChip(
-                            selected = pointA != null,
-                            onClick = {
-                                pointA = controller?.currentPosition
-                                if (pointB != null && pointB!! <= pointA!!) pointB = null
-                            },
-                            label = {
-                                Text(
-                                    "A: ${pointA?.let { formatTime(it) } ?: "--:--"}",
-                                    color = if (pointA != null) onPrimaryColor else onSurfaceColor,
-                                    fontSize = 10.sp
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = primaryColor, containerColor = surfaceColor)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        FilterChip(
-                            selected = pointB != null,
-                            onClick = {
-                                val pos = controller?.currentPosition ?: 0L
-                                if (pointA != null && pos > pointA!!) pointB = pos
-                            },
-                            label = {
-                                Text(
-                                    "B: ${pointB?.let { formatTime(it) } ?: "--:--"}",
-                                    color = if (pointB != null) onPrimaryColor else onSurfaceColor,
-                                    fontSize = 10.sp
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = primaryColor, containerColor = surfaceColor)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        FilterChip(
-                            selected = abRepeatEnabled,
-                            onClick = { abRepeatEnabled = !abRepeatEnabled },
-                            label = {
-                                Text(
-                                    if (abRepeatEnabled) stringResource(R.string.player_ab_on)
-                                    else stringResource(R.string.player_ab_off),
-                                    color = if (abRepeatEnabled) Color.Black else onSurfaceColor,
-                                    fontSize = 10.sp
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFFFFAA00), containerColor = surfaceColor)
-                        )
-                        IconButton(onClick = {
-                            val uri = controller?.currentMediaItem?.localConfiguration?.uri?.toString() ?: return@IconButton
-                            val pos = controller?.currentPosition ?: 0L
-                            val title = controller?.currentMediaItem?.mediaMetadata?.title?.toString()
-                                ?: context.getString(R.string.player_bookmark)
-                            scope.launch {
-                                val timeText = formatTime(pos)
-                                repository.addBookmark(uri, title, pos, context.getString(R.string.player_bookmark_at, timeText))
-                                snackbarHostState.showSnackbar(context.getString(R.string.player_bookmark_saved, timeText))
-                            }
-                        }) { Icon(Icons.Default.BookmarkAdd, stringResource(R.string.player_bookmark), tint = onBgColor, modifier = Modifier.size(20.dp)) }
-                        IconButton(onClick = onOpenBookmarks) {
-                            Icon(Icons.Default.Bookmarks, stringResource(R.string.player_cd_bookmarks), tint = onBgColor, modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = {
-                            pointA = null
-                            pointB = null
-                            abRepeatEnabled = false
-                            scope.launch {
-                                snackbarHostState.showSnackbar(context.getString(R.string.player_ab_reset))
-                            }
-                        }) { Icon(Icons.Default.Refresh, stringResource(R.string.player_cd_reset_ab), tint = mutedColor, modifier = Modifier.size(20.dp)) }
-                        IconButton(onClick = { showQueueSheet = true }) {
-                            Icon(Icons.Filled.QueueMusic, stringResource(R.string.action_queue), tint = onBgColor, modifier = Modifier.size(20.dp))
-                        }
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {
-                            val newPos = ((controller?.currentPosition ?: 0L) - 10000L).coerceAtLeast(0L)
-                            controller?.seekTo(newPos)
-                        }) { Icon(Icons.Default.Replay10, stringResource(R.string.player_cd_rewind_10), tint = onBgColor, modifier = Modifier.size(34.dp)) }
-                        IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
-                            Icon(Icons.Default.SkipPrevious, stringResource(R.string.player_cd_prev), tint = onBgColor, modifier = Modifier.size(32.dp))
-                        }
-                        Box(
-                            modifier = Modifier.size(70.dp).clip(CircleShape).background(primaryColor),
-                            contentAlignment = Alignment.Center
+                        // Kontrol Transport Utama (mendukung HOLOGRAPHIC_ORB / OUTLINED_SQUARE / DEFAULT)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(onClick = {
-                                val actuallyPlaying = controller?.isPlaying ?: isPlaying
-                                if (actuallyPlaying) controller?.pause() else controller?.play()
-                                isPlaying = !actuallyPlaying
+                                val newPos = ((controller?.currentPosition ?: 0L) - 10000L).coerceAtLeast(0L)
+                                controller?.seekTo(newPos)
                             }) {
-                                Icon(
-                                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    stringResource(R.string.player_cd_play_pause),
-                                    tint = onPrimaryColor,
+                                AuraThemeIcon(
+                                    key = "replay_10",
+                                    fallback = Icons.Default.Replay10,
+                                    contentDescription = stringResource(R.string.player_cd_rewind_10),
+                                    tint = onBgColor,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                            IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+                                AuraThemeIcon(
+                                    key = "prev",
+                                    fallback = Icons.Default.SkipPrevious,
+                                    contentDescription = stringResource(R.string.player_cd_prev),
+                                    tint = onBgColor,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+
+                            AuraPlayButton(
+                                onClick = {
+                                    val actuallyPlaying = controller?.isPlaying ?: isPlaying
+                                    if (actuallyPlaying) controller?.pause() else controller?.play()
+                                    isPlaying = !actuallyPlaying
+                                },
+                                size = 76.dp
+                            ) {
+                                AuraThemeIcon(
+                                    key = if (isPlaying) "pause" else "play",
+                                    fallback = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = stringResource(R.string.player_cd_play_pause),
+                                    tint = if (themePack.shapes.playButtonStyle == PlayButtonStyle.OUTLINED_SQUARE) primaryColor else onPrimaryColor,
                                     modifier = Modifier.size(38.dp)
                                 )
                             }
-                        }
-                        IconButton(onClick = { controller?.seekToNextMediaItem() }) {
-                            Icon(Icons.Default.SkipNext, stringResource(R.string.player_cd_next), tint = onBgColor, modifier = Modifier.size(32.dp))
-                        }
-                        IconButton(onClick = {
-                            val newPos = ((controller?.currentPosition ?: 0L) + 10000L).coerceAtMost(duration)
-                            controller?.seekTo(newPos)
-                        }) { Icon(Icons.Default.Forward10, stringResource(R.string.player_cd_forward_10), tint = onBgColor, modifier = Modifier.size(34.dp)) }
-                    }
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
-                            Icon(Icons.Default.LibraryMusic, null, tint = onSurfaceColor, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.nav_library), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { controller?.seekToNextMediaItem() }) {
+                                AuraThemeIcon(
+                                    key = "next",
+                                    fallback = Icons.Default.SkipNext,
+                                    contentDescription = stringResource(R.string.player_cd_next),
+                                    tint = onBgColor,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                            IconButton(onClick = {
+                                val newPos = ((controller?.currentPosition ?: 0L) + 10000L).coerceAtMost(duration)
+                                controller?.seekTo(newPos)
+                            }) {
+                                AuraThemeIcon(
+                                    key = "forward_10",
+                                    fallback = Icons.Default.Forward10,
+                                    contentDescription = stringResource(R.string.player_cd_forward_10),
+                                    tint = onBgColor,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
                         }
-                        Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
-                            Icon(Icons.Filled.QueueMusic, null, tint = onSurfaceColor, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.nav_playlist), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Button(onClick = onOpenFavorites, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
-                            Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.nav_favorites), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Button(onClick = onOpenHistory, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
-                            Icon(Icons.Default.History, null, tint = onSurfaceColor, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.nav_history), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                        // Navigasi Bawah (otomatis berubah jadi Floating Glass Dock saat tema eksternal aktif)
+                        if (useGlassDock) {
+                            AuraDockContainer(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    DockNavItem(
+                                        iconKey = "nav_library",
+                                        fallback = Icons.Default.LibraryMusic,
+                                        label = stringResource(R.string.nav_library),
+                                        tint = onSurfaceColor,
+                                        onClick = onOpenLibrary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    DockNavItem(
+                                        iconKey = "nav_playlist",
+                                        fallback = Icons.Filled.QueueMusic,
+                                        label = stringResource(R.string.nav_playlist),
+                                        tint = onSurfaceColor,
+                                        onClick = onOpenPlaylist,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    DockNavItem(
+                                        iconKey = "nav_favorites",
+                                        fallback = Icons.Default.Favorite,
+                                        label = stringResource(R.string.nav_favorites),
+                                        tint = Color(0xFFFF6B6B),
+                                        onClick = onOpenFavorites,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    DockNavItem(
+                                        iconKey = "nav_history",
+                                        fallback = Icons.Default.History,
+                                        label = stringResource(R.string.nav_history),
+                                        tint = onSurfaceColor,
+                                        onClick = onOpenHistory,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = onOpenLibrary, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
+                                    Icon(Icons.Default.LibraryMusic, null, tint = onSurfaceColor, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(stringResource(R.string.nav_library), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Button(onClick = onOpenPlaylist, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
+                                    Icon(Icons.Filled.QueueMusic, null, tint = onSurfaceColor, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(stringResource(R.string.nav_playlist), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Button(onClick = onOpenFavorites, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
+                                    Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(stringResource(R.string.nav_favorites), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Button(onClick = onOpenHistory, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = surfaceColor)) {
+                                    Icon(Icons.Default.History, null, tint = onSurfaceColor, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(stringResource(R.string.nav_history), color = onSurfaceColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }
@@ -1467,6 +1645,42 @@ fun PlayerScreen(
         DrivingModeOverlay(
             controller = controller,
             onDismiss = { showDrivingMode = false }
+        )
+    }
+}
+
+@Composable
+private fun DockNavItem(
+    iconKey: String,
+    fallback: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pack = LocalAuraThemePack.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        AuraThemeIcon(
+            key = iconKey,
+            fallback = fallback,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            color = pack.colors.onBackground.copy(alpha = 0.85f),
+            fontSize = 10.sp,
+            fontFamily = pack.fonts.body,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
