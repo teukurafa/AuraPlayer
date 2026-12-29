@@ -530,4 +530,69 @@
     <string name="ringtone_error_msg">Failed to trim audio: %1$s</string>
     <string name="ringtone_invalid_range">Clip duration must be at least 1 second</string>
 
+        <!-- Library Incremental Scan -->
+    <string name="lib_scan_full_running">Scanning all media...</string>
+    <string name="lib_scan_new_running">Scanning for new media... please wait a moment.</string>
+    <string name="lib_scan_sync_badges">Syncing lyrics &amp; subtitle badges...</string>
+    <string name="lib_scan_inc_added_cleaned">Scan complete: %1$d new media added, %2$d missing files cleaned.</string>
+    <string name="lib_scan_inc_added">Scan complete: %1$d new media found.</string>
+    <string name="lib_scan_inc_cleaned">Scan complete: %1$d missing files cleaned, no new media.</string>
+    <string name="lib_scan_inc_none">Scan complete: no new media found.</string>
+
+    <!-- File Info Menu & Dialog -->
+    <string name="lib_menu_info">Details</string>
+    <string name="info_dialog_title">File Details</string>
+    <string name="info_title">Title</string>
+    <string name="info_artist">Artist</string>
+    <string name="info_album">Album</string>
+    <string name="info_genre">Genre</string>
+    <string name="info_year">Year</string>
+    <string name="info_track">Track</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_size">File Size</string>
+    <string name="info_format">Format</string>
+    <string name="info_bitrate">Bitrate</string>
+    <string name="info_sample_rate">Sample Rate</string>
+    <string name="info_resolution">Resolution</string>
+    <string name="info_date">Date</string>
+    <string name="info_filename">File Name</string>
+    <string name="info_location">File Location</string>
+    <string name="info_copy_location">Copy Location</string>
+    <string name="info_path_copied">File location copied: %1$s</string>
+
+    <!-- Backup & Restore -->
+    <string name="backup_title">Backup &amp; Restore</string>
+    <string name="backup_subtitle">Back up or restore playlists, favorites, lyrics, and DSP (.json)</string>
+    <string name="backup_desc">Save all playlists, favorites, history, bookmarks, resume positions, saved lyrics, and DSP/EQ/Crossfade settings into one local (.json) file.</string>
+    <string name="backup_export_btn">Export Backup (.json)</string>
+    <string name="backup_restore_btn">Restore from Backup (.json)</string>
+    <string name="backup_processing">Processing...</string>
+    <string name="backup_note">Note: Backup files are saved to the Download folder by default, or you can choose another folder before saving.</string>
+    <string name="backup_dialog_save_title">Save Backup File</string>
+    <string name="backup_filename_label">File Name</string>
+    <string name="backup_location_label">Save Location</string>
+    <string name="backup_default_download">Download (Default)</string>
+    <string name="backup_pick_folder">Choose Other Folder</string>
+    <string name="backup_reset_download">Reset to Download</string>
+    <string name="backup_save_btn">Save</string>
+    <string name="backup_saved_snack">Backup saved to %1$s (%2$d playlists, %3$d favorites, %4$d lyrics)</string>
+    <string name="backup_error_snack">Backup failed: %1$s</string>
+    <string name="backup_restore_confirm_title">Confirm Restore</string>
+    <string name="backup_restore_confirm_body">Restoring will replace all current playlists, favorites, history, bookmarks, local lyrics, and DSP/EQ settings with the selected backup file. Continue?</string>
+    <string name="backup_restore_confirm_btn">Yes, Restore</string>
+    <string name="backup_restored_snack">Restore complete &amp; synced (%1$d playlists, %2$d favorites, %3$d lyrics)</string>
+    <string name="backup_restore_error_snack">Restore failed: %1$s</string>
+
+    <!-- Driving Mode -->
+    <string name="driving_title">DRIVING MODE</string>
+    <string name="driving_close_cd">Close Driving Mode</string>
+    <string name="driving_no_track">No track playing</string>
+    <string name="driving_empty_queue">Queue is empty</string>
+    <string name="driving_empty_hint">Pick a song in Library</string>
+    <string name="driving_prev_cd">Previous</string>
+    <string name="driving_next_cd">Next</string>
+    <string name="driving_play_cd">Play</string>
+    <string name="driving_pause_cd">Pause</string>
+
+
 </resources>
