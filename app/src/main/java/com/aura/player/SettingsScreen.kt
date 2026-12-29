@@ -75,7 +75,7 @@ private enum class SettingsPage(val titleRes: Int) {
     SLEEP_TIMER(R.string.settings_sleep_timer),
     AUDIO(R.string.settings_audio),
     BATTERY(R.string.settings_battery),
-    BACKUP(R.string.settings_title),
+    BACKUP(R.string.backup_title),
     DIAGNOSTICS(R.string.settings_diagnostics),
     SUPPORT(R.string.settings_support),
     PRIVACY(R.string.settings_privacy),
@@ -291,11 +291,7 @@ fun SettingsScreen(
         runCatching { context.startActivity(emailIntent) }
     }
 
-    val topTitle = if (activePage == SettingsPage.BACKUP) {
-        "Backup & Restore"
-    } else {
-        stringResource(activePage.titleRes)
-    }
+    val topTitle = stringResource(activePage.titleRes)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -366,8 +362,8 @@ fun SettingsScreen(
                     )
                     SettingsMenuItem(
                         icon = Icons.Default.Save,
-                        title = "Backup & Restore",
-                        subtitle = "Cadangkan atau pulihkan playlist, favorit, lirik, dan DSP (.json)",
+                        title = stringResource(R.string.backup_title),
+                        subtitle = stringResource(R.string.backup_subtitle),
                         onClick = { activePage = SettingsPage.BACKUP }
                     )
 
@@ -414,7 +410,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Simpan seluruh playlist, favorit, riwayat, bookmark, posisi terakhir, lirik tersimpan, dan pengaturan DSP/EQ/Crossfade ke satu file lokal (.json).",
+                            text = stringResource(R.string.backup_desc),
                             fontSize = 12.sp,
                             color = mutedColor,
                             lineHeight = 18.sp
@@ -436,7 +432,11 @@ fun SettingsScreen(
                             Icon(Icons.Default.Save, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isBackupBusy) "Memproses..." else "Ekspor Backup (.json)",
+                                text = if (isBackupBusy) {
+                                    stringResource(R.string.backup_processing)
+                                } else {
+                                    stringResource(R.string.backup_export_btn)
+                                },
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -451,7 +451,11 @@ fun SettingsScreen(
                             Icon(Icons.Default.Restore, contentDescription = null, tint = primaryColor)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isBackupBusy) "Memproses..." else "Pulihkan dari Backup (.json)",
+                                text = if (isBackupBusy) {
+                                    stringResource(R.string.backup_processing)
+                                } else {
+                                    stringResource(R.string.backup_restore_btn)
+                                },
                                 color = onSurfaceColor,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -470,7 +474,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Sedang memproses file backup...",
+                                    text = stringResource(R.string.backup_processing),
                                     fontSize = 12.sp,
                                     color = mutedColor
                                 )
@@ -478,7 +482,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Catatan: File backup disimpan secara default di folder Download, atau kamu bisa memilih folder lain sebelum menyimpan.",
+                            text = stringResource(R.string.backup_note),
                             fontSize = 11.sp,
                             color = mutedColor,
                             lineHeight = 16.sp
@@ -986,14 +990,14 @@ fun SettingsScreen(
     if (showExportDialog) {
         val folderDisplay = customBackupFolderUri?.let {
             BackupRestoreManager.extractFolderLabel(it)
-        } ?: "Download (Default)"
+        } ?: stringResource(R.string.backup_default_download)
 
         AlertDialog(
             onDismissRequest = { if (!isBackupBusy) showExportDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
-                    text = "Simpan File Backup",
+                    text = stringResource(R.string.backup_dialog_save_title),
                     color = onSurfaceColor,
                     fontWeight = FontWeight.Bold
                 )
@@ -1003,7 +1007,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = backupFileName,
                         onValueChange = { backupFileName = it },
-                        label = { Text("Nama File") },
+                        label = { Text(stringResource(R.string.backup_filename_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1022,7 +1026,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Lokasi Simpan",
+                            text = stringResource(R.string.backup_location_label),
                             fontSize = 11.sp,
                             color = mutedColor,
                             fontWeight = FontWeight.Medium
@@ -1047,14 +1051,22 @@ fun SettingsScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Pilih Folder Lain", fontSize = 12.sp, color = onSurfaceColor)
+                                Text(
+                                    text = stringResource(R.string.backup_pick_folder),
+                                    fontSize = 12.sp,
+                                    color = onSurfaceColor
+                                )
                             }
                             if (customBackupFolderUri != null) {
                                 TextButton(
                                     onClick = { customBackupFolderUri = null },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
-                                    Text("Reset Download", fontSize = 12.sp, color = mutedColor)
+                                    Text(
+                                        text = stringResource(R.string.backup_reset_download),
+                                        fontSize = 12.sp,
+                                        color = mutedColor
+                                    )
                                 }
                             }
                         }
@@ -1077,10 +1089,21 @@ fun SettingsScreen(
                             isBackupBusy = false
                             result.onSuccess { summary ->
                                 snackbarHostState.showSnackbar(
-                                    "Backup tersimpan di ${summary.savedLocation} (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
+                                    context.getString(
+                                        R.string.backup_saved_snack,
+                                        summary.savedLocation,
+                                        summary.playlists,
+                                        summary.favorites,
+                                        summary.lyrics
+                                    )
                                 )
                             }.onFailure { err ->
-                                snackbarHostState.showSnackbar("Gagal backup: ${err.message ?: "Error"}")
+                                snackbarHostState.showSnackbar(
+                                    context.getString(
+                                        R.string.backup_error_snack,
+                                        err.message ?: "Error"
+                                    )
+                                )
                             }
                         }
                     },
@@ -1090,7 +1113,10 @@ fun SettingsScreen(
                         contentColor = onPrimaryColor
                     )
                 ) {
-                    Text("Simpan", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.backup_save_btn),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -1118,7 +1144,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Konfirmasi Restore",
+                        text = stringResource(R.string.backup_restore_confirm_title),
                         color = onSurfaceColor,
                         fontWeight = FontWeight.Bold
                     )
@@ -1126,7 +1152,7 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    text = "Proses restore akan mengganti seluruh playlist, favorit, riwayat, bookmark, lirik lokal, dan pengaturan DSP/EQ saat ini dengan isi file backup yang dipilih. Lanjutkan?",
+                    text = stringResource(R.string.backup_restore_confirm_body),
                     color = onSurfaceColor.copy(alpha = 0.85f),
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -1145,10 +1171,20 @@ fun SettingsScreen(
                             isBackupBusy = false
                             result.onSuccess { summary ->
                                 snackbarHostState.showSnackbar(
-                                    "Restore selesai & disinkronkan (${summary.playlists} playlist, ${summary.favorites} favorit, ${summary.lyrics} lirik)"
+                                    context.getString(
+                                        R.string.backup_restored_snack,
+                                        summary.playlists,
+                                        summary.favorites,
+                                        summary.lyrics
+                                    )
                                 )
                             }.onFailure { err ->
-                                snackbarHostState.showSnackbar("Gagal restore: ${err.message ?: "Error"}")
+                                snackbarHostState.showSnackbar(
+                                    context.getString(
+                                        R.string.backup_restore_error_snack,
+                                        err.message ?: "Error"
+                                    )
+                                )
                             }
                         }
                     },
@@ -1157,7 +1193,10 @@ fun SettingsScreen(
                         contentColor = onPrimaryColor
                     )
                 ) {
-                    Text("Ya, Pulihkan", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.backup_restore_confirm_btn),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
