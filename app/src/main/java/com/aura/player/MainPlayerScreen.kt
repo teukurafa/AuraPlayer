@@ -97,6 +97,7 @@ fun PlayerScreen(
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
 
     val displayFont = themePack.fonts.display
+    val brandFont = themePack.fonts.brand ?: displayFont
     val bodyFont = themePack.fonts.body
     val monoFont = themePack.fonts.mono ?: bodyFont
 
@@ -669,7 +670,7 @@ fun PlayerScreen(
                                 color = onBgColor,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = displayFont,
+                                fontFamily = brandFont,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(end = 10.dp)
