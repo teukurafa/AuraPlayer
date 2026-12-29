@@ -58,7 +58,9 @@ data class AuraThemeAssets(
 
 @Immutable
 data class AuraThemeFonts(
+    val brand: FontFamily? = null,
     val display: FontFamily? = null,
+    val about: FontFamily? = null,
     val body: FontFamily? = null,
     val mono: FontFamily? = null
 )
