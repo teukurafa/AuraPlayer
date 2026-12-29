@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
 
 private const val SUPPORT_EMAIL = "auraplayer.help@gmail.com"
 private const val PRIVACY_POLICY_URL = "https://teukurafa.github.io/auraplayer-policy/privacy-policy.html"
+private const val THEMES_CATALOG_URL = "https://teukurafa.github.io/auraplayer-policy/themes.html"
 
 private enum class SettingsPage(val titleRes: Int) {
     MAIN(R.string.settings_title),
@@ -96,6 +97,28 @@ fun SettingsScreen(
     val auraPrefs = remember { AuraPrefs(context) }
 
     val themeConfig by AuraThemePrefs.themeFlow.collectAsState()
+    val activeThemePack by AuraThemeManager.activePack.collectAsState()
+    val installedThemes by AuraThemeManager.installedThemes.collectAsState()
+    var isThemeBusy by remember { mutableStateOf(false) }
+    var pendingDeleteTheme by remember { mutableStateOf<InstalledThemeMeta?>(null) }
+
+    val importThemeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                isThemeBusy = true
+                val result = AuraThemeManager.importTheme(context, uri, activateImmediately = true)
+                isThemeBusy = false
+                result.onSuccess { pack ->
+                    snackbarHostState.showSnackbar("Tema \"${pack.name}\" berhasil dipasang dan diaktifkan.")
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar("Gagal impor tema: ${err.message ?: "File tidak valid"}")
+                }
+            }
+        }
+    }
+
     val savedSleepMinutes by auraPrefs.sleepTimerMinutes.collectAsState(initial = 0)
     val savedAutoPlayBt by auraPrefs.autoPlayBluetooth.collectAsState(initial = false)
     val savedSkipSilence by auraPrefs.skipSilenceEnabled.collectAsState(initial = false)
@@ -329,7 +352,11 @@ fun SettingsScreen(
                     SettingsMenuItem(
                         icon = Icons.Default.Palette,
                         title = stringResource(R.string.settings_theme),
-                        subtitle = "${stringResource(themeConfig.accent.labelRes)} • ${stringResource(themeConfig.bgMode.labelRes)}",
+                        subtitle = if (activeThemePack.isExternal) {
+                            "Tema kustom: ${activeThemePack.name}"
+                        } else {
+                            "${stringResource(themeConfig.accent.labelRes)} • ${stringResource(themeConfig.bgMode.labelRes)}"
+                        },
                         onClick = { activePage = SettingsPage.THEME }
                     )
                     SettingsMenuItem(
@@ -493,6 +520,178 @@ fun SettingsScreen(
                 // === SUB-HALAMAN: TAMPILAN & TEMA ===
                 SettingsPage.THEME -> {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        // === PANEL TEMA MODULAR (.auratheme) ===
+                        Text(
+                            text = "Tema Modular (.auratheme)",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryColor
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Pasang atau bongkar tema kustom dari file .auratheme tanpa mengubah fitur maupun data aplikasi.",
+                            fontSize = 12.sp,
+                            color = mutedColor
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { importThemeLauncher.launch(arrayOf("*/*")) },
+                                enabled = !isThemeBusy,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = primaryColor,
+                                    contentColor = onPrimaryColor
+                                )
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isThemeBusy) "Memproses..." else "Impor Tema",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(THEMES_CATALOG_URL)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = primaryColor, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Katalog Tema",
+                                    color = onSurfaceColor,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Pilihan Tema Bawaan (Reset)
+                        val isDefaultActive = !activeThemePack.isExternal
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isDefaultActive) primaryColor.copy(alpha = 0.14f)
+                                    else MaterialTheme.colorScheme.surface
+                                )
+                                .border(
+                                    width = if (isDefaultActive) 1.5.dp else 1.dp,
+                                    color = if (isDefaultActive) primaryColor else borderSubtle,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    AuraThemeManager.resetToDefault(context)
+                                    scope.launch { snackbarHostState.showSnackbar("Kembali ke Tema Bawaan.") }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Palette, contentDescription = null, tint = primaryColor, modifier = Modifier.size(22.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Tema Bawaan (Default)",
+                                    color = onSurfaceColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isDefaultActive) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Gunakan warna aksen & latar bawaan di bawah",
+                                    color = mutedColor,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            if (isDefaultActive) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = primaryColor)
+                            }
+                        }
+
+                        // Daftar Tema Eksternal yang Terpasang
+                        if (installedThemes.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            installedThemes.forEach { meta ->
+                                val isActive = activeThemePack.isExternal && activeThemePack.id == meta.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isActive) primaryColor.copy(alpha = 0.14f)
+                                            else MaterialTheme.colorScheme.surface
+                                        )
+                                        .border(
+                                            width = if (isActive) 1.5.dp else 1.dp,
+                                            color = if (isActive) primaryColor else borderSubtle,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            val ok = AuraThemeManager.applyTheme(context, meta.id)
+                                            if (ok) {
+                                                scope.launch { snackbarHostState.showSnackbar("Tema \"${meta.name}\" diaktifkan.") }
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = meta.name,
+                                            color = onSurfaceColor,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Oleh ${meta.author} • v${meta.version}",
+                                            color = mutedColor,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (isActive) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = primaryColor,
+                                            modifier = Modifier.padding(end = 4.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { pendingDeleteTheme = meta }) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Hapus tema",
+                                            tint = Color(0xFFFF6B6B),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+                        HorizontalDivider(color = borderSubtle)
+                        Spacer(modifier = Modifier.height(20.dp))
+
                         Text(
                             text = stringResource(R.string.theme_accent_title),
                             fontSize = 15.sp,
@@ -1264,6 +1463,51 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showLicensesDialog = false }) {
                     Text(stringResource(R.string.action_close), color = primaryColor, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    pendingDeleteTheme?.let { meta ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTheme = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Hapus Tema?", color = onSurfaceColor, fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Text(
+                    text = "Tema \"${meta.name}\" akan dihapus dari penyimpanan internal aplikasi. Jika sedang aktif, tampilan otomatis kembali ke Tema Bawaan.",
+                    color = onSurfaceColor.copy(alpha = 0.85f),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = meta
+                        pendingDeleteTheme = null
+                        AuraThemeManager.deleteTheme(context, target.id)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Tema \"${target.name}\" dihapus.")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF6B6B),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Hapus", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTheme = null }) {
+                    Text(stringResource(R.string.tag_cancel), color = mutedColor)
                 }
             }
         )
