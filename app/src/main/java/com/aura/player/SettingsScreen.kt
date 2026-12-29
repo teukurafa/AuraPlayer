@@ -329,7 +329,7 @@ fun SettingsScreen(
                     SettingsMenuItem(
                         icon = Icons.Default.Palette,
                         title = stringResource(R.string.settings_theme),
-                        subtitle = "${themeConfig.accent.label} • ${themeConfig.bgMode.label}",
+                        subtitle = "${stringResource(themeConfig.accent.labelRes)} • ${stringResource(themeConfig.bgMode.labelRes)}",
                         onClick = { activePage = SettingsPage.THEME }
                     )
                     SettingsMenuItem(
@@ -538,7 +538,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Text(
-                                    text = accent.label,
+                                    text = stringResource(accent.labelRes),
                                     color = onSurfaceColor,
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -594,7 +594,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Text(
-                                    text = bgMode.label,
+                                    text = stringResource(bgMode.labelRes),
                                     color = Color.White,
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
