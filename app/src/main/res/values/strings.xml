@@ -594,5 +594,18 @@
     <string name="driving_play_cd">Play</string>
     <string name="driving_pause_cd">Pause</string>
 
+    
+    <!-- Theme Accent & Background Names -->
+    <string name="theme_accent_green">Aura Green</string>
+    <string name="theme_accent_blue">Ocean Blue</string>
+    <string name="theme_accent_orange">Sunset Orange</string>
+    <string name="theme_accent_purple">Amethyst Purple</string>
+    <string name="theme_accent_red">Crimson Red</string>
+    <string name="theme_accent_gold">Premium Gold</string>
+
+    <string name="theme_bg_dark">Dark (Default)</string>
+    <string name="theme_bg_amoled">Pure Black AMOLED</string>
+    <string name="theme_bg_charcoal">Charcoal Gray</string>
+    <string name="theme_bg_midnight">Midnight Blue</string>
 
 </resources>
