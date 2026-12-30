@@ -22,6 +22,52 @@ enum class NavBarStyle {
     FLOATING_GLASS_DOCK
 }
 
+object AuraIconKeys {
+    // Kontrol pemutaran utama
+    const val PLAY = "play"
+    const val PAUSE = "pause"
+    const val NEXT = "next"
+    const val PREV = "prev"
+    const val REPLAY_10 = "replay_10"
+    const val FORWARD_10 = "forward_10"
+    const val STOP = "stop"
+
+    // Mode putar, ulang & A-B repeat
+    const val SHUFFLE = "shuffle"
+    const val SHUFFLE_ON = "shuffle_on"
+    const val REPEAT = "repeat"
+    const val REPEAT_ALL = "repeat_all"
+    const val REPEAT_ONE = "repeat_one"
+    const val AB_REPEAT = "ab_repeat"
+    const val AB_REPEAT_A = "ab_repeat_a"
+    const val AB_REPEAT_B = "ab_repeat_b"
+
+    // Interaksi lagu, antrean & lirik
+    const val FAVORITE = "favorite"
+    const val FAVORITE_BORDER = "favorite_border"
+    const val PLAYLIST_ADD = "playlist_add"
+    const val QUEUE_MUSIC = "queue_music"
+    const val LYRICS = "lyrics"
+    const val SHARE = "share"
+    const val MORE_VERT = "more_vert"
+
+    // Audio, efek DSP & kontrol tambahan
+    const val EQUALIZER = "equalizer"
+    const val VOLUME_UP = "volume_up"
+    const val VOLUME_MUTE = "volume_mute"
+    const val SPEED = "speed"
+    const val SLEEP_TIMER = "sleep_timer"
+
+    // Navigasi bawah & utilitas
+    const val NAV_LIBRARY = "nav_library"
+    const val NAV_PLAYLIST = "nav_playlist"
+    const val NAV_FAVORITE = "nav_favorite"
+    const val NAV_HISTORY = "nav_history"
+    const val SEARCH = "search"
+    const val SETTINGS = "settings"
+    const val BACK = "back"
+}
+
 @Immutable
 data class AuraThemeColors(
     val background: Color = Color(0xFF0A0A0F),
