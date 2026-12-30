@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
@@ -54,6 +53,8 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+    private var externalIntentUri by mutableStateOf<Uri?>(null)
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AuraLocale.wrapContext(newBase))
     }
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AuraErrorLogger.init(this)
         AuraThemePrefs.init(this)
+        externalIntentUri = intent?.data
         setContent {
             val themeConfig by AuraThemePrefs.themeFlow.collectAsState()
             AuraTheme(config = themeConfig) {
@@ -69,7 +71,13 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AuraApp()
+                    AuraApp(
+                        externalUri = externalIntentUri,
+                        onExternalUriHandled = {
+                            externalIntentUri = null
+                            intent?.data = null
+                        }
+                    )
                 }
             }
         }
@@ -78,11 +86,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        externalIntentUri = intent.data
     }
 }
 
 @Composable
-fun AuraApp() {
+fun AuraApp(
+    externalUri: Uri? = null,
+    onExternalUriHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
     val uiPrefs = remember { context.getSharedPreferences("aura_ui_prefs", Context.MODE_PRIVATE) }
@@ -104,12 +116,20 @@ fun AuraApp() {
             uiPrefs.edit().putBoolean("permissions_shown", true).apply()
             showPermission = false
         })
-        else -> AuraPlayerRoot(activity)
+        else -> AuraPlayerRoot(
+            activity = activity,
+            externalUri = externalUri,
+            onExternalUriHandled = onExternalUriHandled
+        )
     }
 }
 
 @Composable
-fun AuraPlayerRoot(activity: ComponentActivity?) {
+fun AuraPlayerRoot(
+    activity: ComponentActivity?,
+    externalUri: Uri? = null,
+    onExternalUriHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     var controllerFuture by remember { mutableStateOf<ListenableFuture<MediaController>?>(null) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
@@ -174,27 +194,23 @@ fun AuraPlayerRoot(activity: ComponentActivity?) {
         }
     }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, externalUri) {
         val ctrl = controller
-        if (activity != null && ctrl != null) {
-            val intentUri = activity.intent?.data
-            if (intentUri != null) {
-                val mediaItem = MediaItem.Builder()
-                    .setMediaId(intentUri.toString())
-                    .setUri(intentUri)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(
-                                intentUri.lastPathSegment?.substringAfterLast("/")
-                                    ?: context.getString(R.string.main_external_file)
-                            )
-                            .build()
-                    ).build()
-                ctrl.setMediaItem(mediaItem)
-                ctrl.prepare()
-                ctrl.play()
-                activity.intent.data = null
-            }
+        val targetUri = externalUri
+        if (ctrl != null && targetUri != null) {
+            onExternalUriHandled()
+
+            // Kunci mode ke EXTERNAL terlebih dahulu agar queue internal tidak tertimpa
+            val modeBundle = Bundle().apply { putBoolean("is_external", true) }
+            ctrl.sendCustomCommand(SessionCommand("SET_QUEUE_MODE", Bundle.EMPTY), modeBundle)
+
+            val (folderItems, startIndex) = MediaScanner.scanFolderForExternalPlayback(
+                context = context,
+                targetUri = targetUri
+            )
+            ctrl.setMediaItems(folderItems, startIndex, 0L)
+            ctrl.prepare()
+            ctrl.play()
         }
     }
 
