@@ -608,4 +608,26 @@
     <string name="theme_bg_charcoal">Charcoal Gray</string>
     <string name="theme_bg_midnight">Midnight Blue</string>
 
+    <!-- Modular Themes (.auratheme) -->
+<string name="theme_import_success">Theme \"%1$s\" installed and activated.</string>
+<string name="theme_import_error">Failed to import theme: %1$s</string>
+<string name="theme_invalid_file">Invalid file</string>
+<string name="theme_custom_subtitle">Custom theme: %1$s</string>
+<string name="theme_modular_title">Modular Themes (.auratheme)</string>
+<string name="theme_modular_desc">Install or remove custom themes from .auratheme files without affecting app features or data.</string>
+<string name="theme_processing">Processing...</string>
+<string name="theme_import_btn">Import Theme</string>
+<string name="theme_catalog_btn">Theme Catalog</string>
+<string name="theme_reset_success">Reverted to Default Theme.</string>
+<string name="theme_default_title">Default Theme</string>
+<string name="theme_default_desc">Use the built-in accent &amp; background colors below</string>
+<string name="theme_activated">Theme \"%1$s\" activated.</string>
+<string name="theme_meta_info">By %1$s • v%2$d</string>
+<string name="theme_delete_cd">Delete theme</string>
+<string name="theme_delete_dialog_title">Delete Theme?</string>
+<string name="theme_delete_dialog_body">Theme \"%1$s\" will be removed from the app\'s internal storage. If currently active, the look will automatically revert to the Default Theme.</string>
+<string name="theme_deleted">Theme \"%1$s\" deleted.</string>
+<string name="theme_delete_btn">Delete</string>
+
+
 </resources>
