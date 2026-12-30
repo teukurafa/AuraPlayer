@@ -629,5 +629,11 @@
 <string name="theme_deleted">Theme \"%1$s\" deleted.</string>
 <string name="theme_delete_btn">Delete</string>
 
+    <string name="theme_err_cannot_open">Unable to open theme file.</string>
+<string name="theme_err_unsafe_path">Unsafe file path inside theme: %1$s</string>
+<string name="theme_err_too_large">Theme size exceeds the 25 MB limit.</string>
+<string name="theme_err_manifest_missing">theme.json was not found inside the theme package.</string>
+<string name="theme_err_invalid_id">Invalid theme ID inside theme.json.</string>
+<string name="theme_err_load_failed">Failed to load theme after extraction.</string>
 
 </resources>
