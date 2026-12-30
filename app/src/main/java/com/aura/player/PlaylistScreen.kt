@@ -3,6 +3,7 @@ package com.aura.player
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,11 +34,16 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val playlistVideoExtensions = setOf(
+    "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "3gp", "ts", "m4v"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,7 +62,6 @@ fun PlaylistScreen(
     val onBackgroundColor = MaterialTheme.colorScheme.onBackground
     val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
     val errorColor = MaterialTheme.colorScheme.error
     val mutedColor = onBackgroundColor.copy(alpha = 0.62f)
     val subtleMutedColor = onBackgroundColor.copy(alpha = 0.45f)
@@ -68,6 +74,31 @@ fun PlaylistScreen(
     var newPlaylistName by remember { mutableStateOf("") }
 
     var currentPlayingUri by remember { mutableStateOf<String?>(null) }
+
+    fun playPlaylistItems(itemsList: List<PlaylistItemEntity>, startIndex: Int) {
+        val ctrl = controller ?: return
+        if (itemsList.isEmpty()) return
+
+        val modeBundle = Bundle().apply { putBoolean("is_external", false) }
+        ctrl.sendCustomCommand(SessionCommand("SET_QUEUE_MODE", Bundle.EMPTY), modeBundle)
+
+        val mediaItems = itemsList.map { m ->
+            MediaItem.Builder()
+                .setMediaId(m.mediaUri)
+                .setUri(m.mediaUri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(m.title)
+                        .setArtist(m.artist)
+                        .setAlbumTitle(m.album)
+                        .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
+                        .build()
+                ).build()
+        }
+        ctrl.setMediaItems(mediaItems, startIndex.coerceIn(0, mediaItems.lastIndex), 0L)
+        ctrl.prepare()
+        ctrl.play()
+    }
 
     // Launcher Impor Playlist (.m3u / .m3u8)
     val importM3uLauncher = rememberLauncherForActivityResult(
@@ -218,7 +249,10 @@ fun PlaylistScreen(
                     }
                 }
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(bottom = 88.dp)
+                ) {
                     items(playlists) { playlist ->
                         Row(
                             modifier = Modifier
@@ -309,21 +343,7 @@ fun PlaylistScreen(
                         }
                         IconButton(onClick = {
                             if (items.isNotEmpty()) {
-                                val mediaItems = items.map { m ->
-                                    MediaItem.Builder()
-                                        .setUri(m.mediaUri)
-                                        .setMediaMetadata(
-                                            MediaMetadata.Builder()
-                                                .setTitle(m.title)
-                                                .setArtist(m.artist)
-                                                .setAlbumTitle(m.album)
-                                                .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
-                                                .build()
-                                        ).build()
-                                }
-                                controller?.setMediaItems(mediaItems)
-                                controller?.prepare()
-                                controller?.play()
+                                playPlaylistItems(items, 0)
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
                                         context.getString(
@@ -364,7 +384,10 @@ fun PlaylistScreen(
                     Text(stringResource(R.string.pl_empty_items), color = mutedColor)
                 }
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(bottom = 88.dp)
+                ) {
                     items(items) { item ->
                         val isThisPlaying = currentPlayingUri == item.mediaUri
                         Row(
@@ -376,50 +399,18 @@ fun PlaylistScreen(
                                 )
                                 .clickable {
                                     val index = items.indexOf(item)
-                                    val mediaItems = items.map { m ->
-                                        MediaItem.Builder()
-                                            .setUri(m.mediaUri)
-                                            .setMediaMetadata(
-                                                MediaMetadata.Builder()
-                                                    .setTitle(m.title)
-                                                    .setArtist(m.artist)
-                                                    .setAlbumTitle(m.album)
-                                                    .setArtworkUri(m.albumArtUri?.let { Uri.parse(it) })
-                                                    .build()
-                                            ).build()
-                                    }
-                                    controller?.setMediaItems(mediaItems, index, 0)
-                                    controller?.prepare()
-                                    controller?.play()
+                                    playPlaylistItems(items, index)
                                 }
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box {
-                                AsyncImage(
-                                    model = item.albumArtUri,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(surfaceVariantColor),
-                                    contentScale = ContentScale.Crop
-                                )
-                                if (isThisPlaying) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.Black.copy(alpha = 0.4f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        AnimatedEqualizer(
-                                            modifier = Modifier.size(20.dp),
-                                            isPlaying = controller?.isPlaying ?: false
-                                        )
-                                    }
-                                }
-                            }
+                            PlaylistCoverThumbnail(
+                                mediaUriStr = item.mediaUri,
+                                albumArtUriStr = item.albumArtUri,
+                                isVideoHint = item.isVideo,
+                                isThisPlaying = isThisPlaying,
+                                isCurrentlyPlaying = controller?.isPlaying ?: false
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -524,6 +515,101 @@ fun PlaylistScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PlaylistCoverThumbnail(
+    mediaUriStr: String,
+    albumArtUriStr: String?,
+    isVideoHint: Boolean,
+    isThisPlaying: Boolean,
+    isCurrentlyPlaying: Boolean
+) {
+    val context = LocalContext.current
+    val parsedMediaUri = remember(mediaUriStr) { runCatching { Uri.parse(mediaUriStr) }.getOrNull() }
+    val artworkUri = remember(albumArtUriStr) { albumArtUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() } }
+    val isVideo = remember(mediaUriStr, isVideoHint) {
+        val ext = mediaUriStr.substringBefore('?').substringAfterLast('.', "").lowercase()
+        isVideoHint || mediaUriStr.contains("/video/media/") || ext in playlistVideoExtensions
+    }
+
+    var resolvedModel by remember(mediaUriStr, albumArtUriStr) {
+        mutableStateOf<Any?>(artworkUri)
+    }
+
+    LaunchedEffect(mediaUriStr, albumArtUriStr, isVideo) {
+        if (mediaUriStr.isBlank()) {
+            resolvedModel = artworkUri
+            return@LaunchedEffect
+        }
+
+        val filePath = if (parsedMediaUri?.scheme == "file") parsedMediaUri.path.orEmpty() else ""
+
+        if (isVideo) {
+            val videoId = mediaUriStr.substringAfterLast('/').toLongOrNull()
+                ?: mediaUriStr.hashCode().toLong()
+            val thumbFile = MediaScanner.getOrCreateVideoThumbnail(
+                context = context,
+                videoId = videoId,
+                videoUri = mediaUriStr,
+                videoPath = filePath
+            )
+            resolvedModel = thumbFile ?: artworkUri
+        } else {
+            resolvedModel = TagEditor.resolveCoverModel(
+                context = context,
+                filePath = filePath,
+                mediaUri = mediaUriStr,
+                fallbackUri = artworkUri
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        AsyncImage(
+            model = resolvedModel,
+            contentDescription = null,
+            placeholder = painterResource(id = R.drawable.default_cover),
+            error = painterResource(id = R.drawable.default_cover),
+            fallback = painterResource(id = R.drawable.default_cover),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (isVideo && !isThisPlaying) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp)
+                    .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "VIDEO",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        if (isThisPlaying) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.4f)),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedEqualizer(
+                    modifier = Modifier.size(20.dp),
+                    isPlaying = isCurrentlyPlaying
+                )
+            }
+        }
     }
 }
 
