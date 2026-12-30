@@ -1,6 +1,7 @@
 package com.aura.player
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,9 +28,14 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+private val favVideoExtensions = setOf(
+    "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "3gp", "ts", "m4v"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,7 +52,6 @@ fun FavoritesScreen(
     val primaryColor = MaterialTheme.colorScheme.primary
     val backgroundColor = MaterialTheme.colorScheme.background
     val onBackgroundColor = MaterialTheme.colorScheme.onBackground
-    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
     val errorColor = MaterialTheme.colorScheme.error
     val mutedColor = onBackgroundColor.copy(alpha = 0.62f)
     val subtleMutedColor = onBackgroundColor.copy(alpha = 0.45f)
@@ -53,6 +59,29 @@ fun FavoritesScreen(
 
     LaunchedEffect(Unit) {
         repo.getAllFavorites().collectLatest { favorites = it }
+    }
+
+    fun playFavorites(startIndex: Int) {
+        val ctrl = controller ?: return
+        val modeBundle = Bundle().apply { putBoolean("is_external", false) }
+        ctrl.sendCustomCommand(SessionCommand("SET_QUEUE_MODE", Bundle.EMPTY), modeBundle)
+
+        val items = favorites.map { f ->
+            MediaItem.Builder()
+                .setMediaId(f.mediaUri)
+                .setUri(f.mediaUri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(f.title)
+                        .setArtist(f.artist)
+                        .setAlbumTitle(f.album)
+                        .setArtworkUri(f.albumArtUri?.let { Uri.parse(it) })
+                        .build()
+                ).build()
+        }
+        ctrl.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
+        ctrl.prepare()
+        ctrl.play()
     }
 
     Scaffold(
@@ -77,21 +106,7 @@ fun FavoritesScreen(
                 actions = {
                     if (favorites.isNotEmpty()) {
                         IconButton(onClick = {
-                            val items = favorites.map { f ->
-                                MediaItem.Builder()
-                                    .setUri(f.mediaUri)
-                                    .setMediaMetadata(
-                                        MediaMetadata.Builder()
-                                            .setTitle(f.title)
-                                            .setArtist(f.artist)
-                                            .setAlbumTitle(f.album)
-                                            .setArtworkUri(f.albumArtUri?.let { Uri.parse(it) })
-                                            .build()
-                                    ).build()
-                            }
-                            controller?.setMediaItems(items)
-                            controller?.prepare()
-                            controller?.play()
+                            playFavorites(0)
                             scope.launch {
                                 snackbarHostState.showSnackbar(
                                     context.getString(R.string.fav_playing_all_snack, favorites.size)
@@ -136,41 +151,26 @@ fun FavoritesScreen(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(bottom = 88.dp)
+            ) {
                 items(favorites) { fav ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
                                 val index = favorites.indexOf(fav)
-                                val items = favorites.map { f ->
-                                    MediaItem.Builder()
-                                        .setUri(f.mediaUri)
-                                        .setMediaMetadata(
-                                            MediaMetadata.Builder()
-                                                .setTitle(f.title)
-                                                .setArtist(f.artist)
-                                                .setAlbumTitle(f.album)
-                                                .setArtworkUri(f.albumArtUri?.let { Uri.parse(it) })
-                                                .build()
-                                        ).build()
-                                }
-                                controller?.setMediaItems(items, index, 0)
-                                controller?.prepare()
-                                controller?.play()
+                                playFavorites(index)
                                 onBack()
                             }
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AsyncImage(
-                            model = fav.albumArtUri,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(surfaceVariantColor),
-                            contentScale = ContentScale.Crop
+                        FavoriteCoverThumbnail(
+                            mediaUriStr = fav.mediaUri,
+                            albumArtUriStr = fav.albumArtUri,
+                            isVideoHint = fav.isVideo
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -215,6 +215,86 @@ fun FavoritesScreen(
                     }
                     HorizontalDivider(color = dividerColor)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteCoverThumbnail(
+    mediaUriStr: String,
+    albumArtUriStr: String?,
+    isVideoHint: Boolean
+) {
+    val context = LocalContext.current
+    val parsedMediaUri = remember(mediaUriStr) { runCatching { Uri.parse(mediaUriStr) }.getOrNull() }
+    val artworkUri = remember(albumArtUriStr) { albumArtUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() } }
+    val isVideo = remember(mediaUriStr, isVideoHint) {
+        val ext = mediaUriStr.substringBefore('?').substringAfterLast('.', "").lowercase()
+        isVideoHint || mediaUriStr.contains("/video/media/") || ext in favVideoExtensions
+    }
+
+    var resolvedModel by remember(mediaUriStr, albumArtUriStr) {
+        mutableStateOf<Any?>(artworkUri)
+    }
+
+    LaunchedEffect(mediaUriStr, albumArtUriStr, isVideo) {
+        if (mediaUriStr.isBlank()) {
+            resolvedModel = artworkUri
+            return@LaunchedEffect
+        }
+
+        val filePath = if (parsedMediaUri?.scheme == "file") parsedMediaUri.path.orEmpty() else ""
+
+        if (isVideo) {
+            val videoId = mediaUriStr.substringAfterLast('/').toLongOrNull()
+                ?: mediaUriStr.hashCode().toLong()
+            val thumbFile = MediaScanner.getOrCreateVideoThumbnail(
+                context = context,
+                videoId = videoId,
+                videoUri = mediaUriStr,
+                videoPath = filePath
+            )
+            resolvedModel = thumbFile ?: artworkUri
+        } else {
+            resolvedModel = TagEditor.resolveCoverModel(
+                context = context,
+                filePath = filePath,
+                mediaUri = mediaUriStr,
+                fallbackUri = artworkUri
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        AsyncImage(
+            model = resolvedModel,
+            contentDescription = null,
+            placeholder = painterResource(id = R.drawable.default_cover),
+            error = painterResource(id = R.drawable.default_cover),
+            fallback = painterResource(id = R.drawable.default_cover),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "VIDEO",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
