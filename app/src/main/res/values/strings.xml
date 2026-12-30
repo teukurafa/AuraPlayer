@@ -1,9 +1,8 @@
 <resources>
     <string name="app_name">AuraPlayer</string>
 
-        <!-- MainActivity -->
+    <!-- MainActivity -->
     <string name="main_external_file">External File</string>
-
 
     <!-- Main Navigation & Actions -->
     <string name="nav_library">Library</string>
@@ -22,6 +21,8 @@
     <string name="player_untitled_media">Untitled Media</string>
     <string name="player_unknown_artist">Unknown Artist</string>
     <string name="player_speed_label">Speed: %1$sx</string>
+    <string name="player_lyrics_sync">Sync: %1$s ms</string>
+    <string name="player_subtitle_sync">Sub Sync: %1$s ms</string>
     <string name="player_audio_only">Audio-Only</string>
     <string name="player_audio_only_active">Audio-Only Active</string>
     <string name="player_audio_only_active_short">Audio-Only: On</string>
@@ -229,13 +230,12 @@
     <string name="about_created_by">Created by</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
-        <!-- Bookmarks Screen -->
+    <!-- Bookmarks Screen -->
     <string name="bm_empty_title">No bookmarks yet</string>
     <string name="bm_empty_subtitle">Tap the Bookmark icon in the player to add</string>
     <string name="bm_deleted_snack">Bookmark deleted: %1$s</string>
 
-
-        <!-- History Screen -->
+    <!-- History Screen -->
     <string name="history_clear_all_cd">Clear All</string>
     <string name="history_empty">No playback history yet</string>
     <string name="history_removed_snack">Removed from history: %1$s</string>
@@ -243,16 +243,14 @@
     <string name="history_clear_dialog_desc">Your entire playback history list will be cleared.</string>
     <string name="history_cleared_snack">All history cleared successfully</string>
 
-
-        <!-- Favorites Screen -->
+    <!-- Favorites Screen -->
     <string name="fav_playing_all_snack">Playing %1$d favorite media</string>
     <string name="fav_empty_title">No favorites yet</string>
     <string name="fav_empty_subtitle">Tap the heart icon in Library to add</string>
     <string name="fav_removed_snack">Removed from favorites: %1$s</string>
     <string name="fav_remove_cd">Remove from Favorites</string>
 
-
-        <!-- Playlist Screen -->
+    <!-- Playlist Screen -->
     <string name="pl_title">My Playlists</string>
     <string name="pl_create_cd">Create Playlist</string>
     <string name="pl_delete_cd">Delete</string>
@@ -266,7 +264,6 @@
     <string name="pl_name_label">Playlist Name</string>
     <string name="pl_create_btn">Create</string>
     <string name="pl_created_snack">Playlist \"%1$s\" created</string>
-
 
     <!-- Library Screen -->
     <string name="lib_title">Media Library</string>
@@ -460,7 +457,7 @@
     <string name="perm_allow">Allow</string>
     <string name="perm_later">Later</string>
 
-        <!-- True Crossfade -->
+    <!-- True Crossfade -->
     <string name="crossfade_title">True Crossfade</string>
     <string name="crossfade_subtitle">Smoothly overlap two tracks with synced DSP</string>
     <string name="crossfade_status_on">ON</string>
@@ -474,30 +471,30 @@
     <string name="crossfade_smooth_desc">Logarithmic volume ramp for natural transitions</string>
     <string name="crossfade_done">Done</string>
 
-        <!-- Auto-Play Bluetooth -->
+    <!-- Auto-Play Bluetooth -->
     <string name="audio_bt_autoplay_title">Auto-Play on Bluetooth</string>
     <string name="audio_bt_autoplay_desc">Automatically resume playback when Bluetooth headphones or car audio connects</string>
     <string name="audio_bt_autoplay_on_msg">Auto-Play Bluetooth enabled</string>
     <string name="audio_bt_autoplay_off_msg">Auto-Play Bluetooth disabled</string>
 
-        <!-- Skip Silence -->
+    <!-- Skip Silence -->
     <string name="audio_skip_silence_title">Skip Silence</string>
     <string name="audio_skip_silence_desc">Automatically skip long silent sections in songs, podcasts, or recordings</string>
     <string name="audio_skip_silence_on_msg">Skip Silence enabled</string>
     <string name="audio_skip_silence_off_msg">Skip Silence disabled</string>
 
-        <!-- Volume Normalization -->
+    <!-- Volume Normalization -->
     <string name="audio_normalize_title">Volume Normalization</string>
     <string name="audio_normalize_desc">Balance loudness levels across tracks using dynamic loudness enhancement</string>
     <string name="audio_normalize_on_msg">Volume Normalization enabled</string>
     <string name="audio_normalize_off_msg">Volume Normalization disabled</string>
 
-        <!-- Home Screen Widget -->
+    <!-- Home Screen Widget -->
     <string name="widget_description">AuraPlayer compact playback controls for your home screen</string>
     <string name="widget_no_track">No track playing</string>
     <string name="widget_tap_to_open">Tap to open AuraPlayer</string>
 
-        <!-- DSP Pitch & Voice Style -->
+    <!-- DSP Pitch & Voice Style -->
     <string name="dsp_tab_voice">Pitch &amp; Style</string>
     <string name="dsp_voice_presets_title">Studio Voice &amp; Mood Presets</string>
     <string name="dsp_speed_label">Playback Speed (Tempo)</string>
@@ -509,7 +506,7 @@
 
     <string name="sleep_after_track">Finish current track</string>
 
-        <!-- Ringtone Maker -->
+    <!-- Ringtone Maker -->
     <string name="ringtone_menu_title">Trim / Ringtone Maker</string>
     <string name="ringtone_sheet_title">Ringtone Maker</string>
     <string name="ringtone_sheet_subtitle">Cut audio offline without losing clarity</string>
@@ -530,7 +527,7 @@
     <string name="ringtone_error_msg">Failed to trim audio: %1$s</string>
     <string name="ringtone_invalid_range">Clip duration must be at least 1 second</string>
 
-        <!-- Library Incremental Scan -->
+    <!-- Library Incremental Scan -->
     <string name="lib_scan_full_running">Scanning all media...</string>
     <string name="lib_scan_new_running">Scanning for new media... please wait a moment.</string>
     <string name="lib_scan_sync_badges">Syncing lyrics &amp; subtitle badges...</string>
@@ -594,7 +591,6 @@
     <string name="driving_play_cd">Play</string>
     <string name="driving_pause_cd">Pause</string>
 
-    
     <!-- Theme Accent & Background Names -->
     <string name="theme_accent_green">Aura Green</string>
     <string name="theme_accent_blue">Ocean Blue</string>
@@ -609,31 +605,30 @@
     <string name="theme_bg_midnight">Midnight Blue</string>
 
     <!-- Modular Themes (.auratheme) -->
-<string name="theme_import_success">Theme \"%1$s\" installed and activated.</string>
-<string name="theme_import_error">Failed to import theme: %1$s</string>
-<string name="theme_invalid_file">Invalid file</string>
-<string name="theme_custom_subtitle">Custom theme: %1$s</string>
-<string name="theme_modular_title">Modular Themes (.auratheme)</string>
-<string name="theme_modular_desc">Install or remove custom themes from .auratheme files without affecting app features or data.</string>
-<string name="theme_processing">Processing...</string>
-<string name="theme_import_btn">Import Theme</string>
-<string name="theme_catalog_btn">Theme Catalog</string>
-<string name="theme_reset_success">Reverted to Default Theme.</string>
-<string name="theme_default_title">Default Theme</string>
-<string name="theme_default_desc">Use the built-in accent &amp; background colors below</string>
-<string name="theme_activated">Theme \"%1$s\" activated.</string>
-<string name="theme_meta_info">By %1$s • v%2$d</string>
-<string name="theme_delete_cd">Delete theme</string>
-<string name="theme_delete_dialog_title">Delete Theme?</string>
-<string name="theme_delete_dialog_body">Theme \"%1$s\" will be removed from the app\'s internal storage. If currently active, the look will automatically revert to the Default Theme.</string>
-<string name="theme_deleted">Theme \"%1$s\" deleted.</string>
-<string name="theme_delete_btn">Delete</string>
+    <string name="theme_import_success">Theme \"%1$s\" installed and activated.</string>
+    <string name="theme_import_error">Failed to import theme: %1$s</string>
+    <string name="theme_invalid_file">Invalid file</string>
+    <string name="theme_custom_subtitle">Custom theme: %1$s</string>
+    <string name="theme_modular_title">Modular Themes (.auratheme)</string>
+    <string name="theme_modular_desc">Install or remove custom themes from .auratheme files without affecting app features or data.</string>
+    <string name="theme_processing">Processing...</string>
+    <string name="theme_import_btn">Import Theme</string>
+    <string name="theme_catalog_btn">Theme Catalog</string>
+    <string name="theme_reset_success">Reverted to Default Theme.</string>
+    <string name="theme_default_title">Default Theme</string>
+    <string name="theme_default_desc">Use the built-in accent &amp; background colors below</string>
+    <string name="theme_activated">Theme \"%1$s\" activated.</string>
+    <string name="theme_meta_info">By %1$s • v%2$d</string>
+    <string name="theme_delete_cd">Delete theme</string>
+    <string name="theme_delete_dialog_title">Delete Theme?</string>
+    <string name="theme_delete_dialog_body">Theme \"%1$s\" will be removed from the app\'s internal storage. If currently active, the look will automatically revert to the Default Theme.</string>
+    <string name="theme_deleted">Theme \"%1$s\" deleted.</string>
+    <string name="theme_delete_btn">Delete</string>
 
     <string name="theme_err_cannot_open">Unable to open theme file.</string>
-<string name="theme_err_unsafe_path">Unsafe file path inside theme: %1$s</string>
-<string name="theme_err_too_large">Theme size exceeds the 25 MB limit.</string>
-<string name="theme_err_manifest_missing">theme.json was not found inside the theme package.</string>
-<string name="theme_err_invalid_id">Invalid theme ID inside theme.json.</string>
-<string name="theme_err_load_failed">Failed to load theme after extraction.</string>
-
+    <string name="theme_err_unsafe_path">Unsafe file path inside theme: %1$s</string>
+    <string name="theme_err_too_large">Theme size exceeds the 25 MB limit.</string>
+    <string name="theme_err_manifest_missing">theme.json was not found inside the theme package.</string>
+    <string name="theme_err_invalid_id">Invalid theme ID inside theme.json.</string>
+    <string name="theme_err_load_failed">Failed to load theme after extraction.</string>
 </resources>
