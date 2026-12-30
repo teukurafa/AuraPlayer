@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
@@ -51,6 +52,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -193,7 +195,7 @@ fun LibraryScreen(
         "Ukuran Terbesar", "Ukuran Terkecil"
     )
 
-    BackHandler(enabled = activeGroupKey != null) {
+    BackHandler(enabled = activeGroupKey != null && !isRefreshing) {
         activeGroupKey = null
         hasAutoScrolled = false
     }
@@ -287,6 +289,14 @@ fun LibraryScreen(
 
         scope.launch {
             withContext(Dispatchers.IO) {
+                if (target.isVideo) {
+                    MediaScanner.deleteVideoThumbnailCache(context, target.id)
+                }
+                val lrcPrefs = context.getSharedPreferences("aura_saved_lyrics", Context.MODE_PRIVATE)
+                lrcPrefs.edit()
+                    .remove(target.uri.hashCode().toString())
+                    .remove(target.uri)
+                    .apply()
                 MediaCache.save(context, updatedList)
                 val fp = LibraryBadgeCache.computeFingerprint(updatedList)
                 LibraryBadgeCache.save(context, mediaWithLyrics, mediaWithSubtitle, fp)
@@ -487,6 +497,10 @@ fun LibraryScreen(
                     }
                 }
 
+                // Kembalikan mode ke INTERNAL agar queue internal disimpan normal kembali
+                val modeBundle = Bundle().apply { putBoolean("is_external", false) }
+                ctrl.sendCustomCommand(SessionCommand("SET_QUEUE_MODE", Bundle.EMPTY), modeBundle)
+
                 ctrl.shuffleModeEnabled = shuffle
                 ctrl.setMediaItems(items, safeIndex, 0L)
                 ctrl.prepare()
@@ -527,7 +541,7 @@ fun LibraryScreen(
         }
     }
 
-    // Scan inkremental untuk tombol Refresh pojok kanan atas (cepat & beri laporan hasil)
+    // Scan inkremental untuk tombol Pindai pojok kanan atas (cepat & bersihkan jejak file mati)
     fun performIncrementalScan() {
         if (isRefreshing) return
         val lastScanTime = MediaCache.getLastScanTime(context)
@@ -542,12 +556,31 @@ fun LibraryScreen(
 
         scope.launch {
             try {
-                val (cleanedExisting, removedCount) = withContext(Dispatchers.IO) {
-                    val kept = allMediaList.filter { item ->
-                        item.path.isBlank() || File(item.path).exists()
+                val (cleanedExisting, removedItems) = withContext(Dispatchers.IO) {
+                    val kept = mutableListOf<ScannedMedia>()
+                    val removed = mutableListOf<ScannedMedia>()
+                    for (item in allMediaList) {
+                        if (item.path.isBlank() || File(item.path).exists()) {
+                            kept.add(item)
+                        } else {
+                            removed.add(item)
+                        }
                     }
-                    kept to (allMediaList.size - kept.size)
+                    if (removed.isNotEmpty()) {
+                        val lrcPrefs = context.getSharedPreferences("aura_saved_lyrics", Context.MODE_PRIVATE)
+                        val lrcEditor = lrcPrefs.edit()
+                        removed.forEach { dead ->
+                            if (dead.isVideo) {
+                                MediaScanner.deleteVideoThumbnailCache(context, dead.id)
+                            }
+                            lrcEditor.remove(dead.uri.hashCode().toString())
+                            lrcEditor.remove(dead.uri)
+                        }
+                        lrcEditor.apply()
+                    }
+                    kept to removed
                 }
+                val removedCount = removedItems.size
 
                 val newMedia = MediaScanner.scanNewMedia(context, lastScanTime)
                 val existingUris = cleanedExisting.map { it.uri }.toSet()
@@ -720,632 +753,634 @@ fun LibraryScreen(
         savePrefs()
     }
 
-    Scaffold(
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 88.dp)
-            )
-        },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = activeGroup?.title ?: stringResource(R.string.lib_title),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (activeGroup != null) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(bottom = 88.dp)
+                )
+            },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
                             Text(
-                                text = activeGroup!!.subtitle,
-                                color = primaryColor,
-                                fontSize = 11.sp
+                                text = activeGroup?.title ?: stringResource(R.string.lib_title),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (activeGroupKey != null) {
-                            activeGroupKey = null
-                            hasAutoScrolled = false
-                        } else {
-                            onBack()
-                        }
-                    }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            stringResource(R.string.battery_back_cd),
-                            tint = onBackgroundColor
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { manualFilePicker.launch("*/*") }) {
-                        Icon(
-                            Icons.Default.FolderOpen,
-                            stringResource(R.string.lib_pick_manual_cd),
-                            tint = onBackgroundColor
-                        )
-                    }
-                    IconButton(
-                        onClick = { performIncrementalScan() },
-                        enabled = !isRefreshing && !isLoading
-                    ) {
-                        if (isRefreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = primaryColor,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                Icons.Default.Refresh,
-                                stringResource(R.string.lib_scan_manual_cd),
-                                tint = onBackgroundColor
-                            )
-                        }
-                    }
-                    IconButton(onClick = { showFilterDialog = true }) {
-                        Icon(
-                            Icons.Default.FilterList,
-                            stringResource(R.string.lib_filter_cd),
-                            tint = if (hideShortMedia || excludedFolders.isNotEmpty()) primaryColor else onBackgroundColor
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(
-                                Icons.Default.Sort,
-                                stringResource(R.string.lib_sort_cd),
-                                tint = onBackgroundColor
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false },
-                            modifier = Modifier.background(surfaceColor)
-                        ) {
-                            sortOptions.forEach { option ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(sortOptionLabelRes(option)),
-                                            color = if (sortOption == option) primaryColor else onSurfaceColor
-                                        )
-                                    },
-                                    onClick = {
-                                        sortOption = option
-                                        showSortMenu = false
-                                    }
+                            if (activeGroup != null) {
+                                Text(
+                                    text = activeGroup!!.subtitle,
+                                    color = primaryColor,
+                                    fontSize = 11.sp
                                 )
                             }
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = onBackgroundColor
-                )
-            )
-        },
-        containerColor = backgroundColor
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-
-            // Banner status aktif saat scan manual/inkremental berjalan
-            if (isRefreshing && !isLoading) {
-                Surface(
-                    color = primaryColor.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = primaryColor,
-                                strokeWidth = 2.dp
-                            )
-                            Text(
-                                text = refreshStatusText,
-                                color = onBackgroundColor,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp),
-                            color = primaryColor,
-                            trackColor = Color.Transparent
-                        )
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                placeholder = {
-                    Text(
-                        stringResource(R.string.lib_search_placeholder),
-                        color = mutedColor,
-                        fontSize = 13.sp
-                    )
-                },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = mutedColor) },
-                trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, null, tint = mutedColor)
-                        }
-                    }
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = onBackgroundColor,
-                    unfocusedTextColor = onBackgroundColor,
-                    focusedContainerColor = surfaceVariantColor.copy(alpha = 0.55f),
-                    unfocusedContainerColor = surfaceVariantColor.copy(alpha = 0.55f),
-                    focusedBorderColor = primaryColor,
-                    unfocusedBorderColor = fieldBorderColor
-                ),
-                singleLine = true
-            )
-
-            if (activeGroupKey == null) {
-                ScrollableTabRow(
-                    selectedTabIndex = selectedTab.ordinal,
-                    containerColor = Color.Transparent,
-                    contentColor = primaryColor,
-                    edgePadding = 16.dp,
-                    indicator = { tabPositions ->
-                        if (selectedTab.ordinal < tabPositions.size) {
-                            TabRowDefaults.SecondaryIndicator(
-                                modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab.ordinal]),
-                                color = primaryColor
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            if (activeGroupKey != null) {
+                                activeGroupKey = null
+                                hasAutoScrolled = false
+                            } else {
+                                onBack()
+                            }
+                        }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                stringResource(R.string.battery_back_cd),
+                                tint = onBackgroundColor
                             )
                         }
                     },
-                    divider = { HorizontalDivider(color = dividerColor) }
-                ) {
-                    LibraryTab.entries.forEach { tab ->
-                        val isSelected = selectedTab == tab
-                        Tab(
-                            selected = isSelected,
-                            onClick = {
-                                selectedTab = tab
-                                hasAutoScrolled = false
-                            },
-                            text = {
-                                Text(
-                                    text = stringResource(tab.titleResId),
-                                    color = if (isSelected) primaryColor else bodyColor,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 13.sp
+                    actions = {
+                        IconButton(onClick = { manualFilePicker.launch("*/*") }) {
+                            Icon(
+                                Icons.Default.FolderOpen,
+                                stringResource(R.string.lib_pick_manual_cd),
+                                tint = onBackgroundColor
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { performIncrementalScan() },
+                            enabled = !isRefreshing && !isLoading,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = primaryColor.copy(alpha = 0.16f),
+                                contentColor = primaryColor
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DocumentScanner,
+                                contentDescription = stringResource(R.string.lib_scan_manual_cd),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Pindai", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(onClick = { showFilterDialog = true }) {
+                            Icon(
+                                Icons.Default.FilterList,
+                                stringResource(R.string.lib_filter_cd),
+                                tint = if (hideShortMedia || excludedFolders.isNotEmpty()) primaryColor else onBackgroundColor
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
+                                Icon(
+                                    Icons.Default.Sort,
+                                    stringResource(R.string.lib_sort_cd),
+                                    tint = onBackgroundColor
                                 )
                             }
-                        )
-                    }
-                }
-            }
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                                modifier = Modifier.background(surfaceColor)
+                            ) {
+                                sortOptions.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(sortOptionLabelRes(option)),
+                                                color = if (sortOption == option) primaryColor else onSurfaceColor
+                                            )
+                                        },
+                                        onClick = {
+                                            sortOption = option
+                                            showSortMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = onBackgroundColor
+                    )
+                )
+            },
+            containerColor = backgroundColor
+        ) { padding ->
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
 
-            val isGroupView = activeGroupKey == null && (
-                selectedTab == LibraryTab.FOLDER ||
-                    selectedTab == LibraryTab.ALBUM ||
-                    selectedTab == LibraryTab.ARTIS
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    placeholder = {
+                        Text(
+                            stringResource(R.string.lib_search_placeholder),
+                            color = mutedColor,
+                            fontSize = 13.sp
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = mutedColor) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, null, tint = mutedColor)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = onBackgroundColor,
+                        unfocusedTextColor = onBackgroundColor,
+                        focusedContainerColor = surfaceVariantColor.copy(alpha = 0.55f),
+                        unfocusedContainerColor = surfaceVariantColor.copy(alpha = 0.55f),
+                        focusedBorderColor = primaryColor,
+                        unfocusedBorderColor = fieldBorderColor
+                    ),
+                    singleLine = true
                 )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val countLabel = when {
-                        activeGroup != null -> stringResource(R.string.lib_count_items, displayedMediaItems.size)
-                        selectedTab == LibraryTab.FOLDER -> stringResource(R.string.lib_count_folders, folderGroups.size)
-                        selectedTab == LibraryTab.ALBUM -> stringResource(R.string.lib_count_albums, albumGroups.size)
-                        selectedTab == LibraryTab.ARTIS -> stringResource(R.string.lib_count_artists, artistGroups.size)
-                        else -> stringResource(R.string.lib_count_media, displayedMediaItems.size)
-                    }
-                    Text(countLabel, color = mutedColor, fontSize = 12.sp)
-                }
-
-                if (!isGroupView && displayedMediaItems.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = { playMediaList(displayedMediaItems, 0, shuffle = false) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = primaryColor,
-                                contentColor = onPrimaryColor
-                            )
-                        ) {
-                            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.lib_play_all), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        FilledTonalButton(
-                            onClick = {
-                                val randomStart = (0 until displayedMediaItems.size).random()
-                                playMediaList(displayedMediaItems, randomStart, shuffle = true)
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = surfaceVariantColor,
-                                contentColor = onSurfaceColor
-                            )
-                        ) {
-                            Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.lib_shuffle), fontSize = 11.sp)
-                        }
-                    }
-                } else {
-                    Text(
-                        stringResource(R.string.lib_sort_prefix, stringResource(sortOptionLabelRes(sortOption))),
-                        color = primaryColor,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-
-            if (isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                if (activeGroupKey == null) {
+                    ScrollableTabRow(
+                        selectedTabIndex = selectedTab.ordinal,
+                        containerColor = Color.Transparent,
+                        contentColor = primaryColor,
+                        edgePadding = 16.dp,
+                        indicator = { tabPositions ->
+                            if (selectedTab.ordinal < tabPositions.size) {
+                                TabRowDefaults.SecondaryIndicator(
+                                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab.ordinal]),
+                                    color = primaryColor
+                                )
+                            }
+                        },
+                        divider = { HorizontalDivider(color = dividerColor) }
                     ) {
-                        CircularProgressIndicator(
-                            color = primaryColor,
-                            strokeWidth = 3.dp
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = stringResource(R.string.lib_loading_title),
-                            color = onBackgroundColor,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.lib_loading_desc),
-                            color = bodyColor,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            textAlign = TextAlign.Center
-                        )
+                        LibraryTab.entries.forEach { tab ->
+                            val isSelected = selectedTab == tab
+                            Tab(
+                                selected = isSelected,
+                                onClick = {
+                                    selectedTab = tab
+                                    hasAutoScrolled = false
+                                },
+                                text = {
+                                    Text(
+                                        text = stringResource(tab.titleResId),
+                                        color = if (isSelected) primaryColor else bodyColor,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            )
+                        }
                     }
-                }
-            } else if (errorMessage != null) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(Icons.Default.Warning, null, tint = errorColor, modifier = Modifier.size(56.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage!!, color = onBackgroundColor, textAlign = TextAlign.Center)
-                    }
-                }
-            } else if (isGroupView) {
-                val groups = when (selectedTab) {
-                    LibraryTab.FOLDER -> folderGroups
-                    LibraryTab.ALBUM -> albumGroups
-                    LibraryTab.ARTIS -> artistGroups
-                    else -> emptyList()
                 }
 
-                if (groups.isEmpty()) {
+                val isGroupView = activeGroupKey == null && (
+                    selectedTab == LibraryTab.FOLDER ||
+                        selectedTab == LibraryTab.ALBUM ||
+                        selectedTab == LibraryTab.ARTIS
+                    )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val countLabel = when {
+                            activeGroup != null -> stringResource(R.string.lib_count_items, displayedMediaItems.size)
+                            selectedTab == LibraryTab.FOLDER -> stringResource(R.string.lib_count_folders, folderGroups.size)
+                            selectedTab == LibraryTab.ALBUM -> stringResource(R.string.lib_count_albums, albumGroups.size)
+                            selectedTab == LibraryTab.ARTIS -> stringResource(R.string.lib_count_artists, artistGroups.size)
+                            else -> stringResource(R.string.lib_count_media, displayedMediaItems.size)
+                        }
+                        Text(countLabel, color = mutedColor, fontSize = 12.sp)
+                    }
+
+                    if (!isGroupView && displayedMediaItems.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = { playMediaList(displayedMediaItems, 0, shuffle = false) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = primaryColor,
+                                    contentColor = onPrimaryColor
+                                )
+                            ) {
+                                Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(stringResource(R.string.lib_play_all), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            FilledTonalButton(
+                                onClick = {
+                                    val randomStart = (0 until displayedMediaItems.size).random()
+                                    playMediaList(displayedMediaItems, randomStart, shuffle = true)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = surfaceVariantColor,
+                                    contentColor = onSurfaceColor
+                                )
+                            ) {
+                                Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(stringResource(R.string.lib_shuffle), fontSize = 11.sp)
+                            }
+                        }
+                    } else {
+                        Text(
+                            stringResource(R.string.lib_sort_prefix, stringResource(sortOptionLabelRes(sortOption))),
+                            color = primaryColor,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                if (isLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = primaryColor,
+                                strokeWidth = 3.dp
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = stringResource(R.string.lib_loading_title),
+                                color = onBackgroundColor,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.lib_loading_desc),
+                                color = bodyColor,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else if (errorMessage != null) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                            Icon(Icons.Default.Warning, null, tint = errorColor, modifier = Modifier.size(56.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(errorMessage!!, color = onBackgroundColor, textAlign = TextAlign.Center)
+                        }
+                    }
+                } else if (isGroupView) {
+                    val groups = when (selectedTab) {
+                        LibraryTab.FOLDER -> folderGroups
+                        LibraryTab.ALBUM -> albumGroups
+                        LibraryTab.ARTIS -> artistGroups
+                        else -> emptyList()
+                    }
+
+                    if (groups.isEmpty()) {
+                        EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 88.dp)
+                        ) {
+                            items(groups, key = { it.key }) { group ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            activeGroupKey = group.key
+                                            hasAutoScrolled = false
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GroupCoverThumbnail(
+                                        group = group,
+                                        selectedTab = selectedTab,
+                                        refreshKey = allMediaList.hashCode()
+                                    )
+
+                                    Spacer(modifier = Modifier.width(14.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = group.title,
+                                            color = onBackgroundColor,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = group.subtitle,
+                                            color = mutedColor,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    IconButton(onClick = { playMediaList(group.items, 0, shuffle = false) }) {
+                                        Icon(
+                                            Icons.Default.PlayCircleFilled,
+                                            contentDescription = stringResource(R.string.lib_play_group_cd),
+                                            tint = primaryColor,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = dividerColor, thickness = 1.dp)
+                            }
+                        }
+                    }
+                } else if (displayedMediaItems.isEmpty()) {
                     EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
                 } else {
                     LazyColumn(
+                        state = mediaListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 88.dp)
                     ) {
-                        items(groups, key = { it.key }) { group ->
+                        items(displayedMediaItems, key = { "${it.id}_${it.uri}" }) { media ->
+                            val isThisPlaying = currentPlayingUri == media.uri
+                            val hasLrc = !media.isVideo && mediaWithLyrics.contains(media.uri)
+                            val hasSub = media.isVideo && mediaWithSubtitle.contains(media.uri)
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .background(
+                                        if (isThisPlaying) primaryColor.copy(alpha = 0.14f)
+                                        else Color.Transparent
+                                    )
                                     .clickable {
-                                        activeGroupKey = group.key
-                                        hasAutoScrolled = false
+                                        val idx = displayedMediaItems.indexOf(media)
+                                        playMediaList(displayedMediaItems, idx, shuffle = false)
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                GroupCoverThumbnail(
-                                    group = group,
-                                    selectedTab = selectedTab,
+                                MediaCoverThumbnail(
+                                    media = media,
+                                    isThisPlaying = isThisPlaying,
+                                    isCurrentlyPlaying = isCurrentlyPlaying,
                                     refreshKey = allMediaList.hashCode()
                                 )
 
-                                Spacer(modifier = Modifier.width(14.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = group.title,
-                                        color = onBackgroundColor,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = media.title,
+                                            color = if (isThisPlaying) primaryColor else onBackgroundColor,
+                                            fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (hasLrc) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(badgeBlueBg, RoundedCornerShape(4.dp))
+                                                    .border(0.7.dp, badgeBlue, RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "LRC",
+                                                    color = badgeBlue,
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        if (hasSub) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(badgeBlue.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                                                    .border(0.7.dp, badgeBlue, RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "SUB",
+                                                    color = badgeBlue,
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        if (isThisPlaying) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            AnimatedEqualizer(
+                                                modifier = Modifier.size(14.dp),
+                                                isPlaying = isCurrentlyPlaying
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = group.subtitle,
+                                        text = "${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}",
                                         color = mutedColor,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
-                                IconButton(onClick = { playMediaList(group.items, 0, shuffle = false) }) {
-                                    Icon(
-                                        Icons.Default.PlayCircleFilled,
-                                        contentDescription = stringResource(R.string.lib_play_group_cd),
-                                        tint = primaryColor,
-                                        modifier = Modifier.size(28.dp)
-                                    )
+                                Box {
+                                    IconButton(onClick = { expandedMenuId = media.id }) {
+                                        Icon(
+                                            Icons.Default.MoreVert,
+                                            stringResource(R.string.lib_menu_cd),
+                                            tint = bodyColor
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = expandedMenuId == media.id,
+                                        onDismissRequest = { expandedMenuId = null },
+                                        modifier = Modifier.background(surfaceColor)
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Informasi", color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.Info, null, tint = primaryColor) },
+                                            onClick = {
+                                                infoMedia = media
+                                                expandedMenuId = null
+                                            }
+                                        )
+                                        HorizontalDivider(color = dividerColor)
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.lib_menu_play_next), color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = onSurfaceColor) },
+                                            onClick = {
+                                                val ctrl = controller
+                                                if (ctrl != null) {
+                                                    scope.launch {
+                                                        val item = buildMediaItemWithLatestCover(media)
+                                                        if (ctrl.mediaItemCount == 0) {
+                                                            ctrl.setMediaItem(item)
+                                                            ctrl.prepare()
+                                                            ctrl.play()
+                                                        } else {
+                                                            val insertIdx = (ctrl.currentMediaItemIndex + 1)
+                                                                .coerceIn(0, ctrl.mediaItemCount)
+                                                            ctrl.addMediaItem(insertIdx, item)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.lib_snack_play_next, media.title)
+                                                        )
+                                                    }
+                                                }
+                                                expandedMenuId = null
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.lib_menu_add_queue), color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.PlaylistAdd, null, tint = onSurfaceColor) },
+                                            onClick = {
+                                                val ctrl = controller
+                                                if (ctrl != null) {
+                                                    scope.launch {
+                                                        val item = buildMediaItemWithLatestCover(media)
+                                                        if (ctrl.mediaItemCount == 0) {
+                                                            ctrl.setMediaItem(item)
+                                                            ctrl.prepare()
+                                                        } else {
+                                                            ctrl.addMediaItem(item)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.lib_snack_added_queue, media.title)
+                                                        )
+                                                    }
+                                                }
+                                                expandedMenuId = null
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.lib_menu_add_playlist), color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.QueueMusic, null, tint = onSurfaceColor) },
+                                            onClick = {
+                                                addingToPlaylistMedia = media
+                                                expandedMenuId = null
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.lib_menu_toggle_fav), color = onSurfaceColor) },
+                                            leadingIcon = { Icon(Icons.Default.Favorite, null, tint = errorColor) },
+                                            onClick = {
+                                                scope.launch {
+                                                    playlistRepo.toggleFavorite(media)
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.lib_snack_fav_updated, media.title)
+                                                    )
+                                                }
+                                                expandedMenuId = null
+                                            }
+                                        )
+                                        if (!media.isVideo) {
+                                            HorizontalDivider(color = dividerColor)
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.lib_menu_edit_lyrics), color = onSurfaceColor) },
+                                                leadingIcon = { Icon(Icons.Default.Subtitles, null, tint = badgeBlue) },
+                                                onClick = {
+                                                    editingLyricsMedia = media
+                                                    expandedMenuId = null
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.lib_menu_edit_tag), color = onSurfaceColor) },
+                                                leadingIcon = { Icon(Icons.Default.Edit, null, tint = onSurfaceColor) },
+                                                onClick = {
+                                                    editingMedia = media
+                                                    expandedMenuId = null
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.ringtone_menu_title), color = onSurfaceColor) },
+                                                leadingIcon = { Icon(Icons.Default.ContentCut, null, tint = primaryColor) },
+                                                onClick = {
+                                                    ringtoneMedia = media
+                                                    expandedMenuId = null
+                                                }
+                                            )
+                                        }
+                                        HorizontalDivider(color = dividerColor)
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.lib_menu_delete_device), color = errorColor) },
+                                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = errorColor) },
+                                            onClick = {
+                                                deletingMedia = media
+                                                expandedMenuId = null
+                                            }
+                                        )
+                                    }
                                 }
                             }
                             HorizontalDivider(color = dividerColor, thickness = 1.dp)
                         }
                     }
                 }
-            } else if (displayedMediaItems.isEmpty()) {
-                EmptyLibraryPlaceholder(searchQuery = searchQuery, onManualPick = { manualFilePicker.launch("*/*") })
-            } else {
-                LazyColumn(
-                    state = mediaListState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 88.dp)
+            }
+        }
+
+        // Overlay pengunci layar selama pemindaian berjalan
+        if (isRefreshing && !isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable(enabled = true, onClick = {}),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = surfaceColor,
+                    shape = RoundedCornerShape(16.dp),
+                    tonalElevation = 6.dp,
+                    modifier = Modifier.padding(horizontal = 32.dp)
                 ) {
-                    items(displayedMediaItems, key = { "${it.id}_${it.uri}" }) { media ->
-                        val isThisPlaying = currentPlayingUri == media.uri
-                        val hasLrc = !media.isVideo && mediaWithLyrics.contains(media.uri)
-                        val hasSub = media.isVideo && mediaWithSubtitle.contains(media.uri)
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (isThisPlaying) primaryColor.copy(alpha = 0.14f)
-                                    else Color.Transparent
-                                )
-                                .clickable {
-                                    val idx = displayedMediaItems.indexOf(media)
-                                    playMediaList(displayedMediaItems, idx, shuffle = false)
-                                }
-                                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MediaCoverThumbnail(
-                                media = media,
-                                isThisPlaying = isThisPlaying,
-                                isCurrentlyPlaying = isCurrentlyPlaying,
-                                refreshKey = allMediaList.hashCode()
-                            )
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = media.title,
-                                        color = if (isThisPlaying) primaryColor else onBackgroundColor,
-                                        fontWeight = if (isThisPlaying) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    if (hasLrc) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .background(badgeBlueBg, RoundedCornerShape(4.dp))
-                                                .border(0.7.dp, badgeBlue, RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = "LRC",
-                                                color = badgeBlue,
-                                                fontSize = 8.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                    if (hasSub) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .background(badgeBlue.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
-                                                .border(0.7.dp, badgeBlue, RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = "SUB",
-                                                color = badgeBlue,
-                                                fontSize = 8.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                    if (isThisPlaying) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        AnimatedEqualizer(
-                                            modifier = Modifier.size(14.dp),
-                                            isPlaying = isCurrentlyPlaying
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "${media.artist} • ${formatTime(media.durationMs)} • ${formatSize(media.sizeBytes)}",
-                                    color = mutedColor,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Box {
-                                IconButton(onClick = { expandedMenuId = media.id }) {
-                                    Icon(
-                                        Icons.Default.MoreVert,
-                                        stringResource(R.string.lib_menu_cd),
-                                        tint = bodyColor
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = expandedMenuId == media.id,
-                                    onDismissRequest = { expandedMenuId = null },
-                                    modifier = Modifier.background(surfaceColor)
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Informasi", color = onSurfaceColor) },
-                                        leadingIcon = { Icon(Icons.Default.Info, null, tint = primaryColor) },
-                                        onClick = {
-                                            infoMedia = media
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    HorizontalDivider(color = dividerColor)
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.lib_menu_play_next), color = onSurfaceColor) },
-                                        leadingIcon = { Icon(Icons.Default.PlaylistPlay, null, tint = onSurfaceColor) },
-                                        onClick = {
-                                            val ctrl = controller
-                                            if (ctrl != null) {
-                                                scope.launch {
-                                                    val item = buildMediaItemWithLatestCover(media)
-                                                    if (ctrl.mediaItemCount == 0) {
-                                                        ctrl.setMediaItem(item)
-                                                        ctrl.prepare()
-                                                        ctrl.play()
-                                                    } else {
-                                                        val insertIdx = (ctrl.currentMediaItemIndex + 1)
-                                                            .coerceIn(0, ctrl.mediaItemCount)
-                                                        ctrl.addMediaItem(insertIdx, item)
-                                                    }
-                                                    snackbarHostState.showSnackbar(
-                                                        context.getString(R.string.lib_snack_play_next, media.title)
-                                                    )
-                                                }
-                                            }
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.lib_menu_add_queue), color = onSurfaceColor) },
-                                        leadingIcon = { Icon(Icons.Default.PlaylistAdd, null, tint = onSurfaceColor) },
-                                        onClick = {
-                                            val ctrl = controller
-                                            if (ctrl != null) {
-                                                scope.launch {
-                                                    val item = buildMediaItemWithLatestCover(media)
-                                                    if (ctrl.mediaItemCount == 0) {
-                                                        ctrl.setMediaItem(item)
-                                                        ctrl.prepare()
-                                                    } else {
-                                                        ctrl.addMediaItem(item)
-                                                    }
-                                                    snackbarHostState.showSnackbar(
-                                                        context.getString(R.string.lib_snack_added_queue, media.title)
-                                                    )
-                                                }
-                                            }
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.lib_menu_add_playlist), color = onSurfaceColor) },
-                                        leadingIcon = { Icon(Icons.Default.QueueMusic, null, tint = onSurfaceColor) },
-                                        onClick = {
-                                            addingToPlaylistMedia = media
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.lib_menu_toggle_fav), color = onSurfaceColor) },
-                                        leadingIcon = { Icon(Icons.Default.Favorite, null, tint = errorColor) },
-                                        onClick = {
-                                            scope.launch {
-                                                playlistRepo.toggleFavorite(media)
-                                                snackbarHostState.showSnackbar(
-                                                    context.getString(R.string.lib_snack_fav_updated, media.title)
-                                                )
-                                            }
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                    if (!media.isVideo) {
-                                        HorizontalDivider(color = dividerColor)
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.lib_menu_edit_lyrics), color = onSurfaceColor) },
-                                            leadingIcon = { Icon(Icons.Default.Subtitles, null, tint = badgeBlue) },
-                                            onClick = {
-                                                editingLyricsMedia = media
-                                                expandedMenuId = null
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.lib_menu_edit_tag), color = onSurfaceColor) },
-                                            leadingIcon = { Icon(Icons.Default.Edit, null, tint = onSurfaceColor) },
-                                            onClick = {
-                                                editingMedia = media
-                                                expandedMenuId = null
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.ringtone_menu_title), color = onSurfaceColor) },
-                                            leadingIcon = { Icon(Icons.Default.ContentCut, null, tint = primaryColor) },
-                                            onClick = {
-                                                ringtoneMedia = media
-                                                expandedMenuId = null
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider(color = dividerColor)
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.lib_menu_delete_device), color = errorColor) },
-                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = errorColor) },
-                                        onClick = {
-                                            deletingMedia = media
-                                            expandedMenuId = null
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = dividerColor, thickness = 1.dp)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = primaryColor,
+                            strokeWidth = 3.dp
+                        )
+                        Text(
+                            text = "Harap Sabar",
+                            color = onSurfaceColor,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = refreshStatusText,
+                            color = bodyColor,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
