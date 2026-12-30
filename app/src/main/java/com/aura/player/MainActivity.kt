@@ -55,6 +55,12 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     private var externalIntentUri by mutableStateOf<Uri?>(null)
 
+    private fun extractExternalUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        if (intent.action != Intent.ACTION_VIEW) return null
+        return intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AuraLocale.wrapContext(newBase))
     }
@@ -63,7 +69,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AuraErrorLogger.init(this)
         AuraThemePrefs.init(this)
-        externalIntentUri = intent?.data
+        externalIntentUri = extractExternalUri(intent)
         setContent {
             val themeConfig by AuraThemePrefs.themeFlow.collectAsState()
             AuraTheme(config = themeConfig) {
@@ -76,6 +82,7 @@ class MainActivity : ComponentActivity() {
                         onExternalUriHandled = {
                             externalIntentUri = null
                             intent?.data = null
+                            intent?.clipData = null
                         }
                     )
                 }
@@ -86,7 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        externalIntentUri = intent.data
+        externalIntentUri = extractExternalUri(intent)
     }
 }
 
@@ -195,15 +202,14 @@ fun AuraPlayerRoot(
     }
 
     LaunchedEffect(controller, externalUri) {
-        val ctrl = controller
-        val targetUri = externalUri
-        if (ctrl != null && targetUri != null) {
-            onExternalUriHandled()
+        val ctrl = controller ?: return@LaunchedEffect
+        val targetUri = externalUri ?: return@LaunchedEffect
 
-            // Kunci mode ke EXTERNAL terlebih dahulu agar queue internal tidak tertimpa
-            val modeBundle = Bundle().apply { putBoolean("is_external", true) }
-            ctrl.sendCustomCommand(SessionCommand("SET_QUEUE_MODE", Bundle.EMPTY), modeBundle)
+        // Kunci mode ke EXTERNAL terlebih dahulu agar queue internal tidak tertimpa
+        val modeBundle = Bundle().apply { putBoolean("is_external", true) }
+        ctrl.sendCustomCommand(SessionCommand("SET_QUEUE_MODE", Bundle.EMPTY), modeBundle)
 
+        try {
             val (folderItems, startIndex) = MediaScanner.scanFolderForExternalPlayback(
                 context = context,
                 targetUri = targetUri
@@ -211,6 +217,19 @@ fun AuraPlayerRoot(
             ctrl.setMediaItems(folderItems, startIndex, 0L)
             ctrl.prepare()
             ctrl.play()
+        } catch (e: Exception) {
+            AuraErrorLogger.log(context, "EXTERNAL", "Gagal memutar file eksternal: $targetUri", e)
+            // Fallback langsung putar URI asli jika scan folder gagal
+            val fallbackItem = MediaItem.Builder()
+                .setMediaId(targetUri.toString())
+                .setUri(targetUri)
+                .build()
+            ctrl.setMediaItem(fallbackItem)
+            ctrl.prepare()
+            ctrl.play()
+        } finally {
+            // Baru bersihkan URI SETELAH pemutaran dijalankan agar coroutine tidak batal di tengah jalan
+            onExternalUriHandled()
         }
     }
 
