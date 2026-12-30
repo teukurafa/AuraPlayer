@@ -1,9 +1,8 @@
 <resources>
     <string name="app_name">AuraPlayer</string>
 
-        <!-- MainActivity -->
+    <!-- MainActivity -->
     <string name="main_external_file">File dari Luar</string>
-
 
     <!-- Navigasi & Aksi Utama -->
     <string name="nav_library">Pustaka</string>
@@ -20,8 +19,10 @@
     <!-- Kontrol Pemutar -->
     <string name="player_tap_library">Tekan Pustaka</string>
     <string name="player_untitled_media">Media Tanpa Judul</string>
-    <string name="player_unknown_artist">Unknown Artist</string>
+    <string name="player_unknown_artist">Artis Tidak Diketahui</string>
     <string name="player_speed_label">Kecepatan: %1$sx</string>
+    <string name="player_lyrics_sync">Sync: %1$s ms</string>
+    <string name="player_subtitle_sync">Sub Sync: %1$s ms</string>
     <string name="player_audio_only">Audio-Only</string>
     <string name="player_audio_only_active">Mode Audio-Only Aktif</string>
     <string name="player_audio_only_active_short">Audio-Only: Aktif</string>
@@ -49,8 +50,8 @@
     <string name="player_cd_shuffle">Shuffle</string>
     <string name="player_cd_repeat">Repeat</string>
     <string name="player_cd_dsp">DSP Studio Pro</string>
-    <string name="player_cd_cover">Cover</string>
-    <string name="player_cd_default_cover">Default Cover</string>
+    <string name="player_cd_cover">Sampul</string>
+    <string name="player_cd_default_cover">Sampul Bawaan</string>
     <string name="player_cd_vis_stage">Panggung Visualizer</string>
     <string name="player_cd_bookmarks">Daftar Bookmark</string>
     <string name="player_cd_reset_ab">Reset AB</string>
@@ -158,8 +159,8 @@
     <!-- Panduan Baterai -->
     <string name="battery_title">Optimasi Baterai</string>
     <string name="battery_back_cd">Kembali</string>
-    <string name="battery_status_active">Optimasi Baterai: Aktif</string>
-    <string name="battery_status_inactive">Optimasi Baterai: Nonaktif</string>
+    <string name="battery_status_active">Optimasi Baterai: Dikecualikan</string>
+    <string name="battery_status_inactive">Optimasi Baterai: Aktif</string>
     <string name="battery_status_active_desc">AuraPlayer dikecualikan dari optimasi.</string>
     <string name="battery_status_inactive_desc">AuraPlayer bisa dihentikan oleh sistem.</string>
     <string name="battery_open_settings">Buka Pengaturan Optimasi Baterai</string>
@@ -226,16 +227,15 @@
 
     <!-- Tentang -->
     <string name="about_tagline">Pemutar audio &amp; video premium all-in-one.</string>
-    <string name="about_created_by">Created by</string>
+    <string name="about_created_by">Dibuat oleh</string>
     <string name="about_edition">✦ Premium Edition ✦</string>
 
-        <!-- Layar Bookmark -->
+    <!-- Layar Bookmark -->
     <string name="bm_empty_title">Belum ada bookmark</string>
     <string name="bm_empty_subtitle">Tekan ikon Bookmark di player untuk menambahkan</string>
     <string name="bm_deleted_snack">Bookmark dihapus: %1$s</string>
 
-
-        <!-- Layar Riwayat -->
+    <!-- Layar Riwayat -->
     <string name="history_clear_all_cd">Hapus Semua</string>
     <string name="history_empty">Belum ada riwayat</string>
     <string name="history_removed_snack">Dihapus dari riwayat: %1$s</string>
@@ -243,16 +243,14 @@
     <string name="history_clear_dialog_desc">Seluruh daftar riwayat pemutaran akan dihapus.</string>
     <string name="history_cleared_snack">Semua riwayat berhasil dihapus</string>
 
-
-        <!-- Layar Favorit -->
+    <!-- Layar Favorit -->
     <string name="fav_playing_all_snack">Memutar %1$d media favorit</string>
     <string name="fav_empty_title">Belum ada favorit</string>
     <string name="fav_empty_subtitle">Tekan ikon hati di Pustaka untuk menambahkan</string>
     <string name="fav_removed_snack">Dihapus dari favorit: %1$s</string>
     <string name="fav_remove_cd">Hapus dari Favorit</string>
 
-
-        <!-- Layar Playlist -->
+    <!-- Layar Playlist -->
     <string name="pl_title">Playlist Saya</string>
     <string name="pl_create_cd">Buat Playlist</string>
     <string name="pl_delete_cd">Hapus</string>
@@ -266,7 +264,6 @@
     <string name="pl_name_label">Nama Playlist</string>
     <string name="pl_create_btn">Buat</string>
     <string name="pl_created_snack">Playlist \"%1$s\" dibuat</string>
-
 
     <!-- Layar Pustaka -->
     <string name="lib_title">Pustaka Media</string>
@@ -389,7 +386,7 @@
     <string name="dsp_tab_reverb">Reverb &amp; Echo</string>
     <string name="dsp_tab_bass">Bass &amp; Stage</string>
     <string name="dsp_preset_audiophile">Preset Audiophile (%1$s)</string>
-    <string name="dsp_preset_custom">Custom</string>
+    <string name="dsp_preset_custom">Kustom</string>
     <string name="dsp_eq_scroll_hint">Geser 31 Pita Frekuensi (20Hz – 20kHz)</string>
     <string name="dsp_eq_range_hint">-15 dB s/d +15 dB</string>
     <string name="dsp_room_presets_title">Preset Ruangan Gema Cepat</string>
@@ -460,7 +457,7 @@
     <string name="perm_allow">Izinkan</string>
     <string name="perm_later">Nanti Saja</string>
 
-        <!-- True Crossfade -->
+    <!-- True Crossfade -->
     <string name="crossfade_title">True Crossfade</string>
     <string name="crossfade_subtitle">Overlap dua lagu secara halus dengan DSP tersinkron</string>
     <string name="crossfade_status_on">AKTIF</string>
@@ -474,30 +471,30 @@
     <string name="crossfade_smooth_desc">Volume turun/naik secara logaritmik agar terasa natural</string>
     <string name="crossfade_done">Selesai</string>
 
-        <!-- Auto-Play Bluetooth -->
+    <!-- Auto-Play Bluetooth -->
     <string name="audio_bt_autoplay_title">Putar Otomatis via Bluetooth</string>
     <string name="audio_bt_autoplay_desc">Otomatis melanjutkan pemutaran saat headset, speaker, atau audio mobil Bluetooth tersambung</string>
     <string name="audio_bt_autoplay_on_msg">Putar otomatis Bluetooth diaktifkan</string>
     <string name="audio_bt_autoplay_off_msg">Putar otomatis Bluetooth dinonaktifkan</string>
 
-            <!-- Skip Silence -->
+    <!-- Skip Silence -->
     <string name="audio_skip_silence_title">Lewati Hening (Skip Silence)</string>
     <string name="audio_skip_silence_desc">Otomatis melewati bagian hening yang panjang pada lagu, podcast, atau rekaman</string>
     <string name="audio_skip_silence_on_msg">Lewati Hening diaktifkan</string>
     <string name="audio_skip_silence_off_msg">Lewati Hening dinonaktifkan</string>
 
-        <!-- Volume Normalization -->
+    <!-- Volume Normalization -->
     <string name="audio_normalize_title">Normalisasi Volume</string>
     <string name="audio_normalize_desc">Menyamakan tingkat kekerasan suara antar lagu secara otomatis agar lebih merata</string>
     <string name="audio_normalize_on_msg">Normalisasi volume diaktifkan</string>
     <string name="audio_normalize_off_msg">Normalisasi volume dinonaktifkan</string>
 
-        <!-- Home Screen Widget -->
+    <!-- Home Screen Widget -->
     <string name="widget_description">Kontrol pemutar musik ringkas AuraPlayer untuk layar utama</string>
     <string name="widget_no_track">Belum ada lagu diputar</string>
     <string name="widget_tap_to_open">Ketuk untuk membuka AuraPlayer</string>
 
-        <!-- DSP Pitch & Voice Style -->
+    <!-- DSP Pitch & Voice Style -->
     <string name="dsp_tab_voice">Pitch &amp; Gaya</string>
     <string name="dsp_voice_presets_title">Preset Gaya Suara Studio</string>
     <string name="dsp_speed_label">Kecepatan Putar (Tempo)</string>
@@ -509,7 +506,7 @@
 
     <string name="sleep_after_track">Setelah lagu ini selesai</string>
 
-        <!-- Ringtone Maker -->
+    <!-- Ringtone Maker -->
     <string name="ringtone_menu_title">Potong / Nada Dering</string>
     <string name="ringtone_sheet_title">Pembuat Nada Dering</string>
     <string name="ringtone_sheet_subtitle">Potong audio 100% offline langsung dari HP</string>
@@ -530,7 +527,7 @@
     <string name="ringtone_error_msg">Gagal memotong audio: %1$s</string>
     <string name="ringtone_invalid_range">Durasi potongan minimal 1 detik</string>
 
-        <!-- Scan Inkremental Pustaka -->
+    <!-- Scan Inkremental Pustaka -->
     <string name="lib_scan_full_running">Sedang memindai seluruh media...</string>
     <string name="lib_scan_new_running">Sedang memindai media baru... mohon tunggu sebentar.</string>
     <string name="lib_scan_sync_badges">Menyinkronkan info lirik &amp; subtitle...</string>
@@ -594,7 +591,7 @@
     <string name="driving_play_cd">Putar</string>
     <string name="driving_pause_cd">Jeda</string>
 
-        <!-- Nama Warna Aksen & Background Tema -->
+    <!-- Nama Warna Aksen & Background Tema -->
     <string name="theme_accent_green">Hijau Aura</string>
     <string name="theme_accent_blue">Biru Laut</string>
     <string name="theme_accent_orange">Oranye Senja</string>
@@ -608,32 +605,30 @@
     <string name="theme_bg_midnight">Biru Malam</string>
 
     <!-- Tema Modular (.auratheme) -->
-<string name="theme_import_success">Tema \"%1$s\" berhasil dipasang dan diaktifkan.</string>
-<string name="theme_import_error">Gagal impor tema: %1$s</string>
-<string name="theme_invalid_file">File tidak valid</string>
-<string name="theme_custom_subtitle">Tema kustom: %1$s</string>
-<string name="theme_modular_title">Tema Modular (.auratheme)</string>
-<string name="theme_modular_desc">Pasang atau bongkar tema kustom dari file .auratheme tanpa mengubah fitur maupun data aplikasi.</string>
-<string name="theme_processing">Memproses...</string>
-<string name="theme_import_btn">Impor Tema</string>
-<string name="theme_catalog_btn">Katalog Tema</string>
-<string name="theme_reset_success">Kembali ke Tema Bawaan.</string>
-<string name="theme_default_title">Tema Bawaan (Default)</string>
-<string name="theme_default_desc">Gunakan warna aksen &amp; latar bawaan di bawah</string>
-<string name="theme_activated">Tema \"%1$s\" diaktifkan.</string>
-<string name="theme_meta_info">Oleh %1$s • v%2$d</string>
-<string name="theme_delete_cd">Hapus tema</string>
-<string name="theme_delete_dialog_title">Hapus Tema?</string>
-<string name="theme_delete_dialog_body">Tema \"%1$s\" akan dihapus dari penyimpanan internal aplikasi. Jika sedang aktif, tampilan otomatis kembali ke Tema Bawaan.</string>
-<string name="theme_deleted">Tema \"%1$s\" dihapus.</string>
-<string name="theme_delete_btn">Hapus</string>
+    <string name="theme_import_success">Tema \"%1$s\" berhasil dipasang dan diaktifkan.</string>
+    <string name="theme_import_error">Gagal impor tema: %1$s</string>
+    <string name="theme_invalid_file">File tidak valid</string>
+    <string name="theme_custom_subtitle">Tema kustom: %1$s</string>
+    <string name="theme_modular_title">Tema Modular (.auratheme)</string>
+    <string name="theme_modular_desc">Pasang atau bongkar tema kustom dari file .auratheme tanpa mengubah fitur maupun data aplikasi.</string>
+    <string name="theme_processing">Memproses...</string>
+    <string name="theme_import_btn">Impor Tema</string>
+    <string name="theme_catalog_btn">Katalog Tema</string>
+    <string name="theme_reset_success">Kembali ke Tema Bawaan.</string>
+    <string name="theme_default_title">Tema Bawaan (Default)</string>
+    <string name="theme_default_desc">Gunakan warna aksen &amp; latar bawaan di bawah</string>
+    <string name="theme_activated">Tema \"%1$s\" diaktifkan.</string>
+    <string name="theme_meta_info">Oleh %1$s • v%2$d</string>
+    <string name="theme_delete_cd">Hapus tema</string>
+    <string name="theme_delete_dialog_title">Hapus Tema?</string>
+    <string name="theme_delete_dialog_body">Tema \"%1$s\" akan dihapus dari penyimpanan internal aplikasi. Jika sedang aktif, tampilan otomatis kembali ke Tema Bawaan.</string>
+    <string name="theme_deleted">Tema \"%1$s\" dihapus.</string>
+    <string name="theme_delete_btn">Hapus</string>
 
     <string name="theme_err_cannot_open">File tema tidak dapat dibuka.</string>
-<string name="theme_err_unsafe_path">Jalur file di dalam tema tidak aman: %1$s</string>
-<string name="theme_err_too_large">Ukuran tema melebihi batas 25 MB.</string>
-<string name="theme_err_manifest_missing">File theme.json tidak ditemukan di dalam paket tema.</string>
-<string name="theme_err_invalid_id">ID tema di dalam theme.json tidak valid.</string>
-<string name="theme_err_load_failed">Gagal memuat tema setelah diekstrak.</string>
-
-
+    <string name="theme_err_unsafe_path">Jalur file di dalam tema tidak aman: %1$s</string>
+    <string name="theme_err_too_large">Ukuran tema melebihi batas 25 MB.</string>
+    <string name="theme_err_manifest_missing">File theme.json tidak ditemukan di dalam paket tema.</string>
+    <string name="theme_err_invalid_id">ID tema di dalam theme.json tidak valid.</string>
+    <string name="theme_err_load_failed">Gagal memuat tema setelah diekstrak.</string>
 </resources>
