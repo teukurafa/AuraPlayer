@@ -1,5 +1,6 @@
 package com.aura.player
 
+import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -20,9 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,9 +36,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
+import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+
+private val queueVideoExtensions = setOf(
+    "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "3gp", "ts", "m4v"
+)
 
 private data class QueueEntry(
     val uid: String,
@@ -213,7 +222,6 @@ fun QueueSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        // Tombol Acak (Shuffle)
                         IconButton(
                             onClick = {
                                 val nextShuffle = !shuffleMode
@@ -230,7 +238,6 @@ fun QueueSheet(
                             )
                         }
 
-                        // Tombol Ulangi (Mati -> Ulang Semua -> Ulang 1)
                         TextButton(
                             onClick = {
                                 val nextRepeat = when (repeatMode) {
@@ -274,7 +281,7 @@ fun QueueSheet(
                 HorizontalDivider(color = dividerColor, thickness = 1.dp)
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Daftar Antrean Lagu
+                // Daftar Antrean Lagu & Video
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -329,12 +336,12 @@ fun QueueSheet(
                                         controller.seekToDefaultPosition(index)
                                         controller.play()
                                     }
-                                    .padding(start = 4.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                    .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(34.dp)
                                         .draggableHandle(
                                             onDragStarted = {
                                                 isDraggingAny = true
@@ -360,22 +367,26 @@ fun QueueSheet(
                                         imageVector = Icons.Default.DragHandle,
                                         contentDescription = stringResource(R.string.queue_drag_cd),
                                         tint = if (isDragging) primaryColor else mutedColor,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
 
                                 Text(
                                     text = "${index + 1}",
                                     color = if (isCurrent) primaryColor else mutedColor,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.width(26.dp)
+                                    modifier = Modifier.width(22.dp)
                                 )
+
+                                QueueCoverThumbnail(mediaItem = item)
+
+                                Spacer(modifier = Modifier.width(10.dp))
 
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(end = 8.dp)
+                                        .padding(end = 6.dp)
                                 ) {
                                     Text(
                                         text = item.mediaMetadata.title?.toString()
@@ -384,7 +395,7 @@ fun QueueSheet(
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        fontSize = 14.sp
+                                        fontSize = 13.5.sp
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     val artistName = item.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
@@ -395,7 +406,7 @@ fun QueueSheet(
                                         color = if (isCurrent) primaryColor.copy(alpha = 0.85f) else mutedColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        fontSize = 12.sp
+                                        fontSize = 11.5.sp
                                     )
                                 }
 
@@ -403,7 +414,7 @@ fun QueueSheet(
                                     Box(
                                         modifier = Modifier
                                             .padding(end = 6.dp)
-                                            .size(32.dp),
+                                            .size(30.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         AnimatedEqualizer(
@@ -425,7 +436,7 @@ fun QueueSheet(
                                                 }
                                             }
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(30.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
@@ -447,6 +458,84 @@ fun QueueSheet(
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun QueueCoverThumbnail(mediaItem: MediaItem) {
+    val context = LocalContext.current
+    val mediaUri = mediaItem.localConfiguration?.uri
+    val uriStr = mediaUri?.toString().orEmpty()
+    val artworkUri = mediaItem.mediaMetadata.artworkUri
+    val isVideo = remember(uriStr) {
+        val ext = uriStr.substringBefore('?').substringAfterLast('.', "").lowercase()
+        uriStr.contains("/video/media/") || ext in queueVideoExtensions
+    }
+
+    var resolvedModel by remember(uriStr, artworkUri) {
+        mutableStateOf<Any?>(artworkUri)
+    }
+
+    LaunchedEffect(uriStr, artworkUri, isVideo) {
+        if (uriStr.isBlank()) {
+            resolvedModel = artworkUri
+            return@LaunchedEffect
+        }
+
+        val filePath = if (mediaUri?.scheme == "file") mediaUri.path.orEmpty() else ""
+
+        if (isVideo) {
+            val videoId = uriStr.substringAfterLast('/').toLongOrNull()
+                ?: uriStr.hashCode().toLong()
+            val thumbFile = MediaScanner.getOrCreateVideoThumbnail(
+                context = context,
+                videoId = videoId,
+                videoUri = uriStr,
+                videoPath = filePath
+            )
+            resolvedModel = thumbFile ?: artworkUri
+        } else {
+            resolvedModel = TagEditor.resolveCoverModel(
+                context = context,
+                filePath = filePath,
+                mediaUri = uriStr,
+                fallbackUri = artworkUri
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        AsyncImage(
+            model = resolvedModel,
+            contentDescription = null,
+            placeholder = painterResource(id = R.drawable.default_cover),
+            error = painterResource(id = R.drawable.default_cover),
+            fallback = painterResource(id = R.drawable.default_cover),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp)
+                    .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "VIDEO",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
