@@ -115,9 +115,16 @@ fun SettingsScreen(
                 val result = AuraThemeManager.importTheme(context, uri, activateImmediately = true)
                 isThemeBusy = false
                 result.onSuccess { pack ->
-                    snackbarHostState.showSnackbar("Tema \"${pack.name}\" berhasil dipasang dan diaktifkan.")
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.theme_import_success, pack.name)
+                    )
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar("Gagal impor tema: ${err.message ?: "File tidak valid"}")
+                    snackbarHostState.showSnackbar(
+                        context.getString(
+                            R.string.theme_import_error,
+                            err.message ?: context.getString(R.string.theme_invalid_file)
+                        )
+                    )
                 }
             }
         }
@@ -357,7 +364,7 @@ fun SettingsScreen(
                         icon = Icons.Default.Palette,
                         title = stringResource(R.string.settings_theme),
                         subtitle = if (activeThemePack.isExternal) {
-                            "Tema kustom: ${activeThemePack.name}"
+                            stringResource(R.string.theme_custom_subtitle, activeThemePack.name)
                         } else {
                             "${stringResource(themeConfig.accent.labelRes)} • ${stringResource(themeConfig.bgMode.labelRes)}"
                         },
@@ -526,14 +533,14 @@ fun SettingsScreen(
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                         // === PANEL TEMA MODULAR (.auratheme) ===
                         Text(
-                            text = "Tema Modular (.auratheme)",
+                            text = stringResource(R.string.theme_modular_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = primaryColor
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Pasang atau bongkar tema kustom dari file .auratheme tanpa mengubah fitur maupun data aplikasi.",
+                            text = stringResource(R.string.theme_modular_desc),
                             fontSize = 12.sp,
                             color = mutedColor
                         )
@@ -555,7 +562,11 @@ fun SettingsScreen(
                                 Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isThemeBusy) "Memproses..." else "Impor Tema",
+                                    text = if (isThemeBusy) {
+                                        stringResource(R.string.theme_processing)
+                                    } else {
+                                        stringResource(R.string.theme_import_btn)
+                                    },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
@@ -574,7 +585,7 @@ fun SettingsScreen(
                                 Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = primaryColor, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Katalog Tema",
+                                    text = stringResource(R.string.theme_catalog_btn),
                                     color = onSurfaceColor,
                                     fontSize = 12.sp,
                                     maxLines = 1
@@ -602,7 +613,11 @@ fun SettingsScreen(
                                 )
                                 .clickable {
                                     AuraThemeManager.resetToDefault(context)
-                                    scope.launch { snackbarHostState.showSnackbar("Kembali ke Tema Bawaan.") }
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            context.getString(R.string.theme_reset_success)
+                                        )
+                                    }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -611,13 +626,13 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Tema Bawaan (Default)",
+                                    text = stringResource(R.string.theme_default_title),
                                     color = onSurfaceColor,
                                     fontSize = 14.sp,
                                     fontWeight = if (isDefaultActive) FontWeight.Bold else FontWeight.Medium
                                 )
                                 Text(
-                                    text = "Gunakan warna aksen & latar bawaan di bawah",
+                                    text = stringResource(R.string.theme_default_desc),
                                     color = mutedColor,
                                     fontSize = 11.sp
                                 )
@@ -649,7 +664,11 @@ fun SettingsScreen(
                                         .clickable {
                                             val ok = AuraThemeManager.applyTheme(context, meta.id)
                                             if (ok) {
-                                                scope.launch { snackbarHostState.showSnackbar("Tema \"${meta.name}\" diaktifkan.") }
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.theme_activated, meta.name)
+                                                    )
+                                                }
                                             }
                                         }
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -665,7 +684,7 @@ fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "Oleh ${meta.author} • v${meta.version}",
+                                            text = stringResource(R.string.theme_meta_info, meta.author, meta.version),
                                             color = mutedColor,
                                             fontSize = 11.sp,
                                             maxLines = 1,
@@ -683,7 +702,7 @@ fun SettingsScreen(
                                     IconButton(onClick = { pendingDeleteTheme = meta }) {
                                         Icon(
                                             Icons.Default.Delete,
-                                            contentDescription = "Hapus tema",
+                                            contentDescription = stringResource(R.string.theme_delete_cd),
                                             tint = Color(0xFFFF6B6B),
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -1498,12 +1517,16 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Hapus Tema?", color = onSurfaceColor, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.theme_delete_dialog_title),
+                        color = onSurfaceColor,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             text = {
                 Text(
-                    text = "Tema \"${meta.name}\" akan dihapus dari penyimpanan internal aplikasi. Jika sedang aktif, tampilan otomatis kembali ke Tema Bawaan.",
+                    text = stringResource(R.string.theme_delete_dialog_body, meta.name),
                     color = onSurfaceColor.copy(alpha = 0.85f),
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -1516,7 +1539,9 @@ fun SettingsScreen(
                         pendingDeleteTheme = null
                         AuraThemeManager.deleteTheme(context, target.id)
                         scope.launch {
-                            snackbarHostState.showSnackbar("Tema \"${target.name}\" dihapus.")
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.theme_deleted, target.name)
+                            )
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1524,7 +1549,7 @@ fun SettingsScreen(
                         contentColor = Color.White
                     )
                 ) {
-                    Text("Hapus", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.theme_delete_btn), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
