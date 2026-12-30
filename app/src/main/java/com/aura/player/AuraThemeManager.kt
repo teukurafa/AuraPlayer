@@ -106,7 +106,7 @@ object AuraThemeManager {
                 // 1. Ekstrak ZIP dengan proteksi Zip Slip & batas ukuran total
                 var totalExtracted = 0L
                 val input = appContext.contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("File tema tidak dapat dibuka.")
+                    ?: throw IllegalStateException(context.getString(R.string.theme_err_cannot_open))
 
                 input.use { stream ->
                     ZipInputStream(BufferedInputStream(stream)).use { zis ->
@@ -116,7 +116,9 @@ object AuraThemeManager {
                             val name = entry.name.replace('\\', '/')
                             if (!name.startsWith("__MACOSX/") && !name.contains("..")) {
                                 val outFile = resolveSafeFile(tempDir, name)
-                                    ?: throw SecurityException("Jalur file di dalam tema tidak aman: $name")
+                                    ?: throw SecurityException(
+                                        context.getString(R.string.theme_err_unsafe_path, name)
+                                    )
                                 if (entry.isDirectory) {
                                     outFile.mkdirs()
                                 } else {
@@ -126,7 +128,9 @@ object AuraThemeManager {
                                         while (count != -1) {
                                             totalExtracted += count
                                             if (totalExtracted > MAX_THEME_SIZE_BYTES) {
-                                                throw IllegalStateException("Ukuran tema melebihi batas 25 MB.")
+                                                throw IllegalStateException(
+                                                    context.getString(R.string.theme_err_too_large)
+                                                )
                                             }
                                             fos.write(buffer, 0, count)
                                             count = zis.read(buffer)
@@ -142,13 +146,15 @@ object AuraThemeManager {
 
                 // 2. Cari theme.json (di root atau di dalam 1 subfolder pembungkus)
                 val themeRoot = findThemeRoot(tempDir)
-                    ?: throw IllegalArgumentException("File theme.json tidak ditemukan di dalam paket tema.")
+                    ?: throw IllegalArgumentException(
+                        context.getString(R.string.theme_err_manifest_missing)
+                    )
 
                 val manifestFile = File(themeRoot, MANIFEST_FILE)
                 val json = JSONObject(manifestFile.readText(Charsets.UTF_8))
                 val themeId = sanitizeId(json.optString("id"))
                 require(themeId.isNotBlank() && themeId != AuraThemePack.DEFAULT_THEME_ID) {
-                    "ID tema di dalam theme.json tidak valid."
+                    context.getString(R.string.theme_err_invalid_id)
                 }
 
                 // 3. Pindahkan ke folder permanen filesDir/themes/<id>/
@@ -160,7 +166,7 @@ object AuraThemeManager {
 
                 // 4. Parse & validasi hasil akhir
                 val pack = parseThemeDir(targetDir)
-                    ?: throw IllegalStateException("Gagal memuat tema setelah diekstrak.")
+                    ?: throw IllegalStateException(context.getString(R.string.theme_err_load_failed))
 
                 refreshInstalledThemes(appContext)
                 if (activateImmediately) {
