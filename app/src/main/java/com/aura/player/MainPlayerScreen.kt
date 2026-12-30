@@ -1146,7 +1146,10 @@ fun PlayerScreen(
 
                                 if (lyricLines.isNotEmpty() && currentMediaUri != null) {
                                     Text(
-                                        text = "Sync: ${String.format("%+d ms", lyricsOffsetMs)}",
+                                        text = stringResource(
+                                            R.string.player_lyrics_sync,
+                                            String.format("%+d", lyricsOffsetMs)
+                                        ),
                                         fontSize = 12.sp,
                                         fontFamily = monoFont,
                                         color = primaryColor,
@@ -1166,7 +1169,10 @@ fun PlayerScreen(
 
                                 if (isVideo && subtitleCues.isNotEmpty() && currentMediaUri != null) {
                                     Text(
-                                        text = "Sub Sync: ${String.format("%+d ms", subtitleOffsetMs)}",
+                                        text = stringResource(
+                                            R.string.player_subtitle_sync,
+                                            String.format("%+d", subtitleOffsetMs)
+                                        ),
                                         fontSize = 12.sp,
                                         fontFamily = monoFont,
                                         color = primaryColor,
