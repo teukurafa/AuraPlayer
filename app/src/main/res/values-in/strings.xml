@@ -628,6 +628,12 @@
 <string name="theme_deleted">Tema \"%1$s\" dihapus.</string>
 <string name="theme_delete_btn">Hapus</string>
 
+    <string name="theme_err_cannot_open">File tema tidak dapat dibuka.</string>
+<string name="theme_err_unsafe_path">Jalur file di dalam tema tidak aman: %1$s</string>
+<string name="theme_err_too_large">Ukuran tema melebihi batas 25 MB.</string>
+<string name="theme_err_manifest_missing">File theme.json tidak ditemukan di dalam paket tema.</string>
+<string name="theme_err_invalid_id">ID tema di dalam theme.json tidak valid.</string>
+<string name="theme_err_load_failed">Gagal memuat tema setelah diekstrak.</string>
 
 
 </resources>
