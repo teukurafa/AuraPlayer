@@ -1,5 +1,8 @@
 package com.aura.player
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +31,82 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.rememberAsyncImagePainter
+import java.io.File
+import kotlin.math.abs
+
+/**
+ * Mendeteksi otomatis jenis file ikon:
+ * - true  -> siluet monokrom berlatar transparan (aman diberi ColorFilter.tint).
+ * - false -> gambar solid atau berwarna/3D (tampilkan warna asli tanpa tint).
+ */
+private fun shouldTintIconFile(file: File): Boolean {
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching true
+
+        var sample = 1
+        while (bounds.outWidth / sample > 64 || bounds.outHeight / sample > 64) {
+            sample *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+            ?: return@runCatching true
+
+        val grid = 32
+        val scaled = Bitmap.createScaledBitmap(decoded, grid, grid, false)
+        if (scaled !== decoded) decoded.recycle()
+
+        var transparentPixels = 0
+        var opaquePixels = 0
+        var colorfulPixels = 0
+        val totalPixels = grid * grid
+        val hsv = FloatArray(3)
+        var minLuma = 255f
+        var maxLuma = 0f
+
+        for (y in 0 until grid) {
+            for (x in 0 until grid) {
+                val pixel = scaled.getPixel(x, y)
+                val alpha = AndroidColor.alpha(pixel)
+
+                if (alpha < 128) {
+                    transparentPixels++
+                    continue
+                }
+
+                opaquePixels++
+                val r = AndroidColor.red(pixel)
+                val g = AndroidColor.green(pixel)
+                val b = AndroidColor.blue(pixel)
+
+                AndroidColor.RGBToHSV(r, g, b, hsv)
+                if (hsv[1] > 0.28f) {
+                    colorfulPixels++
+                }
+
+                val luma = 0.299f * r + 0.587f * g + 0.114f * b
+                if (luma < minLuma) minLuma = luma
+                if (luma > maxLuma) maxLuma = luma
+            }
+        }
+
+        scaled.recycle()
+
+        // Tidak ada latar transparan -> gambar solid (jangan di-tint)
+        if (transparentPixels < totalPixels * 0.08f) return@runCatching false
+
+        // Banyak piksel berwarna -> ikon full-color / neon / 3D (jangan di-tint)
+        if (opaquePixels > 0 && colorfulPixels > opaquePixels * 0.15f) return@runCatching false
+
+        // Kontras terang-gelap lebar (mis. ikon 3D hitam-putih) -> jangan di-tint
+        if (abs(maxLuma - minLuma) > 120f) return@runCatching false
+
+        // Selain itu -> siluet transparan (tetap di-tint mengikuti tema)
+        true
+    }.getOrDefault(true)
+}
 
 /**
  * Latar belakang dinamis:
@@ -75,9 +155,10 @@ fun AuraThemedBackground(
 }
 
 /**
- * Ikon modular dengan fallback otomatis:
- * Jika file ikon kustom (key) tersedia di paket tema, tampilkan file tersebut.
- * Jika tidak tersedia, otomatis pakai ImageVector bawaan (Icons.Default.*).
+ * Ikon modular dengan fallback otomatis dan deteksi mode gambar:
+ * - Jika ikon transparan siluet -> otomatis diberi ColorFilter.tint(tint).
+ * - Jika ikon solid/berwarna (atau preserveOriginalColors = true) -> tampilkan warna asli.
+ * - Jika file tidak tersedia -> otomatis pakai ImageVector bawaan (Icons.Default.*).
  */
 @Composable
 fun AuraThemeIcon(
@@ -92,12 +173,15 @@ fun AuraThemeIcon(
     val customFile = pack.iconFile(key)
 
     if (customFile != null) {
+        val useTint = remember(customFile.absolutePath, customFile.lastModified(), preserveOriginalColors) {
+            if (preserveOriginalColors) false else shouldTintIconFile(customFile)
+        }
         Image(
             painter = rememberAsyncImagePainter(model = customFile),
             contentDescription = contentDescription,
             modifier = modifier,
             contentScale = ContentScale.Fit,
-            colorFilter = if (preserveOriginalColors) null else ColorFilter.tint(tint)
+            colorFilter = if (useTint) ColorFilter.tint(tint) else null
         )
     } else {
         Icon(
