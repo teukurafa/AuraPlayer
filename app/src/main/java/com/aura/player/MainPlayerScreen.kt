@@ -726,7 +726,7 @@ fun PlayerScreen(
                                         }
                                         IconButton(onClick = { showEffectSheet = true }) {
                                             AuraThemeIcon(
-                                                key = "equalizer",
+                                                key = AuraIconKeys.EQUALIZER,
                                                 fallback = Icons.Default.Equalizer,
                                                 contentDescription = stringResource(R.string.player_cd_dsp),
                                                 tint = if (hasActiveDsp) primaryColor else onBgColor,
@@ -735,7 +735,7 @@ fun PlayerScreen(
                                         }
                                         IconButton(onClick = onOpenSettings) {
                                             AuraThemeIcon(
-                                                key = "settings",
+                                                key = AuraIconKeys.SETTINGS,
                                                 fallback = Icons.Default.Settings,
                                                 contentDescription = stringResource(R.string.action_settings),
                                                 tint = onBgColor,
@@ -750,7 +750,7 @@ fun PlayerScreen(
                                             scope.launch { auraPrefs.setShuffleEnabled(nextShuffle) }
                                         }) {
                                             AuraThemeIcon(
-                                                key = "shuffle",
+                                                key = if (isShuffleOn) AuraIconKeys.SHUFFLE_ON else AuraIconKeys.SHUFFLE,
                                                 fallback = Icons.Default.Shuffle,
                                                 contentDescription = stringResource(R.string.player_cd_shuffle),
                                                 tint = if (isShuffleOn) primaryColor else mutedColor,
@@ -768,7 +768,11 @@ fun PlayerScreen(
                                             scope.launch { auraPrefs.setRepeatMode(nextRepeat) }
                                         }) {
                                             AuraThemeIcon(
-                                                key = if (repeatMode == Player.REPEAT_MODE_ONE) "repeat_one" else "repeat",
+                                                key = when (repeatMode) {
+                                                    Player.REPEAT_MODE_ONE -> AuraIconKeys.REPEAT_ONE
+                                                    Player.REPEAT_MODE_ALL -> AuraIconKeys.REPEAT_ALL
+                                                    else -> AuraIconKeys.REPEAT
+                                                },
                                                 fallback = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                                                 contentDescription = stringResource(R.string.player_cd_repeat),
                                                 tint = if (repeatMode != Player.REPEAT_MODE_OFF) primaryColor else mutedColor,
@@ -777,7 +781,7 @@ fun PlayerScreen(
                                         }
                                         IconButton(onClick = { if (currentMediaUri != null) showLyricsEditor = true }) {
                                             AuraThemeIcon(
-                                                key = "lyrics",
+                                                key = AuraIconKeys.LYRICS,
                                                 fallback = Icons.Default.Subtitles,
                                                 contentDescription = stringResource(R.string.action_lyrics),
                                                 tint = if (lyricLines.isNotEmpty()) primaryColor else onBgColor,
@@ -788,7 +792,7 @@ fun PlayerScreen(
                                         Box(contentAlignment = Alignment.Center) {
                                             IconButton(onClick = { showSleepTimerSheet = true }) {
                                                 AuraThemeIcon(
-                                                    key = "sleep_timer",
+                                                    key = AuraIconKeys.SLEEP_TIMER,
                                                     fallback = Icons.Default.Bedtime,
                                                     contentDescription = stringResource(R.string.settings_sleep_timer),
                                                     tint = if (isSleepTimerActive) primaryColor else mutedColor,
@@ -1334,6 +1338,19 @@ fun PlayerScreen(
                                 FilterChip(
                                     selected = abRepeatEnabled,
                                     onClick = { abRepeatEnabled = !abRepeatEnabled },
+                                    leadingIcon = {
+                                        AuraThemeIcon(
+                                            key = when {
+                                                abRepeatEnabled && pointA != null && pointB != null -> AuraIconKeys.AB_REPEAT_B
+                                                pointA != null -> AuraIconKeys.AB_REPEAT_A
+                                                else -> AuraIconKeys.AB_REPEAT
+                                            },
+                                            fallback = Icons.Default.Repeat,
+                                            contentDescription = null,
+                                            tint = if (abRepeatEnabled) Color.Black else onSurfaceColor,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
                                     label = {
                                         Text(
                                             if (abRepeatEnabled) stringResource(R.string.player_ab_on)
@@ -1393,7 +1410,7 @@ fun PlayerScreen(
                                 }
                                 IconButton(onClick = { showQueueSheet = true }) {
                                     AuraThemeIcon(
-                                        key = "queue",
+                                        key = AuraIconKeys.QUEUE_MUSIC,
                                         fallback = Icons.Filled.QueueMusic,
                                         contentDescription = stringResource(R.string.action_queue),
                                         tint = onBgColor,
@@ -1424,7 +1441,7 @@ fun PlayerScreen(
                                 controller?.seekTo(newPos)
                             }) {
                                 AuraThemeIcon(
-                                    key = "replay_10",
+                                    key = AuraIconKeys.REPLAY_10,
                                     fallback = Icons.Default.Replay10,
                                     contentDescription = stringResource(R.string.player_cd_rewind_10),
                                     tint = onBgColor,
@@ -1433,7 +1450,7 @@ fun PlayerScreen(
                             }
                             IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
                                 AuraThemeIcon(
-                                    key = "prev",
+                                    key = AuraIconKeys.PREV,
                                     fallback = Icons.Default.SkipPrevious,
                                     contentDescription = stringResource(R.string.player_cd_prev),
                                     tint = onBgColor,
@@ -1450,7 +1467,7 @@ fun PlayerScreen(
                                 size = 76.dp
                             ) {
                                 AuraThemeIcon(
-                                    key = if (isPlaying) "pause" else "play",
+                                    key = if (isPlaying) AuraIconKeys.PAUSE else AuraIconKeys.PLAY,
                                     fallback = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = stringResource(R.string.player_cd_play_pause),
                                     tint = if (themePack.shapes.playButtonStyle == PlayButtonStyle.OUTLINED_SQUARE) primaryColor else onPrimaryColor,
@@ -1460,7 +1477,7 @@ fun PlayerScreen(
 
                             IconButton(onClick = { controller?.seekToNextMediaItem() }) {
                                 AuraThemeIcon(
-                                    key = "next",
+                                    key = AuraIconKeys.NEXT,
                                     fallback = Icons.Default.SkipNext,
                                     contentDescription = stringResource(R.string.player_cd_next),
                                     tint = onBgColor,
@@ -1472,7 +1489,7 @@ fun PlayerScreen(
                                 controller?.seekTo(newPos)
                             }) {
                                 AuraThemeIcon(
-                                    key = "forward_10",
+                                    key = AuraIconKeys.FORWARD_10,
                                     fallback = Icons.Default.Forward10,
                                     contentDescription = stringResource(R.string.player_cd_forward_10),
                                     tint = onBgColor,
@@ -1492,7 +1509,7 @@ fun PlayerScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     DockNavItem(
-                                        iconKey = "nav_library",
+                                        iconKey = AuraIconKeys.NAV_LIBRARY,
                                         fallback = Icons.Default.LibraryMusic,
                                         label = stringResource(R.string.nav_library),
                                         tint = onSurfaceColor,
@@ -1500,7 +1517,7 @@ fun PlayerScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     DockNavItem(
-                                        iconKey = "nav_playlist",
+                                        iconKey = AuraIconKeys.NAV_PLAYLIST,
                                         fallback = Icons.Filled.QueueMusic,
                                         label = stringResource(R.string.nav_playlist),
                                         tint = onSurfaceColor,
@@ -1508,7 +1525,7 @@ fun PlayerScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     DockNavItem(
-                                        iconKey = "nav_favorites",
+                                        iconKey = AuraIconKeys.NAV_FAVORITE,
                                         fallback = Icons.Default.Favorite,
                                         label = stringResource(R.string.nav_favorites),
                                         tint = Color(0xFFFF6B6B),
@@ -1516,7 +1533,7 @@ fun PlayerScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     DockNavItem(
-                                        iconKey = "nav_history",
+                                        iconKey = AuraIconKeys.NAV_HISTORY,
                                         fallback = Icons.Default.History,
                                         label = stringResource(R.string.nav_history),
                                         tint = onSurfaceColor,
