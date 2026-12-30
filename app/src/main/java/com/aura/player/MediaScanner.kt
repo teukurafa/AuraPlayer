@@ -63,6 +63,13 @@ object FolderFilterPrefs {
 }
 
 object MediaScanner {
+    private val supportedAudioExtensions = setOf(
+        "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "amr", "mid", "midi"
+    )
+    private val supportedVideoExtensions = setOf(
+        "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "3gp", "ts", "m4v"
+    )
+
     suspend fun scanMedia(
         context: Context,
         storageType: String = "Semua",
@@ -170,6 +177,85 @@ object MediaScanner {
         }
 
         mediaList
+    }
+
+    // Memindai seluruh file media (audio & video) dalam satu folder untuk mode EXTERNAL_QUEUE
+    suspend fun scanFolderForExternalPlayback(
+        context: Context,
+        targetUri: Uri
+    ): Pair<List<androidx.media3.common.MediaItem>, Int> = withContext(Dispatchers.IO) {
+        val resolvedPath = resolveRealPathFromUri(context, targetUri)
+        val targetFile = resolvedPath?.let { File(it) }
+        val parentDir = targetFile?.parentFile
+
+        if (parentDir != null && parentDir.exists() && parentDir.isDirectory) {
+            val siblings = parentDir.listFiles()
+                ?.filter { file ->
+                    file.isFile && (
+                        file.extension.lowercase() in supportedAudioExtensions ||
+                            file.extension.lowercase() in supportedVideoExtensions
+                        )
+                }
+                ?.sortedBy { it.name.lowercase() }
+                .orEmpty()
+
+            if (siblings.isNotEmpty()) {
+                val items = siblings.map { file ->
+                    val uri = Uri.fromFile(file)
+                    androidx.media3.common.MediaItem.Builder()
+                        .setMediaId(uri.toString())
+                        .setUri(uri)
+                        .setMediaMetadata(
+                            androidx.media3.common.MediaMetadata.Builder()
+                                .setTitle(file.nameWithoutExtension.ifBlank { file.name })
+                                .build()
+                        )
+                        .build()
+                }
+                val startIndex = siblings.indexOfFirst {
+                    it.absolutePath.equals(targetFile.absolutePath, ignoreCase = true)
+                }.coerceAtLeast(0)
+                return@withContext items to startIndex
+            }
+        }
+
+        // Fallback aman jika File Manager memberi URI content:// yang tidak bisa dibaca foldernya
+        val fallbackItem = androidx.media3.common.MediaItem.Builder()
+            .setMediaId(targetUri.toString())
+            .setUri(targetUri)
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(targetUri.lastPathSegment?.substringAfterLast("/") ?: "Media Eksternal")
+                    .build()
+            )
+            .build()
+        listOf(fallbackItem) to 0
+    }
+
+    private fun resolveRealPathFromUri(context: Context, uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path
+        return runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DATA),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val col = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    if (col >= 0) cursor.getString(col) else null
+                } else null
+            }
+        }.getOrNull()
+    }
+
+    // Menghapus cache thumbnail video yang file fisiknya sudah terhapus
+    fun deleteVideoThumbnailCache(context: Context, videoId: Long) {
+        runCatching {
+            val cacheFile = File(context.cacheDir, "thumb_vid_$videoId.jpg")
+            if (cacheFile.exists()) cacheFile.delete()
+        }
     }
 
     // Membuat/mengambil cache thumbnail video secara on-demand (tanpa memperlambat scan awal)
