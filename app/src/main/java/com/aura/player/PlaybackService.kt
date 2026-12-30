@@ -197,6 +197,7 @@ class PlaybackService : MediaSessionService() {
     private var preloadedForNextIndex: Int = C.INDEX_UNSET
     private var preloadedForSourceMediaId: String? = null
     private var isRestoringState = false
+    private var isExternalQueueMode: Boolean = false
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -814,6 +815,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun persistCurrentPositionOnly() {
+        if (isExternalQueueMode) return
         val player = activePlayer ?: return
         if (player.mediaItemCount == 0) return
         val idx = player.currentMediaItemIndex
@@ -824,6 +826,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun persistFullQueueState() {
+        if (isExternalQueueMode) return
         val player = activePlayer ?: return
         val count = player.mediaItemCount
         val items = ArrayList<MediaItem>(count)
@@ -920,6 +923,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand("SET_VOLUME_NORMALIZE", Bundle.EMPTY))
                 .add(SessionCommand("SET_PLAYBACK_PITCH", Bundle.EMPTY))
                 .add(SessionCommand("SET_VOICE_STYLE", Bundle.EMPTY))
+                .add(SessionCommand("SET_QUEUE_MODE", Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -973,6 +977,10 @@ class PlaybackService : MediaSessionService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
+                "SET_QUEUE_MODE" -> {
+                    isExternalQueueMode = args.getBoolean("is_external", false)
+                }
+
                 "GET_AUDIO_SESSION_ID" -> {
                     val sessionId = activePlayer?.audioSessionId ?: currentAudioSessionId
                     val resultBundle = Bundle().apply {
