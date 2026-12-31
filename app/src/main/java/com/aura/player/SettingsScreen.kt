@@ -75,6 +75,7 @@ private const val THEMES_CATALOG_URL = "https://teukurafa.github.io/auraplayer-p
 private enum class SettingsPage(val titleRes: Int) {
     MAIN(R.string.settings_title),
     THEME(R.string.settings_theme),
+    THEME_CATALOG(R.string.theme_catalog_btn),
     LANGUAGE(R.string.settings_language),
     SLEEP_TIMER(R.string.settings_sleep_timer),
     AUDIO(R.string.settings_audio),
@@ -263,6 +264,17 @@ fun SettingsScreen(
     if (activePage == SettingsPage.BATTERY) {
         BackHandler { activePage = SettingsPage.MAIN }
         BatteryGuideScreen(onBack = { activePage = SettingsPage.MAIN })
+        return
+    }
+
+    if (activePage == SettingsPage.THEME_CATALOG) {
+        BackHandler { activePage = SettingsPage.THEME }
+        ThemeCatalogWebViewScreen(
+            url = THEMES_CATALOG_URL,
+            title = "Aura Thema Katalog",
+            accentColor = MaterialTheme.colorScheme.primary,
+            onBack = { activePage = SettingsPage.THEME }
+        )
         return
     }
 
@@ -593,10 +605,7 @@ fun SettingsScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(THEMES_CATALOG_URL)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    runCatching { context.startActivity(intent) }
+                                    activePage = SettingsPage.THEME_CATALOG
                                 },
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -1266,6 +1275,7 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.BATTERY -> Unit
+                SettingsPage.THEME_CATALOG -> Unit
             }
         }
     }
