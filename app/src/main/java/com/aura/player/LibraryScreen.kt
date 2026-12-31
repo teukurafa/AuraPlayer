@@ -116,7 +116,8 @@ private fun sortOptionLabelRes(key: String): Int = when (key) {
 @Composable
 fun LibraryScreen(
     controller: MediaController?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenKaraoke: ((ScannedMedia) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1325,6 +1326,16 @@ fun LibraryScreen(
                                                     expandedMenuId = null
                                                 }
                                             )
+                                            if (onOpenKaraoke != null) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Mode Karaoke", color = onSurfaceColor) },
+                                                    leadingIcon = { Icon(Icons.Default.Mic, null, tint = primaryColor) },
+                                                    onClick = {
+                                                        onOpenKaraoke(media)
+                                                        expandedMenuId = null
+                                                    }
+                                                )
+                                            }
                                         }
                                         HorizontalDivider(color = dividerColor)
                                         DropdownMenuItem(
