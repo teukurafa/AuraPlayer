@@ -1,6 +1,5 @@
 package com.aura.player
 
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,6 +19,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.launch
 
@@ -50,6 +51,12 @@ fun LyricsEditorDialog(
     var isLoading by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
     var isFetchingOnline by remember { mutableStateOf(false) }
+    var showStudioWebView by remember { mutableStateOf(false) }
+
+    val studioUrl = remember(primaryColor) {
+        val hexAccent = String.format("%06X", 0xFFFFFF and primaryColor.toArgb())
+        "$STUDIO_BASE_URL?accent=$hexAccent"
+    }
 
     // Muat lirik yang sudah ada
     LaunchedEffect(mediaUri) {
@@ -96,17 +103,6 @@ fun LyricsEditorDialog(
         } else {
             val suffix = if (lyricsText.isNotEmpty() && !lyricsText.endsWith("\n")) "\n" else ""
             lyricsText = "$lyricsText$suffix$timestamp "
-        }
-    }
-
-    fun openStudioWeb() {
-        val hexAccent = String.format("%06X", 0xFFFFFF and primaryColor.toArgb())
-        val studioUrl = "$STUDIO_BASE_URL?accent=$hexAccent"
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(studioUrl))
-            context.startActivity(intent)
-        }.onFailure {
-            Toast.makeText(context, "Tidak ada browser ditemukan", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -208,9 +204,9 @@ fun LyricsEditorDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Baris 3: Buka AuraPlayer Studio AI (GitHub Pages)
+                // Baris 3: Buka AuraPlayer Studio AI di dalam WebView internal (tanpa Chrome/URL)
                 Button(
-                    onClick = { openStudioWeb() },
+                    onClick = { showStudioWebView = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = primaryColor.copy(alpha = 0.16f),
@@ -301,4 +297,18 @@ fun LyricsEditorDialog(
             }
         }
     )
+
+    if (showStudioWebView) {
+        Dialog(
+            onDismissRequest = { showStudioWebView = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            LyricMakerWebViewScreen(
+                url = studioUrl,
+                title = "Lyric Maker",
+                accentColor = primaryColor,
+                onBack = { showStudioWebView = false }
+            )
+        }
+    }
 }
