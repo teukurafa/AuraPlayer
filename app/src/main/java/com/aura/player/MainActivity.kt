@@ -148,6 +148,14 @@ fun AuraPlayerRoot(
     var karaokeUri by remember { mutableStateOf<Uri?>(null) }
     var karaokeLyrics by remember { mutableStateOf<List<KaraokeLyricLine>>(emptyList()) }
 
+    fun openKaraokeDefault() {
+        karaokeTitle = ""
+        karaokeArtist = ""
+        karaokeUri = null
+        karaokeLyrics = emptyList()
+        currentScreen = "karaoke"
+    }
+
     fun openKaraokeFor(
         title: String,
         artist: String,
@@ -297,8 +305,8 @@ fun AuraPlayerRoot(
                 "history" -> HistoryScreen(controller = controller, onBack = { currentScreen = "player" })
                 "bookmarks" -> BookmarksScreen(controller = controller, onBack = { currentScreen = "player" })
                 "karaoke" -> KaraokeStudioScreen(
-                    songTitle = karaokeTitle.ifBlank { "Pilih Lagu Karaoke" },
-                    songArtist = karaokeArtist.ifBlank { "Belum ada lagu dipilih" },
+                    songTitle = karaokeTitle,
+                    songArtist = karaokeArtist,
                     sourceUri = karaokeUri,
                     lyrics = karaokeLyrics,
                     accentColor = MaterialTheme.colorScheme.primary,
@@ -320,19 +328,9 @@ fun AuraPlayerRoot(
                     onOpenFavorites = { currentScreen = "favorites" },
                     onOpenHistory = { currentScreen = "history" },
                     onOpenBookmarks = { currentScreen = "bookmarks" },
-                    onOpenKaraoke = { mappedLyrics ->
-                        val item = controller?.currentMediaItem ?: return@PlayerScreen
-                        val uri = item.localConfiguration?.uri ?: return@PlayerScreen
-                        val title = item.mediaMetadata.title?.toString()
-                            ?: context.getString(R.string.player_untitled_media)
-                        val artist = item.mediaMetadata.artist?.toString()
-                            ?: context.getString(R.string.app_name)
-                        openKaraokeFor(
-                            title = title,
-                            artist = artist,
-                            uri = uri,
-                            lyrics = mappedLyrics
-                        )
+                    onOpenKaraoke = {
+                        // Tombol Karaoke di Main Player selalu membuka halaman default (tanpa lagu aktif)
+                        openKaraokeDefault()
                     }
                 )
             }
