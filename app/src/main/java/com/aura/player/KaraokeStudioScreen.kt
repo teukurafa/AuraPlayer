@@ -78,9 +78,11 @@ fun KaraokeStudioScreen(
     var isDetectedKaraoke by remember(sourceUri, songTitle) { mutableStateOf(false) }
 
     var effects by remember { mutableStateOf(VocalEffectSettings()) }
+    var activePreset by remember { mutableStateOf(VocalPreset.STUDIO_POP) }
+
     var isPlaying by remember { mutableStateOf(false) }
     var isRecording by remember { mutableStateOf(false) }
-    var isPostEditMode by remember { mutableStateOf(false) }
+    var hasRecording by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableIntStateOf(0) }
     var currentPosMs by remember { mutableLongStateOf(0L) }
@@ -109,6 +111,124 @@ fun KaraokeStudioScreen(
             instPlayer.release()
             vocalPlayer.release()
             micPreviewPlayer.release()
+        }
+    }
+
+    /**
+     * RESET TOTAL: Hentikan rekaman (jika aktif), hentikan semua pemutaran,
+     * hapus file rekaman mic lama, dan kembalikan musik ke 00:00 murni tanpa rekaman.
+     */
+    fun resetAllToStart(showToast: Boolean = true) {
+        if (isRecording) {
+            micRecorder.stop()
+            isRecording = false
+        }
+        instPlayer.pause()
+        vocalPlayer.pause()
+        micPreviewPlayer.pause()
+        micPreviewPlayer.clearMediaItems()
+        instPlayer.seekTo(0L)
+        if (separatedResult?.vocalUri != null) vocalPlayer.seekTo(0L)
+        if (micRawFile.exists()) micRawFile.delete()
+        isPlaying = false
+        hasRecording = false
+        currentPosMs = 0L
+        if (showToast) {
+            Toast.makeText(context, "Rekaman direset. Musik kembali ke 00:00.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun startFreshRecording() {
+        // Selalu bersihkan sesi lama agar mulai sinkron tepat di 00:00
+        resetAllToStart(showToast = false)
+        if (micRecorder.start(micRawFile, effects)) {
+            isRecording = true
+            hasRecording = false
+            showEffectsSheet = true
+            instPlayer.seekTo(0L)
+            if (separatedResult?.vocalUri != null) {
+                vocalPlayer.seekTo(0L)
+                vocalPlayer.play()
+            }
+            instPlayer.play()
+            isPlaying = true
+        } else {
+            Toast.makeText(context, "Gagal mengaktifkan mikrofon.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun stopActiveRecording() {
+        if (!isRecording) return
+        micRecorder.stop()
+        instPlayer.pause()
+        vocalPlayer.pause()
+        isPlaying = false
+        isRecording = false
+        hasRecording = micRawFile.exists() && micRawFile.length() > 44L
+        if (hasRecording) {
+            micPreviewPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(micRawFile)))
+            micPreviewPlayer.prepare()
+            instPlayer.seekTo(0L)
+            if (separatedResult?.vocalUri != null) vocalPlayer.seekTo(0L)
+            micPreviewPlayer.seekTo(0L)
+            currentPosMs = 0L
+            showEffectsSheet = true
+            Toast.makeText(context, "Rekaman selesai. Tekan Play untuk dengar hasil, Simpan, atau Reset.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * PLAY / PAUSE khusus TES DENGAR (tidak pernah merekam):
+     * - Jika belum ada rekaman -> putar instrumen saja.
+     * - Jika sudah ada rekaman -> putar instrumen + rekaman mic sinkron.
+     */
+    fun togglePreviewPlayPause() {
+        if (isRecording) return // saat merekam, gunakan tombol Stop
+        if (isPlaying) {
+            instPlayer.pause()
+            vocalPlayer.pause()
+            micPreviewPlayer.pause()
+            isPlaying = false
+        } else {
+            val pos = instPlayer.currentPosition.coerceAtLeast(0L)
+            if (hasRecording && micRawFile.exists() && micRawFile.length() > 44L) {
+                if (micPreviewPlayer.mediaItemCount == 0) {
+                    micPreviewPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(micRawFile)))
+                    micPreviewPlayer.prepare()
+                }
+                val targetMic = (pos - effects.micOffsetMs).coerceAtLeast(0L)
+                micPreviewPlayer.seekTo(targetMic)
+                micPreviewPlayer.volume = effects.micVolume.coerceIn(0f, 1f)
+                micPreviewPlayer.play()
+            }
+            if (separatedResult?.vocalUri != null) {
+                vocalPlayer.seekTo(pos)
+                vocalPlayer.play()
+            }
+            instPlayer.play()
+            isPlaying = true
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startFreshRecording()
+        } else {
+            Toast.makeText(context, "Izin mikrofon diperlukan untuk merekam vokal.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun requestStartRecording() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startFreshRecording()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -142,16 +262,7 @@ fun KaraokeStudioScreen(
                 .substringBeforeLast(".")
                 .ifBlank { "Lagu Karaoke" }
 
-            if (isRecording) {
-                micRecorder.stop()
-                isRecording = false
-            }
-            instPlayer.pause()
-            vocalPlayer.pause()
-            micPreviewPlayer.pause()
-            isPlaying = false
-            isPostEditMode = false
-            currentPosMs = 0L
+            resetAllToStart(showToast = false)
             onSelectNewFile(cleanTitle, "File Manager", uri)
         }
     }
@@ -161,7 +272,6 @@ fun KaraokeStudioScreen(
         val current = sepStatus
         if (current is SeparationStatus.Completed && current.songTitle == songTitle) {
             separatedResult = current.result
-            // Pastikan saat selesai, yang terdengar hanya instrumen (vokal pemandu 0%)
             effects = effects.copy(musicVolume = 0.90f, guideVocalVolume = 0.0f)
             KaraokeSeparationService.resetStatus()
         }
@@ -200,7 +310,7 @@ fun KaraokeStudioScreen(
         vocalPlayer.volume = if (res.vocalUri != null) effects.guideVocalVolume else 0f
     }
 
-    // Terapkan volume, Pitch (Key), dan update DSP real-time ke MicRecorder saat sedang merekam
+    // Terapkan volume, Pitch (Key), dan update DSP real-time ke MicRecorder saat merekam
     LaunchedEffect(effects) {
         micRecorder.updateLiveSettings(effects)
         instPlayer.volume = effects.musicVolume
@@ -220,74 +330,12 @@ fun KaraokeStudioScreen(
             if (instPlayer.playbackState == Player.STATE_ENDED) {
                 isPlaying = false
                 if (isRecording) {
-                    micRecorder.stop()
-                    isRecording = false
-                    isPostEditMode = true
+                    stopActiveRecording()
+                } else {
+                    micPreviewPlayer.pause()
                 }
             }
             delay(100L)
-        }
-    }
-
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            if (micRecorder.start(micRawFile, effects)) {
-                isRecording = true
-                isPostEditMode = false
-                showEffectsSheet = true
-                instPlayer.seekTo(0L)
-                vocalPlayer.seekTo(0L)
-                instPlayer.play()
-                if (separatedResult?.vocalUri != null) vocalPlayer.play()
-                isPlaying = true
-            } else {
-                Toast.makeText(context, "Gagal mengaktifkan mikrofon.", Toast.LENGTH_SHORT).show()
-            }
-        } else {
-            Toast.makeText(context, "Izin mikrofon diperlukan untuk merekam vokal.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun startMicRecording() {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            if (micRecorder.start(micRawFile, effects)) {
-                isRecording = true
-                isPostEditMode = false
-                showEffectsSheet = true
-                instPlayer.seekTo(0L)
-                vocalPlayer.seekTo(0L)
-                instPlayer.play()
-                if (separatedResult?.vocalUri != null) vocalPlayer.play()
-                isPlaying = true
-            }
-        } else {
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    fun togglePlayPause() {
-        if (isPlaying) {
-            instPlayer.pause()
-            vocalPlayer.pause()
-            micPreviewPlayer.pause()
-            isPlaying = false
-        } else {
-            instPlayer.play()
-            if (separatedResult?.vocalUri != null) vocalPlayer.play()
-            if (isPostEditMode && micRawFile.exists()) {
-                val targetMic = (instPlayer.currentPosition - effects.micOffsetMs).coerceAtLeast(0L)
-                micPreviewPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(micRawFile)))
-                micPreviewPlayer.prepare()
-                micPreviewPlayer.seekTo(targetMic)
-                micPreviewPlayer.play()
-            }
-            isPlaying = true
         }
     }
 
@@ -418,7 +466,7 @@ fun KaraokeStudioScreen(
                                     fontSize = 13.sp
                                 )
                                 Text(
-                                    "Anda tidak perlu menunggu pemisahan vokal AI. Langsung masuk ke Panggung Karaoke sekarang (atau tetap jalankan AI jika lagu ini masih ada vokal).",
+                                    "Anda tidak perlu menunggu pemisahan vokal AI. Langsung masuk ke Panggung Karaoke sekarang.",
                                     color = Color(0xFFCBD5E1),
                                     fontSize = 12.sp
                                 )
@@ -607,13 +655,17 @@ fun KaraokeStudioScreen(
                 ) {
                     Text(
                         when {
-                            isPostEditMode -> "Mode Post-Edit: atur ulang efek atau offset lalu Simpan (instrumen asli tetap utuh)."
-                            isRecording -> "LIVE: Geser Echo/Reverb/Mic di bawah untuk langsung mendengar perubahan."
-                            activeSep.detectedAsKaraoke -> "Memutar file karaoke asli tanpa proses AI."
-                            else -> "Folder: Music/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/${activeSep.songFolderName}"
+                            isRecording -> "MEREKAM dari 00:00 • Tekan Stop jika selesai bernyanyi."
+                            hasRecording -> "PREVIEW: Tekan Play untuk dengar hasil, Simpan, atau Reset untuk hapus & ulang."
+                            else -> "SIAP: Play = tes dengar instrumen • Mic = mulai rekam dari 00:00."
                         },
-                        color = if (isRecording) accentColor else Color(0xFF94A3B8),
+                        color = when {
+                            isRecording -> Color(0xFFFF5C72)
+                            hasRecording -> Color(0xFF4ADE80)
+                            else -> Color(0xFF94A3B8)
+                        },
                         fontSize = 11.sp,
+                        fontWeight = if (isRecording || hasRecording) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
@@ -661,8 +713,8 @@ fun KaraokeStudioScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Rak / Etalase Efek Vokal Real-Time (Echo, Reverb, Pitch, Live Monitor, Offset)
-                if (showEffectsSheet || isPostEditMode || isRecording) {
+                // Rak / Etalase Efek Vokal Real-Time (Preset + Custom + Echo/Reverb/Pitch)
+                if (showEffectsSheet || hasRecording || isRecording) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -681,7 +733,7 @@ fun KaraokeStudioScreen(
                             Text("Rak Efek Vokal", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "Live Monitor",
+                                    if (effects.liveMonitorEnabled) "Live ON" else "Live OFF",
                                     color = if (effects.liveMonitorEnabled) accentColor else Color(0xFF94A3B8),
                                     fontSize = 11.sp
                                 )
@@ -694,12 +746,29 @@ fun KaraokeStudioScreen(
                             }
                         }
 
+                        // Preset Chips (dengan indikator aktif & tombol Custom)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(VocalPreset.entries) { preset ->
+                                val isSelected = activePreset == preset
                                 FilterChip(
-                                    selected = false,
-                                    onClick = { effects = preset.applyTo(effects) },
-                                    label = { Text(preset.label, fontSize = 11.sp) }
+                                    selected = isSelected,
+                                    onClick = {
+                                        activePreset = preset
+                                        if (preset != VocalPreset.CUSTOM) {
+                                            effects = preset.applyTo(effects)
+                                        }
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accentColor.copy(alpha = 0.22f),
+                                        selectedLabelColor = accentColor
+                                    ),
+                                    label = {
+                                        Text(
+                                            preset.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -708,7 +777,7 @@ fun KaraokeStudioScreen(
                             effects = effects.copy(pitchSemitones = it.toInt())
                         }
                         if (activeSep.vocalUri != null) {
-                            CompactSlider("Guide Vocal: ${(effects.guideVocalVolume * 100).toInt()}%", effects.guideVocalVolume, 0f..1f, accentColor) {
+                            CompactSlider("Guide Vocal (Bantu): ${(effects.guideVocalVolume * 100).toInt()}%", effects.guideVocalVolume, 0f..1f, accentColor) {
                                 effects = effects.copy(guideVocalVolume = it)
                             }
                         }
@@ -719,22 +788,27 @@ fun KaraokeStudioScreen(
                             effects = effects.copy(micVolume = it)
                         }
                         CompactSlider("Echo Mix: ${(effects.echoMix * 100).toInt()}%", effects.echoMix, 0f..1f, accentColor) {
+                            activePreset = VocalPreset.CUSTOM
                             effects = effects.copy(echoMix = it)
                         }
                         CompactSlider("Echo Delay: ${effects.echoDelayMs.toInt()} ms", effects.echoDelayMs, 60f..450f, accentColor) {
+                            activePreset = VocalPreset.CUSTOM
                             effects = effects.copy(echoDelayMs = it)
                         }
                         CompactSlider("Reverb / Gema: ${(effects.reverbMix * 100).toInt()}%", effects.reverbMix, 0f..1f, accentColor) {
+                            activePreset = VocalPreset.CUSTOM
                             effects = effects.copy(reverbMix = it)
                         }
                         CompactSlider("Ukuran Ruangan: ${(effects.reverbRoomSize * 100).toInt()}%", effects.reverbRoomSize, 0.1f..0.95f, accentColor) {
+                            activePreset = VocalPreset.CUSTOM
                             effects = effects.copy(reverbRoomSize = it)
                         }
                         CompactSlider("Redaman Gema: ${(effects.reverbDamping * 100).toInt()}%", effects.reverbDamping, 0.05f..0.9f, accentColor) {
+                            activePreset = VocalPreset.CUSTOM
                             effects = effects.copy(reverbDamping = it)
                         }
-                        if (isPostEditMode) {
-                            CompactSlider("Offset Mic (Bluetooth): ${effects.micOffsetMs} ms", effects.micOffsetMs.toFloat(), -500f..500f, accentColor) {
+                        if (hasRecording) {
+                            CompactSlider("Offset Mic (Sinkron): ${effects.micOffsetMs} ms", effects.micOffsetMs.toFloat(), -500f..500f, accentColor) {
                                 effects = effects.copy(micOffsetMs = it.toInt())
                             }
                         }
@@ -742,74 +816,103 @@ fun KaraokeStudioScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                // Seekbar Musik
-                Slider(
-                    value = if (durationMs > 0L) (currentPosMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
-                    onValueChange = { frac ->
-                        val target = (frac * durationMs).toLong()
-                        instPlayer.seekTo(target)
-                        if (activeSep.vocalUri != null) vocalPlayer.seekTo(target)
-                        currentPosMs = target
-                    },
-                    colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
-                )
+                // Seekbar + Waktu
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(formatTime(currentPosMs), color = Color(0xFF94A3B8), fontSize = 11.sp)
+                    Slider(
+                        value = if (durationMs > 0L) (currentPosMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+                        onValueChange = { frac ->
+                            if (!isRecording) {
+                                val target = (frac * durationMs).toLong()
+                                instPlayer.seekTo(target)
+                                if (activeSep.vocalUri != null) vocalPlayer.seekTo(target)
+                                if (hasRecording && micPreviewPlayer.mediaItemCount > 0) {
+                                    micPreviewPlayer.seekTo((target - effects.micOffsetMs).coerceAtLeast(0L))
+                                }
+                                currentPosMs = target
+                            }
+                        },
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                        colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
+                    )
+                    Text(formatTime(durationMs), color = Color(0xFF94A3B8), fontSize = 11.sp)
+                }
 
-                // Baris Kontrol Utama
+                // 3 Tombol Utama Tegas: RESET | PLAY (Tes Dengar) | MIC (Rekam)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = {
-                        instPlayer.seekTo(0L)
-                        if (activeSep.vocalUri != null) vocalPlayer.seekTo(0L)
-                        micPreviewPlayer.seekTo(0L)
-                        currentPosMs = 0L
-                    }) {
-                        Icon(Icons.Default.Replay, contentDescription = "Ulang", tint = Color.White)
+                    // 1. RESET TOTAL (Hapus rekaman & kembali ke 00:00)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = { resetAllToStart(showToast = true) },
+                            modifier = Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF1C2331))
+                        ) {
+                            Icon(Icons.Default.Replay, contentDescription = "Reset Rekaman", tint = Color.White)
+                        }
+                        Text("Reset", color = Color(0xFF94A3B8), fontSize = 10.sp)
                     }
 
-                    IconButton(
-                        onClick = { togglePlayPause() },
-                        modifier = Modifier.size(56.dp).clip(CircleShape).background(accentColor)
-                    ) {
-                        Icon(
-                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Putar",
-                            tint = Color(0xFF081018),
-                            modifier = Modifier.size(30.dp)
+                    // 2. PLAY / PAUSE (Tes dengar saja, tidak merekam)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            enabled = !isRecording,
+                            onClick = { togglePreviewPlayPause() },
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(CircleShape)
+                                .background(if (isRecording) Color(0xFF1C2331) else accentColor)
+                        ) {
+                            Icon(
+                                if (isPlaying && !isRecording) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Tes Dengar",
+                                tint = if (isRecording) Color(0xFF64748B) else Color(0xFF081018),
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                        Text(
+                            if (hasRecording) "Dengar Hasil" else "Tes Musik",
+                            color = if (isRecording) Color(0xFF64748B) else accentColor,
+                            fontSize = 10.sp
                         )
                     }
 
-                    IconButton(
-                        onClick = {
-                            if (isRecording) {
-                                micRecorder.stop()
-                                instPlayer.pause()
-                                vocalPlayer.pause()
-                                isPlaying = false
-                                isRecording = false
-                                isPostEditMode = true
-                                showEffectsSheet = true
-                            } else {
-                                startMicRecording()
-                            }
-                        },
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(if (isRecording) Color(0xFFFF5C72) else Color(0xFF1C2331))
-                    ) {
-                        Icon(
-                            if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
-                            contentDescription = "Rekam",
-                            tint = Color.White
+                    // 3. MIC / STOP (Khusus mulai/hentikan rekaman dari 00:00)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = {
+                                if (isRecording) {
+                                    stopActiveRecording()
+                                } else {
+                                    requestStartRecording()
+                                }
+                            },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(if (isRecording) Color(0xFFFF5C72) else Color(0xFF2D1C22))
+                        ) {
+                            Icon(
+                                if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                                contentDescription = if (isRecording) "Stop Rekam" else "Mulai Rekam",
+                                tint = if (isRecording) Color.White else Color(0xFFFF5C72)
+                            )
+                        }
+                        Text(
+                            if (isRecording) "Stop Rekam" else "Rekam",
+                            color = Color(0xFFFF5C72),
+                            fontSize = 10.sp
                         )
                     }
                 }
 
-                // Tombol Ekspor Duplikat Baru saat selesai merekam
-                if (isPostEditMode && !isRecording) {
+                // Tombol Simpan & Ekspor saat ada rekaman selesai
+                if (hasRecording && !isRecording) {
                     Button(
                         enabled = !isExporting,
                         onClick = {
@@ -883,16 +986,7 @@ fun KaraokeStudioScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (isRecording) {
-                                            micRecorder.stop()
-                                            isRecording = false
-                                        }
-                                        instPlayer.pause()
-                                        vocalPlayer.pause()
-                                        micPreviewPlayer.pause()
-                                        isPlaying = false
-                                        isPostEditMode = false
-                                        currentPosMs = 0L
+                                        resetAllToStart(showToast = false)
                                         onSelectNewFile(
                                             media.title,
                                             media.artist,
