@@ -80,7 +80,8 @@ fun PlayerScreen(
     onOpenPlaylist: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenBookmarks: () -> Unit
+    onOpenBookmarks: () -> Unit,
+    onOpenKaraoke: ((List<KaraokeLyricLine>) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -839,6 +840,25 @@ fun PlayerScreen(
                                                     fallback = Icons.Default.ContentCut,
                                                     contentDescription = stringResource(R.string.ringtone_menu_title),
                                                     tint = onBgColor,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = hasMedia && !isVideo && currentMediaUri != null && onOpenKaraoke != null,
+                                            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                                            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+                                        ) {
+                                            IconButton(onClick = {
+                                                val mappedLyrics = lyricLines.map { KaraokeLyricLine(it.timestampMs, it.text) }
+                                                onOpenKaraoke?.invoke(mappedLyrics)
+                                            }) {
+                                                AuraThemeIcon(
+                                                    key = "karaoke",
+                                                    fallback = Icons.Default.Mic,
+                                                    contentDescription = "Mode Karaoke",
+                                                    tint = primaryColor,
                                                     modifier = Modifier.size(22.dp)
                                                 )
                                             }
