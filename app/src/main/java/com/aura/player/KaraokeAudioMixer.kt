@@ -3,8 +3,10 @@ package com.aura.player
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -38,7 +40,8 @@ data class VocalEffectSettings(
     val reverbMix: Float = 0.30f,      // 0f .. 1f
     val reverbRoomSize: Float = 0.55f, // 0.1f .. 0.95f
     val reverbDamping: Float = 0.35f,  // 0.05f .. 0.9f
-    val micOffsetMs: Int = 0           // -500 .. +500 ms (koreksi delay Bluetooth)
+    val micOffsetMs: Int = 0,          // -500 .. +500 ms (koreksi delay Bluetooth)
+    val liveMonitorEnabled: Boolean = true // dengar suara mic + efek real-time saat bernyanyi
 )
 
 enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> VocalEffectSettings) {
@@ -60,57 +63,191 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
     )
 }
 
+/**
+ * Merekam vokal mentah (dry) ke file WAV sekaligus memutar balik (live monitoring)
+ * dengan DSP real-time (Echo, Reverb/Gema, dan Mic Volume) lewat AudioTrack low-latency.
+ */
 class MicRecorder {
     private var audioRecord: AudioRecord? = null
+    private var audioTrack: AudioTrack? = null
     private var recordingThread: Thread? = null
+
     @Volatile private var isRecording = false
+    @Volatile private var liveSettings: VocalEffectSettings = VocalEffectSettings()
 
     companion object {
         const val SAMPLE_RATE = 44100
+        private val tanhNorm = tanh(1.15f)
+    }
+
+    fun updateLiveSettings(settings: VocalEffectSettings) {
+        liveSettings = settings
     }
 
     @SuppressLint("MissingPermission")
-    fun start(outputFile: File): Boolean {
+    fun start(outputFile: File, initialSettings: VocalEffectSettings = VocalEffectSettings()): Boolean {
         if (isRecording) return false
-        val channelConfig = AudioFormat.CHANNEL_IN_MONO
+        liveSettings = initialSettings
+
+        val inChannelConfig = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, channelConfig, encoding)
-            .coerceAtLeast(4096)
+        val minInBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, inChannelConfig, encoding)
+            .coerceAtLeast(2048)
 
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.MIC,
             SAMPLE_RATE,
-            channelConfig,
+            inChannelConfig,
             encoding,
-            minBuf * 2
+            minInBuf * 2
         )
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
             return false
         }
 
+        val outChannelConfig = AudioFormat.CHANNEL_OUT_STEREO
+        val minOutBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, outChannelConfig, encoding)
+            .coerceAtLeast(4096)
+
+        val track = runCatching {
+            val builder = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(encoding)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(outChannelConfig)
+                        .build()
+                )
+                .setBufferSizeInBytes(minOutBuf)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            builder.build()
+        }.getOrNull()
+
         if (outputFile.exists()) outputFile.delete()
         audioRecord = recorder
+        audioTrack = track
         isRecording = true
+
         recorder.startRecording()
+        runCatching { track?.play() }
 
         recordingThread = Thread {
-            val readBuffer = ByteArray(minBuf)
+            val frameSamples = 512
+            val readShorts = ShortArray(frameSamples)
+            val dryBytes = ByteArray(frameSamples * 2)
+            val wetStereoShorts = ShortArray(frameSamples * 2)
+
+            // State DSP real-time
+            val combTunings = intArrayOf(1116, 1277, 1422)
+            val combL = Array(3) { FloatArray(combTunings[it]) }
+            val combR = Array(3) { FloatArray(combTunings[it] + 23) }
+            val combIdxL = IntArray(3)
+            val combIdxR = IntArray(3)
+            val combStoreL = FloatArray(3)
+            val combStoreR = FloatArray(3)
+
+            val echoLen = (SAMPLE_RATE * 0.55f).toInt()
+            val echoL = FloatArray(echoLen)
+            val echoR = FloatArray(echoLen)
+            var echoWrite = 0
+
             var totalAudioBytes = 0L
             FileOutputStream(outputFile).use { out ->
                 // Placeholder header WAV 44 byte
                 out.write(ByteArray(44))
                 while (isRecording) {
-                    val read = recorder.read(readBuffer, 0, readBuffer.size)
-                    if (read > 0) {
-                        out.write(readBuffer, 0, read)
-                        totalAudioBytes += read
+                    val readCount = recorder.read(readShorts, 0, frameSamples)
+                    if (readCount <= 0) continue
+
+                    // 1. Simpan suara mentah (dry) untuk mode Post-Edit nanti
+                    var bIdx = 0
+                    for (i in 0 until readCount) {
+                        val s = readShorts[i].toInt()
+                        dryBytes[bIdx++] = (s and 0xFF).toByte()
+                        dryBytes[bIdx++] = ((s shr 8) and 0xFF).toByte()
+                    }
+                    out.write(dryBytes, 0, readCount * 2)
+                    totalAudioBytes += readCount * 2
+
+                    // 2. Live DSP Monitoring (Echo + Reverb + Gain) langsung ke headset
+                    val cfg = liveSettings
+                    val activeTrack = audioTrack
+                    if (cfg.liveMonitorEnabled && activeTrack != null) {
+                        val feedback = (0.62f + cfg.reverbRoomSize.coerceIn(0.1f, 0.95f) * 0.30f).coerceAtMost(0.93f)
+                        val damp1 = cfg.reverbDamping.coerceIn(0.05f, 0.9f)
+                        val damp2 = 1f - damp1
+                        val delaySamples = ((cfg.echoDelayMs.coerceIn(60f, 450f) / 1000f) * SAMPLE_RATE)
+                            .toInt()
+                            .coerceIn(64, echoLen - 1)
+
+                        for (i in 0 until readCount) {
+                            val dry = (readShorts[i] / 32768f) * cfg.micVolume
+                            var vL = dry
+                            var vR = dry
+
+                            if (cfg.reverbMix > 0.005f) {
+                                val revIn = dry * 0.25f
+                                var accL = 0f
+                                var accR = 0f
+                                for (c in 0 until 3) {
+                                    val bL = combL[c]
+                                    val idxL = combIdxL[c]
+                                    val outL = bL[idxL]
+                                    combStoreL[c] = outL * damp2 + combStoreL[c] * damp1
+                                    bL[idxL] = revIn + combStoreL[c] * feedback
+                                    combIdxL[c] = if (idxL + 1 >= bL.size) 0 else idxL + 1
+                                    accL += outL
+
+                                    val bR = combR[c]
+                                    val idxR = combIdxR[c]
+                                    val outR = bR[idxR]
+                                    combStoreR[c] = outR * damp2 + combStoreR[c] * damp1
+                                    bR[idxR] = revIn + combStoreR[c] * feedback
+                                    combIdxR[c] = if (idxR + 1 >= bR.size) 0 else idxR + 1
+                                    accR += outR
+                                }
+                                vL += accL * cfg.reverbMix
+                                vR += accR * cfg.reverbMix
+                            }
+
+                            if (cfg.echoMix > 0.005f) {
+                                val rIdxL = (echoWrite - delaySamples + echoLen) % echoLen
+                                val rIdxR = (echoWrite - (delaySamples * 3 / 4) + echoLen) % echoLen
+                                val tapL = echoR[rIdxR]
+                                val tapR = echoL[rIdxL]
+                                echoL[echoWrite] = dry * 0.55f + tapL * 0.42f
+                                echoR[echoWrite] = dry * 0.55f + tapR * 0.42f
+                                echoWrite = if (echoWrite + 1 >= echoLen) 0 else echoWrite + 1
+
+                                vL += tapL * cfg.echoMix
+                                vR += tapR * cfg.echoMix
+                            }
+
+                            wetStereoShorts[i * 2] = (softLimit(vL) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            wetStereoShorts[i * 2 + 1] = (softLimit(vR) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                        }
+                        runCatching {
+                            activeTrack.write(wetStereoShorts, 0, readCount * 2, AudioTrack.WRITE_NON_BLOCKING)
+                        }
                     }
                 }
                 out.flush()
             }
             writeWavHeader(outputFile, totalAudioBytes, SAMPLE_RATE, 1)
-        }.apply { start() }
+        }.apply {
+            priority = Thread.MAX_PRIORITY
+            start()
+        }
 
         return true
     }
@@ -124,6 +261,14 @@ class MicRecorder {
         runCatching { audioRecord?.stop() }
         runCatching { audioRecord?.release() }
         audioRecord = null
+        runCatching { audioTrack?.stop() }
+        runCatching { audioTrack?.release() }
+        audioTrack = null
+    }
+
+    private fun softLimit(x: Float): Float {
+        if (abs(x) <= 0.82f) return x
+        return tanh(x * 1.15f) / tanhNorm
     }
 
     private fun writeWavHeader(file: File, dataSize: Long, sampleRate: Int, channels: Int) {
@@ -155,9 +300,9 @@ object KaraokeAudioMixer {
 
     suspend fun mixAndExportWav(
         context: Context,
-        outputBaseName: String,
-        instFile: File,
-        vocalFile: File,
+        songFolderName: String,
+        instUri: Uri,
+        vocalUri: Uri?,
         micRawFile: File,
         settings: VocalEffectSettings,
         onProgress: (percent: Int) -> Unit = {}
@@ -165,9 +310,9 @@ object KaraokeAudioMixer {
         val tempOut = File(context.cacheDir, "karaoke_mix_${System.currentTimeMillis()}.wav")
         try {
             onProgress(5)
-            val instData = readWavStereoFloat(instFile)
-            val vocalData = if (settings.guideVocalVolume > 0.01f && vocalFile.exists()) {
-                readWavStereoFloat(vocalFile)
+            val instData = readWavStereoFloat(context, instUri)
+            val vocalData = if (settings.guideVocalVolume > 0.01f && vocalUri != null) {
+                readWavStereoFloat(context, vocalUri)
             } else {
                 FloatArray(0) to FloatArray(0)
             }
@@ -185,7 +330,6 @@ object KaraokeAudioMixer {
             val sampleRate = VocalSeparatorEngine.SAMPLE_RATE
             val offsetSamples = ((settings.micOffsetMs / 1000f) * sampleRate).toInt()
 
-            // Parameter Reverb (Schroeder comb sederhana) & Ping-Pong Echo khusus vokal mic
             val combTunings = intArrayOf(1116, 1277, 1422)
             val combL = Array(3) { FloatArray(combTunings[it]) }
             val combR = Array(3) { FloatArray(combTunings[it] + 23) }
@@ -241,7 +385,6 @@ object KaraokeAudioMixer {
                     var vL = dryMic
                     var vR = dryMic
 
-                    // Reverb pada suara mic
                     if (settings.reverbMix > 0.005f) {
                         val revIn = dryMic * 0.25f
                         var accL = 0f
@@ -267,7 +410,6 @@ object KaraokeAudioMixer {
                         vR += accR * settings.reverbMix
                     }
 
-                    // Ping-pong Echo pada suara mic
                     if (settings.echoMix > 0.005f) {
                         val rIdxL = (echoWrite - delaySamples + echoLen) % echoLen
                         val rIdxR = (echoWrite - (delaySamples * 3 / 4) + echoLen) % echoLen
@@ -304,9 +446,9 @@ object KaraokeAudioMixer {
             }
 
             onProgress(92)
-            val safeName = outputBaseName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(50)
-            val fileName = "AuraKaraoke_${safeName}_${System.currentTimeMillis()}.wav"
-            val savedUri = saveToPublicMusic(context, tempOut, fileName)
+            val safeFolder = VocalSeparatorEngine.sanitizeFolderName(songFolderName)
+            val fileName = "rekaman_${System.currentTimeMillis()}.wav"
+            val savedUri = saveToSongFolder(context, tempOut, safeFolder, fileName)
             tempOut.delete()
             onProgress(100)
             Result.success(savedUri)
@@ -316,17 +458,18 @@ object KaraokeAudioMixer {
         }
     }
 
-    private fun saveToPublicMusic(context: Context, source: File, fileName: String): Uri {
+    private fun saveToSongFolder(context: Context, source: File, songFolderName: String, fileName: String): Uri {
+        val relativePath = "${Environment.DIRECTORY_MUSIC}/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/$songFolderName"
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/AuraPlayer_Karaoke")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath)
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("Gagal membuat file di MediaStore.")
+                ?: throw IllegalStateException("Gagal membuat file rekaman di MediaStore.")
             resolver.openOutputStream(uri)?.use { out ->
                 FileInputStream(source).use { it.copyTo(out) }
             }
@@ -337,7 +480,7 @@ object KaraokeAudioMixer {
         } else {
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                "AuraPlayer_Karaoke"
+                "${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/$songFolderName"
             ).apply { if (!exists()) mkdirs() }
             val dest = File(dir, fileName)
             source.copyTo(dest, overwrite = true)
@@ -345,8 +488,8 @@ object KaraokeAudioMixer {
         }
     }
 
-    private fun readWavStereoFloat(file: File): Pair<FloatArray, FloatArray> {
-        val bytes = BufferedInputStream(FileInputStream(file)).use { it.readBytes() }
+    private fun readWavStereoFloat(context: Context, uri: Uri): Pair<FloatArray, FloatArray> {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return FloatArray(0) to FloatArray(0)
         if (bytes.size <= 44) return FloatArray(0) to FloatArray(0)
         val bb = ByteBuffer.wrap(bytes, 44, bytes.size - 44).order(ByteOrder.LITTLE_ENDIAN)
         val frames = bb.remaining() / 4
