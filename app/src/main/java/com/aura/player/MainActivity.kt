@@ -142,6 +142,36 @@ fun AuraPlayerRoot(
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var currentScreen by remember { mutableStateOf("player") }
 
+    // Target lagu untuk AuraPlayer Karaoke Studio
+    var karaokeTitle by remember { mutableStateOf("") }
+    var karaokeArtist by remember { mutableStateOf("") }
+    var karaokeUri by remember { mutableStateOf<Uri?>(null) }
+    var karaokeLyrics by remember { mutableStateOf<List<KaraokeLyricLine>>(emptyList()) }
+
+    fun openKaraokeFor(
+        title: String,
+        artist: String,
+        uri: Uri,
+        lyrics: List<KaraokeLyricLine> = emptyList()
+    ) {
+        controller?.pause()
+        karaokeTitle = title
+        karaokeArtist = artist
+        karaokeUri = uri
+        karaokeLyrics = lyrics
+        currentScreen = "karaoke"
+    }
+
+    fun openKaraokeFromCurrentTrack() {
+        val item = controller?.currentMediaItem ?: return
+        val uri = item.localConfiguration?.uri ?: return
+        val title = item.mediaMetadata.title?.toString()
+            ?: context.getString(R.string.player_untitled_media)
+        val artist = item.mediaMetadata.artist?.toString()
+            ?: context.getString(R.string.app_name)
+        openKaraokeFor(title = title, artist = artist, uri = uri)
+    }
+
     var miniTitle by remember { mutableStateOf("") }
     var miniArtist by remember { mutableStateOf("") }
     var miniArtwork by remember { mutableStateOf<Uri?>(null) }
@@ -191,7 +221,7 @@ fun AuraPlayerRoot(
     }
 
     LaunchedEffect(currentScreen, miniIsPlaying, controller) {
-        while (currentScreen != "player" && miniIsPlaying) {
+        while (currentScreen != "player" && currentScreen != "karaoke" && miniIsPlaying) {
             val ctrl = controller
             if (ctrl != null) {
                 val dur = ctrl.duration.coerceAtLeast(1L)
@@ -266,6 +296,21 @@ fun AuraPlayerRoot(
                 "favorites" -> FavoritesScreen(controller = controller, onBack = { currentScreen = "player" })
                 "history" -> HistoryScreen(controller = controller, onBack = { currentScreen = "player" })
                 "bookmarks" -> BookmarksScreen(controller = controller, onBack = { currentScreen = "player" })
+                "karaoke" -> {
+                    val activeUri = karaokeUri
+                    if (activeUri != null) {
+                        KaraokeStudioScreen(
+                            songTitle = karaokeTitle,
+                            songArtist = karaokeArtist,
+                            sourceUri = activeUri,
+                            lyrics = karaokeLyrics,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            onBack = { currentScreen = "player" }
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { currentScreen = "player" }
+                    }
+                }
                 else -> PlayerScreen(
                     controller = controller,
                     activity = activity,
@@ -280,7 +325,7 @@ fun AuraPlayerRoot(
         }
 
         AnimatedVisibility(
-            visible = currentScreen != "player" && currentScreen != "settings" && miniHasMedia,
+            visible = currentScreen != "player" && currentScreen != "settings" && currentScreen != "karaoke" && miniHasMedia,
             enter = slideInVertically(animationSpec = tween(250)) { it } + fadeIn(tween(250)),
             exit = slideOutVertically(animationSpec = tween(200)) { it } + fadeOut(tween(200)),
             modifier = Modifier
