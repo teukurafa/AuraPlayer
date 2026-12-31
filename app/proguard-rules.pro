@@ -68,3 +68,8 @@
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
 
+# ONNX Runtime Native (AuraPlayer Karaoke Studio)
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
+
