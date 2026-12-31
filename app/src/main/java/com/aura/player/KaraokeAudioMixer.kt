@@ -57,7 +57,7 @@ data class VocalEffectSettings(
     val guideVocalVolume: Float = 0.0f,  // 0f .. 1f (0f = mati total)
     val micVolume: Float = 1.35f,        // 0f .. 3.0f (0% .. 300%)
     val micPreAmpDb: Float = 6.0f,       // 0f .. 18f dB penguat sensitivitas mic
-    val noiseReduction: Float = 0.35f,   // 0f .. 1f peredam hiss/noise halus (soft expander)
+    val noiseReduction: Float = 0.35f,   // 0f .. 1f peredam hiss/noise halus (RNNoise di Oboe / soft expander di fallback)
     // --- Tahap 1: Rantai DSP Vokal Studio (Vocal Chain) ---
     val eqLowCutHz: Float = 85f,         // 60f .. 180f Hz (buang dengung/rumble napas)
     val eqWarmthCutDb: Float = -2.0f,    // -6f .. +6f dB @ 300 Hz (buang kesan mendem/kardus)
@@ -415,7 +415,7 @@ class MasterPeakLimiter(sampleRate: Int, private val ceiling: Float = 0.96f) {
 /**
  * Merekam vokal bersih (1x gain) ke file WAV dengan High-Pass Filter ringan (~85 Hz)
  * dan Soft Expander halus.
- * Untuk Live Monitor ON, mencoba Google Oboe (C++/NDK low-latency Full DSP) terlebih dahulu,
+ * Untuk Live Monitor ON, mencoba Google Oboe (C++/NDK low-latency Full DSP + RNNoise) terlebih dahulu,
  * dan otomatis fallback ke AudioTrack + StudioVocalChain Kotlin jika Oboe ditolak perangkat.
  */
 class MicRecorder {
@@ -455,6 +455,7 @@ class MicRecorder {
     private fun pushParamsToOboe(cfg: VocalEffectSettings, enabled: Boolean) {
         OboeBridge.updateParams(
             gain = cfg.totalMicGain(),
+            noiseReduction = cfg.noiseReduction,
             eqLowCutHz = cfg.eqLowCutHz,
             eqWarmthCutDb = cfg.eqWarmthCutDb,
             eqPresenceDb = cfg.eqPresenceDb,
@@ -561,7 +562,7 @@ class MicRecorder {
         }
         runCatching { track?.play() }
 
-        // Aktifkan Oboe Live Monitor Full DSP jika Live ON sejak awal perekaman
+        // Aktifkan Oboe Live Monitor Full DSP + RNNoise jika Live ON sejak awal perekaman
         useOboeMonitor = false
         if (initialSettings.liveMonitorEnabled) {
             syncOboeState(initialSettings)
