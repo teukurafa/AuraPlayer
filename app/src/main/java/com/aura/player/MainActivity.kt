@@ -162,16 +162,6 @@ fun AuraPlayerRoot(
         currentScreen = "karaoke"
     }
 
-    fun openKaraokeFromCurrentTrack() {
-        val item = controller?.currentMediaItem ?: return
-        val uri = item.localConfiguration?.uri ?: return
-        val title = item.mediaMetadata.title?.toString()
-            ?: context.getString(R.string.player_untitled_media)
-        val artist = item.mediaMetadata.artist?.toString()
-            ?: context.getString(R.string.app_name)
-        openKaraokeFor(title = title, artist = artist, uri = uri)
-    }
-
     var miniTitle by remember { mutableStateOf("") }
     var miniArtist by remember { mutableStateOf("") }
     var miniArtwork by remember { mutableStateOf<Uri?>(null) }
@@ -291,7 +281,17 @@ fun AuraPlayerRoot(
                         controller?.sendCustomCommand(cmd, Bundle.EMPTY)
                     }
                 )
-                "library" -> LibraryScreen(controller = controller, onBack = { currentScreen = "player" })
+                "library" -> LibraryScreen(
+                    controller = controller,
+                    onBack = { currentScreen = "player" },
+                    onOpenKaraoke = { media ->
+                        openKaraokeFor(
+                            title = media.title,
+                            artist = media.artist,
+                            uri = Uri.parse(media.uri)
+                        )
+                    }
+                )
                 "playlist" -> PlaylistScreen(controller = controller, onBack = { currentScreen = "player" })
                 "favorites" -> FavoritesScreen(controller = controller, onBack = { currentScreen = "player" })
                 "history" -> HistoryScreen(controller = controller, onBack = { currentScreen = "player" })
@@ -319,7 +319,21 @@ fun AuraPlayerRoot(
                     onOpenPlaylist = { currentScreen = "playlist" },
                     onOpenFavorites = { currentScreen = "favorites" },
                     onOpenHistory = { currentScreen = "history" },
-                    onOpenBookmarks = { currentScreen = "bookmarks" }
+                    onOpenBookmarks = { currentScreen = "bookmarks" },
+                    onOpenKaraoke = { mappedLyrics ->
+                        val item = controller?.currentMediaItem ?: return@PlayerScreen
+                        val uri = item.localConfiguration?.uri ?: return@PlayerScreen
+                        val title = item.mediaMetadata.title?.toString()
+                            ?: context.getString(R.string.player_untitled_media)
+                        val artist = item.mediaMetadata.artist?.toString()
+                            ?: context.getString(R.string.app_name)
+                        openKaraokeFor(
+                            title = title,
+                            artist = artist,
+                            uri = uri,
+                            lyrics = mappedLyrics
+                        )
+                    }
                 )
             }
         }
