@@ -3,82 +3,249 @@ package com.aura.player
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class SeparatedTrackResult(
-    val cacheKey: String,
-    val instrumentalFile: File,
-    val vocalFile: File,
-    val fromCache: Boolean
+    val songFolderName: String,
+    val instrumentalUri: Uri,
+    val vocalUri: Uri?,
+    val fromCache: Boolean,
+    val detectedAsKaraoke: Boolean = false
 )
 
 class VocalSeparatorEngine(private val context: Context) {
 
-    private val cacheDir = File(context.applicationContext.filesDir, "karaoke_cache").apply {
-        if (!exists()) mkdirs()
-    }
-
     companion object {
         const val SAMPLE_RATE = 44100
         private const val CHANNELS = 2
-        private const val N_FFT = 6144
         private const val HOP_LENGTH = 1024
-        private const val DEFAULT_DIM_T = 256
         private const val MARGIN_SAMPLES = 44100 // 1 detik overlap untuk mencegah sambungan kasar
-    }
+        const val ROOT_KARAOKE_FOLDER = "AuraPlayer_Karaoke"
 
-    fun buildCacheKey(sourceUri: Uri, modelId: String): String {
-        val raw = "${sourceUri}|$modelId"
-        val md = MessageDigest.getInstance("SHA-256")
-        return md.digest(raw.toByteArray())
-            .take(12)
-            .joinToString("") { "%02x".format(it) }
-    }
+        private val KARAOKE_KEYWORDS = listOf(
+            "karaoke",
+            "minus one",
+            "minusone",
+            "minus_one",
+            "minus-one",
+            "instrumental",
+            "instrumen",
+            "off vocal",
+            "off_vocal",
+            "no vocal",
+            "no_vocal",
+            "backing track",
+            "backing_track"
+        )
 
-    fun getCachedResult(sourceUri: Uri, modelId: String): SeparatedTrackResult? {
-        val key = buildCacheKey(sourceUri, modelId)
-        val inst = File(cacheDir, "${key}_inst.wav")
-        val vocal = File(cacheDir, "${key}_vocal.wav")
-        return if (inst.exists() && inst.length() > 44L && vocal.exists() && vocal.length() > 44L) {
-            SeparatedTrackResult(key, inst, vocal, fromCache = true)
-        } else {
-            null
+        fun sanitizeFolderName(rawTitle: String): String {
+            val cleaned = rawTitle
+                .replace(Regex("[\\\\/:*?\"<>|]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .take(60)
+            return cleaned.ifBlank { "Lagu_Karaoke" }
+        }
+
+        fun relativeFolderFor(songTitle: String): String {
+            val safe = sanitizeFolderName(songTitle)
+            return "${Environment.DIRECTORY_MUSIC}/$ROOT_KARAOKE_FOLDER/$safe"
         }
     }
 
-    fun clearCacheForSong(sourceUri: Uri, modelId: String) {
-        val key = buildCacheKey(sourceUri, modelId)
-        File(cacheDir, "${key}_inst.wav").delete()
-        File(cacheDir, "${key}_vocal.wav").delete()
+    /**
+     * Cek apakah hasil pemisahan (instrumen.wav) sudah tersedia di folder publik:
+     * Music/AuraPlayer_Karaoke/<Judul Lagu>/instrumen.wav
+     */
+    fun findExistingSeparatedTrack(songTitle: String): SeparatedTrackResult? {
+        val safeFolder = sanitizeFolderName(songTitle)
+        val instUri = findPublicAudioUri(safeFolder, "instrumen.wav") ?: return null
+        val vocalUri = findPublicAudioUri(safeFolder, "vokal.wav")
+        return SeparatedTrackResult(
+            songFolderName = safeFolder,
+            instrumentalUri = instUri,
+            vocalUri = vocalUri,
+            fromCache = true,
+            detectedAsKaraoke = false
+        )
+    }
+
+    /**
+     * Deteksi cepat apakah file yang dipilih sudah berupa karaoke/instrumental (tanpa vokal utama).
+     * Lapis 1: Kata kunci nama/judul.
+     * Lapis 2: Analisis rasio energi kanal tengah (Mid/Side) pada pita vokal (300–3400 Hz).
+     */
+    suspend fun detectIfAlreadyKaraoke(uri: Uri, songTitle: String): Boolean = withContext(Dispatchers.IO) {
+        val lowerTitle = songTitle.lowercase()
+        val lowerPath = (uri.lastPathSegment ?: "").lowercase()
+        if (KARAOKE_KEYWORDS.any { lowerTitle.contains(it) || lowerPath.contains(it) }) {
+            return@withContext true
+        }
+        return@withContext runCatching { analyzeAudioIsLikelyInstrumental(uri) }.getOrDefault(false)
+    }
+
+    private fun analyzeAudioIsLikelyInstrumental(uri: Uri): Boolean {
+        val extractor = MediaExtractor()
+        extractor.setDataSource(context, uri, null)
+        var trackIndex = -1
+        var format: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val f = extractor.getTrackFormat(i)
+            val mime = f.getString(MediaFormat.KEY_MIME).orEmpty()
+            if (mime.startsWith("audio/")) {
+                trackIndex = i
+                format = f
+                break
+            }
+        }
+        if (trackIndex < 0 || format == null) {
+            extractor.release()
+            return false
+        }
+
+        extractor.selectTrack(trackIndex)
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        if (channelCount < 2) {
+            extractor.release()
+            return false
+        }
+        val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+            format.getLong(MediaFormat.KEY_DURATION)
+        } else 0L
+        if (durationUs < 15_000_000L) {
+            extractor.release()
+            return false
+        }
+
+        val codec = MediaCodec.createDecoderByType(mime)
+        codec.configure(format, null, null, 0)
+        codec.start()
+
+        // Filter HP 300 Hz & LP 3400 Hz sederhana (one-pole) untuk pita vokal
+        val hpAlpha = (1.0 / (1.0 + (2.0 * PI * 300.0 / sampleRate))).toFloat()
+        val lpAlpha = ((2.0 * PI * 3400.0 / sampleRate) / (1.0 + (2.0 * PI * 3400.0 / sampleRate))).toFloat()
+
+        val probePoints = listOf(0.25, 0.45, 0.65)
+        var quietVocalWindows = 0
+        var checkedWindows = 0
+
+        try {
+            val info = MediaCodec.BufferInfo()
+            for (ratio in probePoints) {
+                val targetUs = (durationUs * ratio).toLong()
+                extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                codec.flush()
+
+                var midEnergy = 0.0
+                var sideEnergy = 0.0
+                var samples = 0
+                val maxSamples = sampleRate * 2 // sampel 2 detik per titik
+
+                var hpPrevIn = 0f; var hpPrevOut = 0f; var lpPrev = 0f
+                var sideHpPrevIn = 0f; var sideHpPrevOut = 0f; var sideLpPrev = 0f
+                var done = false
+                var attempts = 0
+
+                while (!done && samples < maxSamples && attempts < 120) {
+                    attempts++
+                    val inIdx = codec.dequeueInputBuffer(5_000L)
+                    if (inIdx >= 0) {
+                        val buf = codec.getInputBuffer(inIdx)!!
+                        val sz = extractor.readSampleData(buf, 0)
+                        if (sz < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, sz, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+
+                    val outIdx = codec.dequeueOutputBuffer(info, 5_000L)
+                    if (outIdx >= 0) {
+                        val outBuf = codec.getOutputBuffer(outIdx)!!
+                        outBuf.position(info.offset)
+                        outBuf.limit(info.offset + info.size)
+                        outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                        val shortBuf = outBuf.asShortBuffer()
+                        while (shortBuf.remaining() >= channelCount && samples < maxSamples) {
+                            val l = shortBuf.get() / 32768f
+                            val r = shortBuf.get() / 32768f
+                            for (e in 2 until channelCount) shortBuf.get()
+
+                            val mid = (l + r) * 0.5f
+                            val side = (l - r) * 0.5f
+
+                            hpPrevOut = hpAlpha * (hpPrevOut + mid - hpPrevIn)
+                            hpPrevIn = mid
+                            lpPrev += lpAlpha * (hpPrevOut - lpPrev)
+
+                            sideHpPrevOut = hpAlpha * (sideHpPrevOut + side - sideHpPrevIn)
+                            sideHpPrevIn = side
+                            sideLpPrev += lpAlpha * (sideHpPrevOut - sideLpPrev)
+
+                            midEnergy += (lpPrev * lpPrev).toDouble()
+                            sideEnergy += (sideLpPrev * sideLpPrev).toDouble()
+                            samples++
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) done = true
+                    }
+                }
+
+                if (samples >= sampleRate / 2) {
+                    val midRms = sqrt(midEnergy / samples)
+                    val sideRms = sqrt(sideEnergy / samples)
+                    checkedWindows++
+                    // Jika sinyal kanal samping (stereo instrumen) kuat sementara pita tengah sangat tipis
+                    if (sideRms > 0.015 && midRms < sideRms * 0.72) {
+                        quietVocalWindows++
+                    }
+                }
+            }
+        } finally {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+            runCatching { extractor.release() }
+        }
+
+        return checkedWindows >= 2 && quietVocalWindows >= 2
     }
 
     suspend fun separate(
         sourceUri: Uri,
+        songTitle: String,
         modelFile: File,
-        modelId: String,
+        spec: KaraokeModelSpec,
         onProgress: (percent: Int, stage: String) -> Unit
     ): Result<SeparatedTrackResult> = withContext(Dispatchers.Default) {
-        getCachedResult(sourceUri, modelId)?.let {
-            onProgress(100, "Memuat hasil minus-one dari cache...")
+        findExistingSeparatedTrack(songTitle)?.let {
+            onProgress(100, "Memuat hasil minus-one dari Music/${ROOT_KARAOKE_FOLDER}/${it.songFolderName}...")
             return@withContext Result.success(it)
         }
 
@@ -86,11 +253,10 @@ class VocalSeparatorEngine(private val context: Context) {
             return@withContext Result.failure(IllegalStateException("File model AI tidak ditemukan."))
         }
 
-        val cacheKey = buildCacheKey(sourceUri, modelId)
-        val instFile = File(cacheDir, "${cacheKey}_inst.wav")
-        val vocalFile = File(cacheDir, "${cacheKey}_vocal.wav")
-        val instTmp = File(cacheDir, "${cacheKey}_inst.wav.part")
-        val vocalTmp = File(cacheDir, "${cacheKey}_vocal.wav.part")
+        val safeFolder = sanitizeFolderName(songTitle)
+        val tmpDir = File(context.cacheDir, "karaoke_tmp").apply { if (!exists()) mkdirs() }
+        val instTmp = File(tmpDir, "instrumen_tmp.wav")
+        val vocalTmp = File(tmpDir, "vokal_tmp.wav")
 
         var ortSession: OrtSession? = null
         try {
@@ -105,7 +271,7 @@ class VocalSeparatorEngine(private val context: Context) {
                 return@withContext Result.failure(IllegalStateException("Durasi audio terlalu singkat."))
             }
 
-            onProgress(10, "Menyiapkan mesin ONNX Runtime...")
+            onProgress(10, "Menyiapkan mesin ONNX Runtime (${spec.displayName})...")
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
@@ -113,20 +279,20 @@ class VocalSeparatorEngine(private val context: Context) {
             }
             ortSession = env.createSession(modelFile.absolutePath, opts)
 
-            // Deteksi dimensi input model MDX-Net secara otomatis: [1, 4, dimF, dimT]
+            // Gunakan parameter resmi model dari KaraokeModelCatalog (dimF, dimT, nFft, compensate)
             val inputName = ortSession.inputNames.first()
             val inputInfo = ortSession.inputInfo[inputName]?.info
             val shape = (inputInfo as? ai.onnxruntime.TensorInfo)?.shape
-            val dimF = shape?.getOrNull(2)?.toInt()?.takeIf { it > 0 } ?: 3072
-            val dimT = shape?.getOrNull(3)?.toInt()?.takeIf { it > 0 } ?: DEFAULT_DIM_T
-            val nFft = if (dimF <= 2048) 4096 else if (dimF <= 3072) 6144 else 7680
+            val dimF = shape?.getOrNull(2)?.toInt()?.takeIf { it > 0 } ?: spec.dimF
+            val dimT = shape?.getOrNull(3)?.toInt()?.takeIf { it > 0 } ?: spec.dimT
+            val nFft = spec.nFft
             val chunkSamples = (dimT - 1) * HOP_LENGTH
 
             val window = createHannWindow(nFft)
             val fft = Radix2OrMixedFft(nFft)
 
-            val outInstL = FloatArray(totalSamples)
-            val outInstR = FloatArray(totalSamples)
+            val outPrimaryL = FloatArray(totalSamples)
+            val outPrimaryR = FloatArray(totalSamples)
 
             val step = (chunkSamples - MARGIN_SAMPLES * 2).coerceAtLeast(HOP_LENGTH * 32)
             val totalChunks = ((totalSamples + step - 1) / step).coerceAtLeast(1)
@@ -164,8 +330,10 @@ class VocalSeparatorEngine(private val context: Context) {
                     tensor.close()
                 }
 
-                // 3. iSTFT kembali ke audio stereo
-                val (sepL, sepR) = istftFromMdxTensor(outArray, nFft, dimF, dimT, chunkSamples, window, fft)
+                // 3. iSTFT kembali ke audio stereo + kompensasi gain resmi model
+                val (sepL, sepR) = istftFromMdxTensor(
+                    outArray, nFft, dimF, dimT, chunkSamples, window, fft, spec.compensate
+                )
 
                 // 4. Salin bagian tengah (hindari tepi margin) ke output akhir
                 val validStart = if (pos == 0) 0 else MARGIN_SAMPLES
@@ -174,40 +342,125 @@ class VocalSeparatorEngine(private val context: Context) {
                     val srcIdx = validStart + i
                     val dstIdx = pos + i
                     if (srcIdx < sepL.size && dstIdx < totalSamples) {
-                        outInstL[dstIdx] = sepL[srcIdx]
-                        outInstR[dstIdx] = sepR[srcIdx]
+                        outPrimaryL[dstIdx] = sepL[srcIdx]
+                        outPrimaryR[dstIdx] = sepR[srcIdx]
                     }
                 }
 
                 chunkIdx++
-                val pct = 12 + ((chunkIdx * 78) / totalChunks).coerceIn(0, 78)
+                val pct = 12 + ((chunkIdx * 76) / totalChunks).coerceIn(0, 76)
                 onProgress(pct, "Memisahkan vokal... ($chunkIdx/$totalChunks)")
                 pos += step
             }
 
-            // Tutup sesi ONNX lebih awal agar memori langsung lega
+            // Tutup sesi ONNX lebih awal agar RAM langsung lega
             runCatching { ortSession?.close() }
             ortSession = null
 
-            onProgress(92, "Menyimpan file musik minus-one...")
-            writeWav16BitStereo(instTmp, outInstL, outInstR, SAMPLE_RATE)
+            // Tulis sesuai stem asli model agar instrumen.wav SELALU musik minus-one
+            // dan vokal.wav SELALU vokal terpisah!
+            if (spec.outputsVocal) {
+                onProgress(90, "Menyimpan vokal.wav...")
+                writeWav16BitStereo(vocalTmp, outPrimaryL, outPrimaryR, SAMPLE_RATE)
 
-            onProgress(96, "Menyimpan file vokal pemandu...")
-            writeWav16BitStereoDiff(vocalTmp, left, right, outInstL, outInstR, SAMPLE_RATE)
+                onProgress(94, "Menyimpan instrumen.wav...")
+                writeWav16BitStereoDiff(instTmp, left, right, outPrimaryL, outPrimaryR, SAMPLE_RATE)
+            } else {
+                onProgress(90, "Menyimpan instrumen.wav...")
+                writeWav16BitStereo(instTmp, outPrimaryL, outPrimaryR, SAMPLE_RATE)
 
-            if (instFile.exists()) instFile.delete()
-            if (vocalFile.exists()) vocalFile.delete()
-            instTmp.renameTo(instFile)
-            vocalTmp.renameTo(vocalFile)
+                onProgress(94, "Menyimpan vokal.wav...")
+                writeWav16BitStereoDiff(vocalTmp, left, right, outPrimaryL, outPrimaryR, SAMPLE_RATE)
+            }
 
-            onProgress(100, "Selesai! Siap bernyanyi.")
-            Result.success(SeparatedTrackResult(cacheKey, instFile, vocalFile, fromCache = false))
+            onProgress(97, "Memindahkan ke Music/$ROOT_KARAOKE_FOLDER/$safeFolder...")
+            val instUri = saveWavToPublicFolder(instTmp, safeFolder, "instrumen.wav")
+            val vocalUri = saveWavToPublicFolder(vocalTmp, safeFolder, "vokal.wav")
+
+            instTmp.delete()
+            vocalTmp.delete()
+
+            onProgress(100, "Selesai! Instrumen & vokal tersimpan.")
+            Result.success(
+                SeparatedTrackResult(
+                    songFolderName = safeFolder,
+                    instrumentalUri = instUri,
+                    vocalUri = vocalUri,
+                    fromCache = false,
+                    detectedAsKaraoke = false
+                )
+            )
         } catch (e: Exception) {
             instTmp.delete()
             vocalTmp.delete()
             Result.failure(e)
         } finally {
             runCatching { ortSession?.close() }
+        }
+    }
+
+    private fun saveWavToPublicFolder(source: File, songFolderName: String, fileName: String): Uri {
+        val relativePath = "${Environment.DIRECTORY_MUSIC}/$ROOT_KARAOKE_FOLDER/$songFolderName"
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            // Hapus versi lama dengan nama persis sama jika sedang proses ulang
+            findPublicAudioUri(songFolderName, fileName)?.let { old ->
+                runCatching { resolver.delete(old, null, null) }
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath)
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Gagal membuat $fileName di MediaStore.")
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(source).use { it.copyTo(out) }
+            }
+            values.clear()
+            values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            uri
+        } else {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                "$ROOT_KARAOKE_FOLDER/$songFolderName"
+            ).apply { if (!exists()) mkdirs() }
+            val dest = File(dir, fileName)
+            source.copyTo(dest, overwrite = true)
+            Uri.fromFile(dest)
+        }
+    }
+
+    private fun findPublicAudioUri(songFolderName: String, fileName: String): Uri? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val targetRel = "${Environment.DIRECTORY_MUSIC}/$ROOT_KARAOKE_FOLDER/$songFolderName/"
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.RELATIVE_PATH
+            )
+            val selection = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} = ?"
+            val args = arrayOf(fileName, targetRel)
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                args,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(0)
+                    Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+                } else null
+            }
+        } else {
+            val f = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                "$ROOT_KARAOKE_FOLDER/$songFolderName/$fileName"
+            )
+            if (f.exists() && f.length() > 44L) Uri.fromFile(f) else null
         }
     }
 
@@ -385,7 +638,8 @@ class VocalSeparatorEngine(private val context: Context) {
         dimT: Int,
         outputLength: Int,
         window: FloatArray,
-        fft: Radix2OrMixedFft
+        fft: Radix2OrMixedFft,
+        compensate: Float
     ): Pair<FloatArray, FloatArray> {
         val half = nFft / 2
         val outL = FloatArray(outputLength)
@@ -432,8 +686,8 @@ class VocalSeparatorEngine(private val context: Context) {
 
         for (i in 0 until outputLength) {
             val norm = if (winSum[i] > 1e-6f) winSum[i] else 1f
-            outL[i] = (outL[i] / norm).coerceIn(-1f, 1f)
-            outR[i] = (outR[i] / norm).coerceIn(-1f, 1f)
+            outL[i] = ((outL[i] / norm) * compensate).coerceIn(-1f, 1f)
+            outR[i] = ((outR[i] / norm) * compensate).coerceIn(-1f, 1f)
         }
         return outL to outR
     }
@@ -448,7 +702,7 @@ class VocalSeparatorEngine(private val context: Context) {
         buffer.put("WAVE".toByteArray(Charsets.US_ASCII))
         buffer.put("fmt ".toByteArray(Charsets.US_ASCII))
         buffer.putInt(16)
-        buffer.putShort(1) // PCM
+        buffer.putShort(1)
         buffer.putShort(CHANNELS.toShort())
         buffer.putInt(sampleRate)
         buffer.putInt(sampleRate * CHANNELS * 2)
@@ -461,10 +715,8 @@ class VocalSeparatorEngine(private val context: Context) {
             out.write(buffer.array())
             val chunk = ByteBuffer.allocate(16 * 1024).order(ByteOrder.LITTLE_ENDIAN)
             for (i in 0 until numSamples) {
-                val sL = (left[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                val sR = (right[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                chunk.putShort(sL)
-                chunk.putShort(sR)
+                chunk.putShort((left[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                chunk.putShort((right[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
                 if (chunk.remaining() < 4) {
                     out.write(chunk.array(), 0, chunk.position())
                     chunk.clear()
@@ -474,19 +726,17 @@ class VocalSeparatorEngine(private val context: Context) {
                 out.write(chunk.array(), 0, chunk.position())
             }
         }
-        // Pastikan ukuran header rapi
-        RandomAccessFile(file, "rw").use { it.length() }
     }
 
     private fun writeWav16BitStereoDiff(
         file: File,
         origL: FloatArray,
         origR: FloatArray,
-        instL: FloatArray,
-        instR: FloatArray,
+        primaryL: FloatArray,
+        primaryR: FloatArray,
         sampleRate: Int
     ) {
-        val numSamples = min(min(origL.size, origR.size), min(instL.size, instR.size))
+        val numSamples = min(min(origL.size, origR.size), min(primaryL.size, primaryR.size))
         val dataSize = numSamples * CHANNELS * 2
         val buffer = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -495,7 +745,7 @@ class VocalSeparatorEngine(private val context: Context) {
         buffer.put("WAVE".toByteArray(Charsets.US_ASCII))
         buffer.put("fmt ".toByteArray(Charsets.US_ASCII))
         buffer.putInt(16)
-        buffer.putShort(1) // PCM
+        buffer.putShort(1)
         buffer.putShort(CHANNELS.toShort())
         buffer.putInt(sampleRate)
         buffer.putInt(sampleRate * CHANNELS * 2)
@@ -508,10 +758,10 @@ class VocalSeparatorEngine(private val context: Context) {
             out.write(buffer.array())
             val chunk = ByteBuffer.allocate(16 * 1024).order(ByteOrder.LITTLE_ENDIAN)
             for (i in 0 until numSamples) {
-                val vL = (origL[i] - instL[i]).coerceIn(-1f, 1f)
-                val vR = (origR[i] - instR[i]).coerceIn(-1f, 1f)
-                chunk.putShort((vL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-                chunk.putShort((vR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                val dL = (origL[i] - primaryL[i]).coerceIn(-1f, 1f)
+                val dR = (origR[i] - primaryR[i]).coerceIn(-1f, 1f)
+                chunk.putShort((dL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                chunk.putShort((dR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
                 if (chunk.remaining() < 4) {
                     out.write(chunk.array(), 0, chunk.position())
                     chunk.clear()
@@ -521,13 +771,8 @@ class VocalSeparatorEngine(private val context: Context) {
                 out.write(chunk.array(), 0, chunk.position())
             }
         }
-        RandomAccessFile(file, "rw").use { it.length() }
     }
 
-    /**
-     * FFT sederhana untuk ukuran umum MDX-Net (termasuk non-power-of-2 seperti 6144 = 3 * 2048).
-     * Berjalan memakai Bluestein chirp-z saat ukuran bukan pangkat 2.
-     */
     private class Radix2OrMixedFft(private val n: Int) {
         private val isPow2 = (n and (n - 1)) == 0
         private val m = nextPow2(n * 2 + 1)
