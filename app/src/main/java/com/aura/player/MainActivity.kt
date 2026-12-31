@@ -296,21 +296,21 @@ fun AuraPlayerRoot(
                 "favorites" -> FavoritesScreen(controller = controller, onBack = { currentScreen = "player" })
                 "history" -> HistoryScreen(controller = controller, onBack = { currentScreen = "player" })
                 "bookmarks" -> BookmarksScreen(controller = controller, onBack = { currentScreen = "player" })
-                "karaoke" -> {
-                    val activeUri = karaokeUri
-                    if (activeUri != null) {
-                        KaraokeStudioScreen(
-                            songTitle = karaokeTitle,
-                            songArtist = karaokeArtist,
-                            sourceUri = activeUri,
-                            lyrics = karaokeLyrics,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            onBack = { currentScreen = "player" }
-                        )
-                    } else {
-                        LaunchedEffect(Unit) { currentScreen = "player" }
-                    }
-                }
+                "karaoke" -> KaraokeStudioScreen(
+                    songTitle = karaokeTitle.ifBlank { "Pilih Lagu Karaoke" },
+                    songArtist = karaokeArtist.ifBlank { "Belum ada lagu dipilih" },
+                    sourceUri = karaokeUri,
+                    lyrics = karaokeLyrics,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onSelectNewFile = { title, artist, uri ->
+                        controller?.pause()
+                        karaokeTitle = title
+                        karaokeArtist = artist
+                        karaokeUri = uri
+                        karaokeLyrics = emptyList()
+                    },
+                    onBack = { currentScreen = "player" }
+                )
                 else -> PlayerScreen(
                     controller = controller,
                     activity = activity,
