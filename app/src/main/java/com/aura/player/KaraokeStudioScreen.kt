@@ -66,7 +66,6 @@ fun KaraokeStudioScreen(
     val sepStatus by KaraokeSeparationService.status.collectAsState()
 
     var selectedModelId by remember { mutableStateOf(KaraokeModelCatalog.DEFAULT_MODEL_ID) }
-    // Selalu null di awal agar user tetap berhenti di Halaman Engine (Fase 1).
     var separatedResult by remember(sourceUri, songTitle) { mutableStateOf<SeparatedTrackResult?>(null) }
     var existingSeparated by remember(sourceUri, songTitle) { mutableStateOf<SeparatedTrackResult?>(null) }
 
@@ -83,7 +82,6 @@ fun KaraokeStudioScreen(
     var exportProgress by remember { mutableIntStateOf(0) }
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
-    // Default false: Rak Efek hanya muncul saat klik ikon garis tiga di pojok kanan atas
     var showEffectsSheet by remember { mutableStateOf(false) }
     var showInternalPicker by remember { mutableStateOf(false) }
 
@@ -398,9 +396,6 @@ fun KaraokeStudioScreen(
         ) {
             val activeSep = separatedResult
             if (activeSep == null) {
-                // =====================================================
-                // FASE 1: HALAMAN ENGINE (PILIH FILE + KONFIRMASI + AI)
-                // =====================================================
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -681,9 +676,6 @@ fun KaraokeStudioScreen(
                     Spacer(Modifier.height(16.dp))
                 }
             } else {
-                // =====================================================
-                // FASE 2: PANGGUNG KARAOKE (LIRIK PENUH & BERSIH)
-                // =====================================================
                 val listState = rememberLazyListState()
                 val activeLyricIdx = remember(currentPosMs, lyrics) {
                     lyrics.indexOfLast { it.timeMs <= currentPosMs }.coerceAtLeast(0)
@@ -909,7 +901,7 @@ fun KaraokeStudioScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
@@ -921,7 +913,7 @@ fun KaraokeStudioScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Rak Efek Vokal",
+                        "Rak Efek Vokal Studio",
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -966,6 +958,7 @@ fun KaraokeStudioScreen(
                     }
                 }
 
+                RackSectionTitle("Mic & Peredam Noise", accentColor)
                 CompactSlider("Pre-Amp Boost Mic: +${effects.micPreAmpDb.toInt()} dB", effects.micPreAmpDb, 0f..18f, accentColor) {
                     effects = effects.copy(micPreAmpDb = it)
                 }
@@ -975,22 +968,45 @@ fun KaraokeStudioScreen(
                 CompactSlider("Peredam Noise: ${(effects.noiseReduction * 100).toInt()}%", effects.noiseReduction, 0f..1f, accentColor) {
                     effects = effects.copy(noiseReduction = it)
                 }
-                CompactSlider("Volume Musik: ${(effects.musicVolume * 100).toInt()}%", effects.musicVolume, 0f..1f, accentColor) {
-                    effects = effects.copy(musicVolume = it)
+
+                RackSectionTitle("Vocal Chain Pro (EQ • Comp • De-Esser)", accentColor)
+                CompactSlider("Low-Cut (Buang Dengung): ${effects.eqLowCutHz.toInt()} Hz", effects.eqLowCutHz, 60f..180f, accentColor) {
+                    activePreset = VocalPreset.CUSTOM
+                    effects = effects.copy(eqLowCutHz = it)
                 }
-                if (separatedResult?.vocalUri != null) {
-                    CompactSlider(
-                        "Guide Vocal (Bantu): ${if (effects.guideVocalVolume <= 0.005f) "MATI (0%)" else "${(effects.guideVocalVolume * 100).toInt()}%"}",
-                        effects.guideVocalVolume,
-                        0f..1f,
-                        accentColor
-                    ) {
-                        effects = effects.copy(guideVocalVolume = if (it < 0.01f) 0f else it)
-                    }
+                CompactSlider("Warmth 300 Hz: ${formatDb(effects.eqWarmthCutDb)}", effects.eqWarmthCutDb, -6f..6f, accentColor) {
+                    activePreset = VocalPreset.CUSTOM
+                    effects = effects.copy(eqWarmthCutDb = it)
                 }
-                CompactSlider("Nada / Key: ${if (effects.pitchSemitones > 0) "+" else ""}${effects.pitchSemitones}", effects.pitchSemitones.toFloat(), -6f..6f, accentColor) {
-                    effects = effects.copy(pitchSemitones = it.toInt())
+                CompactSlider("Clarity 3.8 kHz: ${formatDb(effects.eqPresenceDb)}", effects.eqPresenceDb, -6f..6f, accentColor) {
+                    activePreset = VocalPreset.CUSTOM
+                    effects = effects.copy(eqPresenceDb = it)
                 }
+                CompactSlider("Air / Jernih 10 kHz: ${formatDb(effects.eqAirDb)}", effects.eqAirDb, -6f..6f, accentColor) {
+                    activePreset = VocalPreset.CUSTOM
+                    effects = effects.copy(eqAirDb = it)
+                }
+                CompactSlider("Vocal Compressor: ${(effects.compressorAmount * 100).toInt()}%", effects.compressorAmount, 0f..1f, accentColor) {
+                    activePreset = VocalPreset.CUSTOM
+                    effects = effects.copy(compressorAmount = it)
+                }
+                CompactSlider("De-Esser (Redam Desis S): ${(effects.deEsserAmount * 100).toInt()}%", effects.deEsserAmount, 0f..1f, accentColor) {
+                    activePreset = VocalPreset.CUSTOM
+                    effects = effects.copy(deEsserAmount = it)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Master Limiter (Anti Pecah)", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                    Switch(
+                        checked = effects.masterLimiterEnabled,
+                        onCheckedChange = { effects = effects.copy(masterLimiterEnabled = it) }
+                    )
+                }
+
+                RackSectionTitle("Ruang & Gema", accentColor)
                 CompactSlider("Echo Mix: ${(effects.echoMix * 100).toInt()}%", effects.echoMix, 0f..1f, accentColor) {
                     activePreset = VocalPreset.CUSTOM
                     effects = effects.copy(echoMix = it)
@@ -1010,6 +1026,24 @@ fun KaraokeStudioScreen(
                 CompactSlider("Redaman Gema: ${(effects.reverbDamping * 100).toInt()}%", effects.reverbDamping, 0.05f..0.9f, accentColor) {
                     activePreset = VocalPreset.CUSTOM
                     effects = effects.copy(reverbDamping = it)
+                }
+
+                RackSectionTitle("Musik & Sinkronisasi", accentColor)
+                CompactSlider("Volume Musik: ${(effects.musicVolume * 100).toInt()}%", effects.musicVolume, 0f..1f, accentColor) {
+                    effects = effects.copy(musicVolume = it)
+                }
+                if (separatedResult?.vocalUri != null) {
+                    CompactSlider(
+                        "Guide Vocal (Bantu): ${if (effects.guideVocalVolume <= 0.005f) "MATI (0%)" else "${(effects.guideVocalVolume * 100).toInt()}%"}",
+                        effects.guideVocalVolume,
+                        0f..1f,
+                        accentColor
+                    ) {
+                        effects = effects.copy(guideVocalVolume = if (it < 0.01f) 0f else it)
+                    }
+                }
+                CompactSlider("Nada / Key: ${if (effects.pitchSemitones > 0) "+" else ""}${effects.pitchSemitones}", effects.pitchSemitones.toFloat(), -6f..6f, accentColor) {
+                    effects = effects.copy(pitchSemitones = it.toInt())
                 }
                 if (hasRecording) {
                     CompactSlider("Offset Mic (Sinkron): ${effects.micOffsetMs} ms", effects.micOffsetMs.toFloat(), -500f..500f, accentColor) {
@@ -1084,6 +1118,20 @@ fun KaraokeStudioScreen(
 }
 
 @Composable
+private fun RackSectionTitle(title: String, accentColor: Color) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = title,
+            color = accentColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
 private fun CompactSlider(
     label: String,
     value: Float,
@@ -1101,4 +1149,10 @@ private fun CompactSlider(
             colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
         )
     }
+}
+
+private fun formatDb(db: Float): String {
+    val rounded = kotlin.math.round(db * 2f) / 2f
+    val sign = if (rounded > 0f) "+" else ""
+    return "$sign${rounded} dB"
 }
