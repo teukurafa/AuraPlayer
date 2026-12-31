@@ -209,6 +209,26 @@ class VocalSeparatorEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Buffer primitif pengganti ArrayList<Float> untuk mencegah boxing objek Float
+     * dan mengurangi penggunaan memori hingga ~5x lebih hemat.
+     */
+    private class FloatList(initialCapacity: Int = 65536) {
+        private var data = FloatArray(initialCapacity.coerceAtLeast(1024))
+        var size: Int = 0
+            private set
+
+        fun add(value: Float) {
+            if (size >= data.size) {
+                val grow = (data.size / 2).coerceIn(65536, 1_000_000)
+                data = data.copyOf(data.size + grow)
+            }
+            data[size++] = value
+        }
+
+        fun toFloatArray(): FloatArray = if (size == data.size) data else data.copyOf(size)
+    }
+
     private fun decodeToStereoFloat(uri: Uri): Triple<FloatArray, FloatArray, Int> {
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
@@ -235,8 +255,8 @@ class VocalSeparatorEngine(private val context: Context) {
         codec.configure(format, null, null, 0)
         codec.start()
 
-        val pcmL = ArrayList<Float>(sampleRate * 60)
-        val pcmR = ArrayList<Float>(sampleRate * 60)
+        val pcmL = FloatList(sampleRate * 30)
+        val pcmR = FloatList(sampleRate * 30)
         val info = MediaCodec.BufferInfo()
         var sawInputEOS = false
         var sawOutputEOS = false
@@ -465,8 +485,6 @@ class VocalSeparatorEngine(private val context: Context) {
         private val m = nextPow2(n * 2 + 1)
         private val cosTable = if (isPow2) FloatArray(n / 2) else FloatArray(n)
         private val sinTable = if (isPow2) FloatArray(n / 2) else FloatArray(n)
-        private val bluesteinCos = if (isPow2) null else FloatArray(m)
-        private val bluesteinSin = if (isPow2) null else FloatArray(m)
 
         init {
             if (isPow2) {
