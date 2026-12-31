@@ -66,13 +66,11 @@ fun KaraokeStudioScreen(
     val sepStatus by KaraokeSeparationService.status.collectAsState()
 
     var selectedModelId by remember { mutableStateOf(KaraokeModelCatalog.DEFAULT_MODEL_ID) }
-    var separatedResult by remember(sourceUri, songTitle) {
-        mutableStateOf(
-            if (sourceUri != null && songTitle.isNotBlank()) {
-                separatorEngine.findExistingSeparatedTrack(songTitle)
-            } else null
-        )
-    }
+    // Hasil yang sedang aktif dipakai di Panggung Karaoke (Fase 2).
+    // Sengaja selalu null di awal agar user tetap berhenti di Halaman Engine (Fase 1).
+    var separatedResult by remember(sourceUri, songTitle) { mutableStateOf<SeparatedTrackResult?>(null) }
+    // Hasil pemisahan lama jika ditemukan di folder Music/AuraPlayer_Karaoke/
+    var existingSeparated by remember(sourceUri, songTitle) { mutableStateOf<SeparatedTrackResult?>(null) }
 
     var isCheckingKaraoke by remember { mutableStateOf(false) }
     var isDetectedKaraoke by remember(sourceUri, songTitle) { mutableStateOf(false) }
@@ -165,7 +163,6 @@ fun KaraokeStudioScreen(
             instPlayer.seekTo(0L)
             instPlayer.play()
             isPlaying = true
-            // Guide vocal hanya ikut berputar jika volumenya benar-benar > 0%
             syncGuideVocalState(0L)
         } else {
             Toast.makeText(context, "Gagal mengaktifkan mikrofon.", Toast.LENGTH_SHORT).show()
@@ -273,27 +270,37 @@ fun KaraokeStudioScreen(
         }
     }
 
+    // Setelah pemisahan AI baru selesai -> langsung masuk Panggung Karaoke
     LaunchedEffect(sepStatus) {
         val current = sepStatus
         if (current is SeparationStatus.Completed && current.songTitle == songTitle) {
+            existingSeparated = current.result
             separatedResult = current.result
             effects = effects.copy(musicVolume = 0.72f, guideVocalVolume = 0.0f)
             KaraokeSeparationService.resetStatus()
         }
     }
 
+    // Saat file baru dipilih: tetap di Halaman Engine (separatedResult = null),
+    // lalu tampilkan pilihan jika sudah ada hasil pemisahan atau terdeteksi tanpa vokal.
     LaunchedEffect(sourceUri, songTitle) {
-        val target = sourceUri ?: return@LaunchedEffect
+        val target = sourceUri ?: run {
+            existingSeparated = null
+            separatedResult = null
+            isDetectedKaraoke = false
+            return@LaunchedEffect
+        }
         if (songTitle.isBlank()) return@LaunchedEffect
 
+        separatedResult = null
         val existing = separatorEngine.findExistingSeparatedTrack(songTitle)
         if (existing != null) {
-            separatedResult = existing
+            existingSeparated = existing
             isDetectedKaraoke = false
             return@LaunchedEffect
         }
 
-        separatedResult = null
+        existingSeparated = null
         isCheckingKaraoke = true
         isDetectedKaraoke = separatorEngine.detectIfAlreadyKaraoke(target, songTitle)
         isCheckingKaraoke = false
@@ -314,7 +321,6 @@ fun KaraokeStudioScreen(
         vocalPlayer.pause()
     }
 
-    // Terapkan volume, Pre-Amp, Pitch (Key), Noise Reduction, dan Guide Vocal tegas
     LaunchedEffect(effects, isPlaying) {
         micRecorder.updateLiveSettings(effects)
         instPlayer.volume = effects.musicVolume
@@ -350,11 +356,17 @@ fun KaraokeStudioScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0B0E14)),
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (isRecording) micRecorder.stop()
-                        instPlayer.pause()
-                        vocalPlayer.pause()
-                        micPreviewPlayer.pause()
-                        onBack()
+                        if (separatedResult != null) {
+                            // Jika sedang di Panggung Karaoke, kembali ke Halaman Engine dulu
+                            resetAllToStart(showToast = false)
+                            separatedResult = null
+                        } else {
+                            if (isRecording) micRecorder.stop()
+                            instPlayer.pause()
+                            vocalPlayer.pause()
+                            micPreviewPlayer.pause()
+                            onBack()
+                        }
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
                     }
@@ -396,6 +408,9 @@ fun KaraokeStudioScreen(
         ) {
             val activeSep = separatedResult
             if (activeSep == null) {
+                // =====================================================
+                // FASE 1: HALAMAN ENGINE (PILIH FILE + KONFIRMASI + AI)
+                // =====================================================
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -450,7 +465,9 @@ fun KaraokeStudioScreen(
                         }
                     }
 
-                    if (isDetectedKaraoke && sourceUri != null) {
+                    // KARTU 1: Sudah ada hasil pemisahan tersimpan -> User yang memilih
+                    val savedSep = existingSeparated
+                    if (savedSep != null) {
                         Surface(
                             color = Color(0xFF0E2A22),
                             shape = RoundedCornerShape(14.dp),
@@ -461,13 +478,53 @@ fun KaraokeStudioScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    "File terdeteksi sudah Karaoke / Instrumental!",
+                                    "File ini sudah pernah dipisahkan vokalnya!",
                                     color = Color(0xFF4ADE80),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
                                 Text(
-                                    "Anda tidak perlu menunggu pemisahan vokal AI. Langsung masuk ke Panggung Karaoke sekarang.",
+                                    "Anda bisa langsung masuk ke Panggung Karaoke memakai hasil sebelumnya, atau pilih mesin AI yang lebih kuat di bawah lalu pisahkan ulang.",
+                                    color = Color(0xFFCBD5E1),
+                                    fontSize = 12.sp
+                                )
+                                Button(
+                                    onClick = {
+                                        separatedResult = savedSep
+                                        effects = effects.copy(musicVolume = 0.72f, guideVocalVolume = 0f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF22C55E),
+                                        contentColor = Color(0xFF081018)
+                                    )
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Langsung ke Karaoke", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else if (isDetectedKaraoke && sourceUri != null) {
+                        // KARTU 2: File mentah terdeteksi sudah tidak ada vokalnya -> User yang memilih
+                        Surface(
+                            color = Color(0xFF0E2A22),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "File terdeteksi sudah Karaoke / Tanpa Vokal!",
+                                    color = Color(0xFF4ADE80),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    "Anda bisa langsung masuk ke Panggung Karaoke tanpa menunggu AI, atau tetap jalankan pemisahan suara dengan mesin di bawah.",
                                     color = Color(0xFFCBD5E1),
                                     fontSize = 12.sp
                                 )
@@ -491,7 +548,7 @@ fun KaraokeStudioScreen(
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Langsung Karaoke (Tanpa AI)", fontWeight = FontWeight.Bold)
+                                    Text("Langsung ke Karaoke (Tanpa AI)", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -511,7 +568,7 @@ fun KaraokeStudioScreen(
                                 Icon(Icons.Default.AudioFile, contentDescription = null, tint = accentColor, modifier = Modifier.size(36.dp))
                                 Text("Belum ada file audio dipilih", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 Text(
-                                    "Hasil pemisahan akan disimpan rapi di:\nMusic/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/<Judul Lagu>/\n(instrumen.wav & vokal.wav)",
+                                    "Pilih lagu dari Pustaka atau File Manager.\nHasil pemisahan disimpan rapi di:\nMusic/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/<Judul Lagu>/",
                                     color = Color(0xFF94A3B8),
                                     fontSize = 12.sp,
                                     textAlign = TextAlign.Center
@@ -522,7 +579,7 @@ fun KaraokeStudioScreen(
 
                     Text("Pilih Mesin Pemisah Vokal AI", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "Setiap lagu disimpan di folder sendiri (instrumen.wav & vokal.wav) agar bisa dipakai ulang tanpa menunggu AI lagi.",
+                        "Setiap lagu disimpan di folder sendiri (instrumen.wav & vokal.wav) agar bisa dipakai ulang atau dipisahkan ulang kapan saja.",
                         color = Color(0xFF94A3B8),
                         fontSize = 12.sp
                     )
@@ -625,6 +682,7 @@ fun KaraokeStudioScreen(
                             Text(
                                 when {
                                     sourceUri == null -> "Pilih File Audio Dulu"
+                                    existingSeparated != null -> "Pisahkan Ulang dengan AI"
                                     isDetectedKaraoke -> "Tetap Pisahkan dengan AI"
                                     else -> "Mulai Pisahkan Vokal"
                                 },
@@ -635,6 +693,9 @@ fun KaraokeStudioScreen(
                     Spacer(Modifier.height(16.dp))
                 }
             } else {
+                // =====================================================
+                // FASE 2: PANGGUNG KARAOKE + RAK EFEK REAL-TIME
+                // =====================================================
                 val listState = rememberLazyListState()
                 val activeLyricIdx = remember(currentPosMs, lyrics) {
                     lyrics.indexOfLast { it.timeMs <= currentPosMs }.coerceAtLeast(0)
