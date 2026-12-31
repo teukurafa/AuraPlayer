@@ -24,6 +24,11 @@ object OboeBridge {
         runCatching { nativeStop() }
     }
 
+    fun getPeakLevel(): Float {
+        if (!isAvailable) return 0f
+        return runCatching { nativeGetPeakLevel() }.getOrDefault(0f)
+    }
+
     fun updateParams(
         gain: Float,
         eqLowCutHz: Float,
@@ -63,6 +68,7 @@ object OboeBridge {
 
     private external fun nativeStart(sampleRate: Int): Boolean
     private external fun nativeStop()
+    private external fun nativeGetPeakLevel(): Float
     private external fun nativeUpdateParams(
         gain: Float,
         eqLowCutHz: Float,
