@@ -217,7 +217,7 @@ class StereoPitchShifter(sampleRate: Int, semitones: Int) {
 }
 
 /**
- * Rantai DSP Vokal Studio (dipakai bersama oleh MicRecorder Live ON & KaraokeAudioMixer Ekspor):
+ * Rantai DSP Vokal Studio (dipakai oleh KaraokeAudioMixer Ekspor & jalur fallback Kotlin):
  * Low-Cut Biquad -> Warmth Cut (300 Hz) -> Presence (3.8 kHz) -> Air Shelf (10 kHz)
  * -> Dynamic De-Esser (6.5 kHz) -> Soft-Knee Vocal Compressor (auto makeup gain).
  */
@@ -415,7 +415,7 @@ class MasterPeakLimiter(sampleRate: Int, private val ceiling: Float = 0.96f) {
 /**
  * Merekam vokal bersih (1x gain) ke file WAV dengan High-Pass Filter ringan (~85 Hz)
  * dan Soft Expander halus.
- * Untuk Live Monitor ON, mencoba Google Oboe (C++/NDK low-latency) terlebih dahulu,
+ * Untuk Live Monitor ON, mencoba Google Oboe (C++/NDK low-latency Full DSP) terlebih dahulu,
  * dan otomatis fallback ke AudioTrack + StudioVocalChain Kotlin jika Oboe ditolak perangkat.
  */
 class MicRecorder {
@@ -439,6 +439,25 @@ class MicRecorder {
         }
     }
 
+    private fun pushParamsToOboe(cfg: VocalEffectSettings, enabled: Boolean) {
+        OboeBridge.updateParams(
+            gain = cfg.totalMicGain(),
+            eqLowCutHz = cfg.eqLowCutHz,
+            eqWarmthCutDb = cfg.eqWarmthCutDb,
+            eqPresenceDb = cfg.eqPresenceDb,
+            eqAirDb = cfg.eqAirDb,
+            compressorAmount = cfg.compressorAmount,
+            deEsserAmount = cfg.deEsserAmount,
+            masterLimiterEnabled = cfg.masterLimiterEnabled,
+            echoMix = cfg.echoMix,
+            echoDelayMs = cfg.echoDelayMs,
+            reverbMix = cfg.reverbMix,
+            reverbRoomSize = cfg.reverbRoomSize,
+            reverbDamping = cfg.reverbDamping,
+            monitorEnabled = enabled
+        )
+    }
+
     private fun syncOboeState(cfg: VocalEffectSettings) {
         if (!OboeBridge.isAvailable) return
         if (cfg.liveMonitorEnabled) {
@@ -446,20 +465,10 @@ class MicRecorder {
                 useOboeMonitor = OboeBridge.start(SAMPLE_RATE)
             }
             if (useOboeMonitor) {
-                OboeBridge.updateParams(
-                    gain = cfg.totalMicGain(),
-                    echoMix = cfg.echoMix,
-                    echoDelayMs = cfg.echoDelayMs,
-                    monitorEnabled = true
-                )
+                pushParamsToOboe(cfg, true)
             }
         } else if (useOboeMonitor) {
-            OboeBridge.updateParams(
-                gain = cfg.totalMicGain(),
-                echoMix = cfg.echoMix,
-                echoDelayMs = cfg.echoDelayMs,
-                monitorEnabled = false
-            )
+            pushParamsToOboe(cfg, false)
             OboeBridge.stop()
             useOboeMonitor = false
         }
@@ -538,7 +547,7 @@ class MicRecorder {
         }
         runCatching { track?.play() }
 
-        // Aktifkan Oboe Live Monitor jika Live ON sejak awal perekaman
+        // Aktifkan Oboe Live Monitor Full DSP jika Live ON sejak awal perekaman
         useOboeMonitor = false
         if (initialSettings.liveMonitorEnabled) {
             syncOboeState(initialSettings)
