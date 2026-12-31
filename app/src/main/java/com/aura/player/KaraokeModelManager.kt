@@ -23,7 +23,12 @@ data class KaraokeModelSpec(
     val approxSizeMb: Float,
     val downloadUrl: String,
     val fallbackUrl: String? = null,
-    val isRecommended: Boolean = false
+    val isRecommended: Boolean = false,
+    val dimF: Int,
+    val dimT: Int,
+    val nFft: Int,
+    val compensate: Float,
+    val outputsVocal: Boolean // true = output ONNX adalah Vokal; false = output ONNX adalah Instrumen
 )
 
 sealed class ModelDownloadState {
@@ -49,7 +54,12 @@ object KaraokeModelCatalog {
             description = "Paling ringan dan cepat diproses di HP spesifikasi standar.",
             fileName = "UVR_MDXNET_3_9662.onnx",
             approxSizeMb = 28.0f,
-            downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_3_9662.onnx"
+            downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_3_9662.onnx",
+            dimF = 2048,
+            dimT = 512,
+            nFft = 6144,
+            compensate = 1.035f,
+            outputsVocal = true
         ),
         KaraokeModelSpec(
             id = "kara_2",
@@ -59,7 +69,12 @@ object KaraokeModelCatalog {
             fileName = "UVR_MDXNET_KARA_2.onnx",
             approxSizeMb = 52.8f,
             downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA_2.onnx",
-            fallbackUrl = "https://huggingface.co/notabilia/uvr5-models/resolve/main/UVR_MDXNET_KARA_2.onnx"
+            fallbackUrl = "https://huggingface.co/notabilia/uvr5-models/resolve/main/UVR_MDXNET_KARA_2.onnx",
+            dimF = 2048,
+            dimT = 256,
+            nFft = 5120,
+            compensate = 1.035f,
+            outputsVocal = false
         ),
         KaraokeModelSpec(
             id = "inst_hq_4",
@@ -68,7 +83,12 @@ object KaraokeModelCatalog {
             description = "Karakter instrumen rapat dan tebal, cocok untuk pop, rock, & akustik.",
             fileName = "UVR-MDX-NET-Inst_HQ_4.onnx",
             approxSizeMb = 56.3f,
-            downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx"
+            downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
+            dimF = 2560,
+            dimT = 256,
+            nFft = 5120,
+            compensate = 1.019f,
+            outputsVocal = false
         ),
         KaraokeModelSpec(
             id = "inst_hq_3",
@@ -79,7 +99,12 @@ object KaraokeModelCatalog {
             approxSizeMb = 63.7f,
             downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
             fallbackUrl = "https://huggingface.co/Blane187/all_public_uvr_models/resolve/main/UVR-MDX-NET-Inst_HQ_3.onnx",
-            isRecommended = true
+            isRecommended = true,
+            dimF = 3072,
+            dimT = 256,
+            nFft = 7680,
+            compensate = 1.021f,
+            outputsVocal = false
         )
     )
 
@@ -101,7 +126,6 @@ class KaraokeModelManager(context: Context) {
 
     fun isModelDownloaded(spec: KaraokeModelSpec): Boolean {
         val file = getModelFile(spec)
-        // Minimal 1 MB agar file kosong/rusak tidak dianggap valid
         return file.exists() && file.length() > 1_048_576L
     }
 
