@@ -8,7 +8,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -69,13 +68,13 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
 }
 
 /**
- * Merekam vokal mentah (dry) ke file WAV dengan NoiseSuppressor, High-Pass Filter, dan Noise Gate
- * untuk mencegah noise seperti hujan rintik halus.
+ * Merekam vokal mentah (dry) ke file WAV tanpa pemotongan Noise Gate / NoiseSuppressor
+ * agar suara dari headset kabel maupun mic HP tetap utuh, dengan High-Pass Filter ringan
+ * khusus pada jalur Live Monitoring.
  */
 class MicRecorder {
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
-    private var noiseSuppressor: NoiseSuppressor? = null
     private var recordingThread: Thread? = null
 
     @Volatile private var isRecording = false
@@ -84,7 +83,6 @@ class MicRecorder {
     companion object {
         const val SAMPLE_RATE = 44100
         private val tanhNorm = tanh(1.15f)
-        private const val GATE_THRESHOLD = 0.014f // redam hiss/noise ruangan pelan
     }
 
     fun updateLiveSettings(settings: VocalEffectSettings) {
@@ -101,24 +99,31 @@ class MicRecorder {
         val minInBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, inChannelConfig, encoding)
             .coerceAtLeast(4096)
 
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE,
-            inChannelConfig,
-            encoding,
-            minInBuf * 2
+        // Prioritaskan MIC biasa agar paling kompatibel dengan headset kabel
+        val sourcesToTry = intArrayOf(
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.DEFAULT
         )
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            return false
-        }
 
-        // Aktifkan Noise Suppressor bawaan perangkat jika tersedia
-        noiseSuppressor = runCatching {
-            if (NoiseSuppressor.isAvailable()) {
-                NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
-            } else null
-        }.getOrNull()
+        var recorder: AudioRecord? = null
+        for (src in sourcesToTry) {
+            val candidate = runCatching {
+                AudioRecord(
+                    src,
+                    SAMPLE_RATE,
+                    inChannelConfig,
+                    encoding,
+                    minInBuf * 2
+                )
+            }.getOrNull()
+            if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                recorder = candidate
+                break
+            } else {
+                candidate?.release()
+            }
+        }
+        if (recorder == null) return false
 
         val outChannelConfig = AudioFormat.CHANNEL_OUT_STEREO
         val minOutBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, outChannelConfig, encoding)
@@ -152,7 +157,10 @@ class MicRecorder {
         audioTrack = track
         isRecording = true
 
-        recorder.startRecording()
+        runCatching { recorder.startRecording() }.onFailure {
+            stop()
+            return false
+        }
         runCatching { track?.play() }
 
         recordingThread = Thread {
@@ -161,11 +169,10 @@ class MicRecorder {
             val dryBytes = ByteArray(frameSamples * 2)
             val wetStereoShorts = ShortArray(frameSamples * 2)
 
-            // High-Pass filter ~95 Hz untuk membuang dengung/rumble rendah
-            val hpAlpha = (1.0 / (1.0 + (2.0 * Math.PI * 95.0 / SAMPLE_RATE))).toFloat()
+            // High-Pass filter ringan (~80 Hz) khusus jalur Live Monitor
+            val hpAlpha = (1.0 / (1.0 + (2.0 * Math.PI * 80.0 / SAMPLE_RATE))).toFloat()
             var hpPrevIn = 0f
             var hpPrevOut = 0f
-            var gateEnv = 0f
 
             // State DSP real-time (Echo & Reverb)
             val combTunings = intArrayOf(1116, 1277, 1422)
@@ -183,7 +190,6 @@ class MicRecorder {
 
             var totalAudioBytes = 0L
             FileOutputStream(outputFile).use { out ->
-                // Placeholder header WAV 44 byte
                 out.write(ByteArray(44))
                 while (isRecording) {
                     val readCount = recorder.read(readShorts, 0, frameSamples)
@@ -202,25 +208,18 @@ class MicRecorder {
 
                     var bIdx = 0
                     for (i in 0 until readCount) {
-                        val rawSample = readShorts[i] / 32768f
+                        val rawShort = readShorts[i]
+                        // 1. Simpan sinyal PCM asli dari mic tanpa dipotong Noise Gate
+                        val s = rawShort.toInt()
+                        dryBytes[bIdx++] = (s and 0xFF).toByte()
+                        dryBytes[bIdx++] = ((s shr 8) and 0xFF).toByte()
 
-                        // High-pass filter + smooth noise gate agar suara hujan rintik/hiss hilang
-                        hpPrevOut = hpAlpha * (hpPrevOut + rawSample - hpPrevIn)
-                        hpPrevIn = rawSample
-                        val absVal = abs(hpPrevOut)
-                        val targetGate = if (absVal >= GATE_THRESHOLD) 1f else 0f
-                        val coeff = if (targetGate > gateEnv) 0.15f else 0.0025f
-                        gateEnv += (targetGate - gateEnv) * coeff
-                        val cleanDry = hpPrevOut * gateEnv
-
-                        // 1. Simpan suara bersih (dry) untuk preview & Post-Edit
-                        val cleanShort = (cleanDry * 32767f).toInt().coerceIn(-32768, 32767)
-                        dryBytes[bIdx++] = (cleanShort and 0xFF).toByte()
-                        dryBytes[bIdx++] = ((cleanShort shr 8) and 0xFF).toByte()
-
-                        // 2. Live DSP Monitoring (hanya jika Live Monitor dinyalakan)
+                        // 2. Live DSP Monitoring (hanya jika Live ON)
                         if (doMonitor) {
-                            val dry = cleanDry * cfg.micVolume
+                            val rawFloat = rawShort / 32768f
+                            hpPrevOut = hpAlpha * (hpPrevOut + rawFloat - hpPrevIn)
+                            hpPrevIn = rawFloat
+                            val dry = hpPrevOut * cfg.micVolume
                             var vL = dry
                             var vR = dry
 
@@ -293,8 +292,6 @@ class MicRecorder {
             recordingThread?.join(1500L)
         } catch (_: InterruptedException) {}
         recordingThread = null
-        runCatching { noiseSuppressor?.release() }
-        noiseSuppressor = null
         runCatching { audioRecord?.stop() }
         runCatching { audioRecord?.release() }
         audioRecord = null
