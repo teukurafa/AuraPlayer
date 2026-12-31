@@ -32,6 +32,11 @@
             </intent-filter>
         </service>
 
+        <service
+    android:name=".KaraokeSeparationService"
+    android:foregroundServiceType="mediaPlayback"
+    android:exported="false" />
+
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">
