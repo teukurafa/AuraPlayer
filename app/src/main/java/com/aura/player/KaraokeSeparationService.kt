@@ -111,7 +111,6 @@ class KaraokeSeparationService : Service() {
                     val modelManager = KaraokeModelManager(this@KaraokeSeparationService)
                     val spec = KaraokeModelCatalog.getById(modelId)
 
-                    // Pastikan model sudah tersedia; jika belum, unduh otomatis
                     val modelFile = if (modelManager.isModelDownloaded(spec)) {
                         modelManager.getModelFile(spec)
                     } else {
@@ -130,7 +129,12 @@ class KaraokeSeparationService : Service() {
                     }
 
                     val engine = VocalSeparatorEngine(this@KaraokeSeparationService)
-                    val result = engine.separate(uri, modelFile, modelId) { pct, stage ->
+                    val result = engine.separate(
+                        sourceUri = uri,
+                        songTitle = title,
+                        modelFile = modelFile,
+                        spec = spec
+                    ) { pct, stage ->
                         _status.value = SeparationStatus.Running(title, pct, stage)
                         updateNotification(title, pct, stage)
                     }
