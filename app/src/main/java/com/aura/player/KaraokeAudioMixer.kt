@@ -7,6 +7,10 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -38,6 +42,15 @@ data class KaraokeLyricLine(
     val text: String
 )
 
+enum class ExportAudioFormat(
+    val label: String,
+    val extension: String,
+    val mimeType: String
+) {
+    M4A_320("M4A (AAC 320 kbps)", "m4a", "audio/mp4"),
+    WAV_LOSSLESS("WAV (Lossless)", "wav", "audio/wav")
+}
+
 data class VocalEffectSettings(
     val pitchSemitones: Int = 0,         // -6 .. +6
     val musicVolume: Float = 0.72f,      // 0f .. 1f (patokan emas ~72%)
@@ -60,7 +73,9 @@ data class VocalEffectSettings(
     val reverbRoomSize: Float = 0.50f,   // 0.1f .. 0.95f
     val reverbDamping: Float = 0.38f,    // 0.05f .. 0.9f
     val micOffsetMs: Int = 0,            // -500 .. +500 ms (koreksi delay Bluetooth)
-    val liveMonitorEnabled: Boolean = false
+    val liveMonitorEnabled: Boolean = false,
+    // --- Tahap 2: Format Ekspor ---
+    val exportFormat: ExportAudioFormat = ExportAudioFormat.M4A_320
 ) {
     fun totalMicGain(): Float {
         val preAmp = 10.0.pow(micPreAmpDb.coerceIn(0f, 18f) / 20.0).toFloat()
@@ -145,6 +160,61 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
         "Custom",
         { it }
     )
+}
+
+/**
+ * Stereo Pitch Shifter (dual overlapping Hann-windowed ring-buffer delay line).
+ * Mempertahankan durasi/tempo lagu sambil menggeser nada (-6 .. +6 semitone).
+ */
+class StereoPitchShifter(sampleRate: Int, semitones: Int) {
+    private val pitchFactor = 2.0.pow(semitones / 12.0).toFloat()
+    private val windowSize = max(512, (sampleRate * 0.048f).toInt()) // ~48 ms
+    private val bufSize = windowSize * 2
+    private val bufL = FloatArray(bufSize)
+    private val bufR = FloatArray(bufSize)
+    private var writeIdx = 0
+    private var phase = 0.0f
+    private val phaseStep = (1.0f - pitchFactor) / windowSize.toFloat()
+
+    fun processStereo(inL: Float, inR: Float): Pair<Float, Float> {
+        if (pitchFactor == 1.0f) return inL to inR
+
+        bufL[writeIdx] = inL
+        bufR[writeIdx] = inR
+
+        // Dua read-head berjarak setengah window untuk crossfade mulus
+        var p1 = phase
+        var p2 = phase + 0.5f
+        if (p2 >= 1.0f) p2 -= 1.0f
+
+        val d1 = p1 * windowSize
+        val d2 = p2 * windowSize
+
+        val w1 = 0.5f * (1.0f - cos((2.0 * PI * p1).toFloat()))
+        val w2 = 0.5f * (1.0f - cos((2.0 * PI * p2).toFloat()))
+
+        val outL = readInterp(bufL, d1) * w1 + readInterp(bufL, d2) * w2
+        val outR = readInterp(bufR, d1) * w1 + readInterp(bufR, d2) * w2
+
+        writeIdx++
+        if (writeIdx >= bufSize) writeIdx = 0
+
+        phase += phaseStep
+        while (phase >= 1.0f) phase -= 1.0f
+        while (phase < 0.0f) phase += 1.0f
+
+        return outL to outR
+    }
+
+    private fun readInterp(buf: FloatArray, delaySamples: Float): Float {
+        var readPos = writeIdx - delaySamples
+        while (readPos < 0f) readPos += bufSize
+        while (readPos >= bufSize) readPos -= bufSize
+        val idx0 = readPos.toInt()
+        val idx1 = if (idx0 + 1 >= bufSize) 0 else idx0 + 1
+        val frac = readPos - idx0
+        return buf[idx0] * (1f - frac) + buf[idx1] * frac
+    }
 }
 
 /**
@@ -236,7 +306,6 @@ class StudioVocalChain(private val sampleRate: Int) {
     private var lastPresence = Float.NaN
     private var lastAir = Float.NaN
 
-    // Envelope follower untuk De-Esser & Compressor
     private var sibEnv = 0f
     private var compEnv = 0f
     private val sibAttack = exp(-1.0 / (sampleRate * 0.002)).toFloat()
@@ -288,7 +357,7 @@ class StudioVocalChain(private val sampleRate: Int) {
             } else {
                 sibRelease * sibEnv + (1f - sibRelease) * sibAbs
             }
-            val sibThreshold = 0.09f - deEss * 0.055f // 0.09 -> 0.035
+            val sibThreshold = 0.09f - deEss * 0.055f
             if (sibEnv > sibThreshold) {
                 val excess = (sibEnv - sibThreshold) / (sibEnv + 1e-6f)
                 val reduction = (excess * deEss * 0.90f).coerceIn(0f, 0.72f)
@@ -307,8 +376,8 @@ class StudioVocalChain(private val sampleRate: Int) {
             }
 
             val envDb = 20f * log10(max(compEnv, 1e-5f))
-            val thresholdDb = -10f - comp * 14f   // -10 dB s.d. -24 dB
-            val ratio = 1f + comp * 3.5f          // 1:1 s.d. 4.5:1
+            val thresholdDb = -10f - comp * 14f
+            val ratio = 1f + comp * 3.5f
             val overDb = envDb - thresholdDb
             val gainReductionDb = if (overDb > 0f) {
                 -overDb * (1f - 1f / ratio)
@@ -346,9 +415,7 @@ class MasterPeakLimiter(sampleRate: Int, private val ceiling: Float = 0.96f) {
 
 /**
  * Merekam vokal bersih (1x gain) ke file WAV dengan High-Pass Filter ringan (~85 Hz)
- * dan Soft Expander halus sehingga suara pelan tetap sensitif namun noise/desis saat jeda diredam.
- * Rantai DSP Studio (Vocal EQ, De-Esser, Compressor, Echo, Reverb, Master Limiter) diterapkan
- * pada jalur Live Monitor maupun ekspor WAV agar bebas distorsi dan bisa diatur ulang kapan saja.
+ * dan Soft Expander halus.
  */
 class MicRecorder {
     private var audioRecord: AudioRecord? = null
@@ -446,17 +513,14 @@ class MicRecorder {
             val dryBytes = ByteArray(frameSamples * 2)
             val wetStereoShorts = ShortArray(frameSamples * 2)
 
-            // High-Pass filter ringan (~85 Hz) untuk file rekaman mentah
             val hpAlpha = (1.0 / (1.0 + (2.0 * Math.PI * 85.0 / SAMPLE_RATE))).toFloat()
             var hpPrevIn = 0f
             var hpPrevOut = 0f
             var expanderEnv = 1f
 
-            // State DSP Studio Real-Time
             val vocalChain = StudioVocalChain(SAMPLE_RATE)
             val limiter = MasterPeakLimiter(SAMPLE_RATE)
 
-            // State Echo & Reverb
             val combTunings = intArrayOf(1116, 1277, 1422)
             val combL = Array(3) { FloatArray(combTunings[it]) }
             val combR = Array(3) { FloatArray(combTunings[it] + 23) }
@@ -512,12 +576,10 @@ class MicRecorder {
                             hpPrevOut
                         }
 
-                        // 1. Simpan vokal bersih (1x gain) agar semua efek & Pre-Amp bebas diatur ulang di Post-Edit
                         val cleanShort = (cleanDry * 32767f).toInt().coerceIn(-32768, 32767)
                         dryBytes[bIdx++] = (cleanShort and 0xFF).toByte()
                         dryBytes[bIdx++] = ((cleanShort shr 8) and 0xFF).toByte()
 
-                        // 2. Live DSP Monitoring (hanya jika Live ON)
                         if (doMonitor) {
                             val prepped = vocalChain.processSample(cleanDry * totalGain, cfg)
                             val dry = softLimit(prepped)
@@ -620,7 +682,7 @@ class MicRecorder {
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
         header.put("fmt ".toByteArray(Charsets.US_ASCII))
         header.putInt(16)
-        header.putShort(1) // PCM
+        header.putShort(1)
         header.putShort(channels.toShort())
         header.putInt(sampleRate)
         header.putInt(sampleRate * channels * 2)
@@ -639,7 +701,11 @@ object KaraokeAudioMixer {
 
     private val tanhNorm = tanh(1.15f)
 
-    suspend fun mixAndExportWav(
+    /**
+     * Ekspor hasil campuran karaoke sesuai format yang dipilih (M4A AAC 320 kbps atau WAV Lossless),
+     * lengkap dengan Nada/Key (Pitch Shift), Vocal Chain Pro, Echo, Reverb, dan Master Limiter.
+     */
+    suspend fun mixAndExport(
         context: Context,
         songFolderName: String,
         instUri: Uri,
@@ -648,7 +714,9 @@ object KaraokeAudioMixer {
         settings: VocalEffectSettings,
         onProgress: (percent: Int) -> Unit = {}
     ): Result<Uri> = withContext(Dispatchers.IO) {
-        val tempOut = File(context.cacheDir, "karaoke_mix_${System.currentTimeMillis()}.wav")
+        val format = settings.exportFormat
+        val tempWav = File(context.cacheDir, "karaoke_mix_${System.currentTimeMillis()}.wav")
+        val tempM4a = File(context.cacheDir, "karaoke_mix_${System.currentTimeMillis()}.m4a")
         try {
             onProgress(5)
             val instData = readWavStereoFloat(context, instUri)
@@ -672,6 +740,10 @@ object KaraokeAudioMixer {
             val sampleRate = VocalSeparatorEngine.SAMPLE_RATE
             val offsetSamples = ((settings.micOffsetMs / 1000f) * sampleRate).toInt()
             val totalMicGain = settings.totalMicGain()
+
+            val pitchShifter = if (settings.pitchSemitones != 0) {
+                StereoPitchShifter(sampleRate, settings.pitchSemitones.coerceIn(-6, 6))
+            } else null
 
             val vocalChain = StudioVocalChain(sampleRate).apply { updateParams(settings) }
             val limiter = MasterPeakLimiter(sampleRate)
@@ -711,18 +783,26 @@ object KaraokeAudioMixer {
             header.put("data".toByteArray(Charsets.US_ASCII))
             header.putInt(dataSize)
 
+            val mixMaxPct = if (format == ExportAudioFormat.M4A_320) 68 else 90
             var lastPct = -1
-            FileOutputStream(tempOut).use { out ->
+            FileOutputStream(tempWav).use { out ->
                 out.write(header.array())
                 val chunk = ByteBuffer.allocate(16 * 1024).order(ByteOrder.LITTLE_ENDIAN)
 
                 for (i in 0 until totalSamples) {
-                    var mixL = instData.first[i] * settings.musicVolume
-                    var mixR = instData.second[i] * settings.musicVolume
+                    var bgL = instData.first[i] * settings.musicVolume
+                    var bgR = instData.second[i] * settings.musicVolume
 
                     if (includeGuide && i < vocalData.first.size) {
-                        mixL += vocalData.first[i] * settings.guideVocalVolume
-                        mixR += vocalData.second[i] * settings.guideVocalVolume
+                        bgL += vocalData.first[i] * settings.guideVocalVolume
+                        bgR += vocalData.second[i] * settings.guideVocalVolume
+                    }
+
+                    // Terapkan Pitch Shift pada musik + guide vocal jika Nada/Key diubah
+                    val (mixL, mixR) = if (pitchShifter != null) {
+                        pitchShifter.processStereo(bgL, bgR)
+                    } else {
+                        bgL to bgR
                     }
 
                     val micIdx = i - offsetSamples
@@ -786,7 +866,7 @@ object KaraokeAudioMixer {
                         chunk.clear()
                     }
 
-                    val pct = 10 + ((i.toLong() * 80L) / totalSamples).toInt()
+                    val pct = 10 + ((i.toLong() * (mixMaxPct - 10).toLong()) / totalSamples).toInt()
                     if (pct != lastPct) {
                         lastPct = pct
                         onProgress(pct)
@@ -797,25 +877,173 @@ object KaraokeAudioMixer {
                 }
             }
 
-            onProgress(92)
+            val finalFile: File = if (format == ExportAudioFormat.M4A_320) {
+                encodeWavToM4aAac(
+                    wavFile = tempWav,
+                    outM4aFile = tempM4a,
+                    sampleRate = sampleRate,
+                    channels = 2,
+                    bitRate = 320_000,
+                    onProgress = { encPct ->
+                        onProgress(70 + (encPct * 22) / 100)
+                    }
+                )
+                tempWav.delete()
+                tempM4a
+            } else {
+                tempWav
+            }
+
+            onProgress(94)
             val safeFolder = VocalSeparatorEngine.sanitizeFolderName(songFolderName)
-            val fileName = "rekaman_${System.currentTimeMillis()}.wav"
-            val savedUri = saveToSongFolder(context, tempOut, safeFolder, fileName)
-            tempOut.delete()
+            val fileName = "rekaman_${System.currentTimeMillis()}.${format.extension}"
+            val savedUri = saveToSongFolder(context, finalFile, safeFolder, fileName, format.mimeType)
+            tempWav.delete()
+            tempM4a.delete()
             onProgress(100)
             Result.success(savedUri)
         } catch (e: Exception) {
-            tempOut.delete()
+            tempWav.delete()
+            tempM4a.delete()
             Result.failure(e)
         }
     }
 
-    private fun saveToSongFolder(context: Context, source: File, songFolderName: String, fileName: String): Uri {
+    /**
+     * Alias kompatibilitas bila dipanggil dari kode lama.
+     */
+    suspend fun mixAndExportWav(
+        context: Context,
+        songFolderName: String,
+        instUri: Uri,
+        vocalUri: Uri?,
+        micRawFile: File,
+        settings: VocalEffectSettings,
+        onProgress: (percent: Int) -> Unit = {}
+    ): Result<Uri> = mixAndExport(
+        context = context,
+        songFolderName = songFolderName,
+        instUri = instUri,
+        vocalUri = vocalUri,
+        micRawFile = micRawFile,
+        settings = settings,
+        onProgress = onProgress
+    )
+
+    private fun encodeWavToM4aAac(
+        wavFile: File,
+        outM4aFile: File,
+        sampleRate: Int,
+        channels: Int,
+        bitRate: Int,
+        onProgress: (Int) -> Unit
+    ) {
+        val totalPcmBytes = (wavFile.length() - 44L).coerceAtLeast(1L)
+        val bytesPerFrame = channels * 2
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
+        }
+
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+
+        val muxer = MediaMuxer(outM4aFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var trackIndex = -1
+        var muxerStarted = false
+        val bufferInfo = MediaCodec.BufferInfo()
+
+        val readBuf = ByteArray(8192)
+        var bytesReadTotal = 0L
+        var inputDone = false
+        var outputDone = false
+        var lastPct = -1
+
+        try {
+            FileInputStream(wavFile).use { fis ->
+                var skipRemaining = 44L
+                while (skipRemaining > 0L) {
+                    val skipped = fis.skip(skipRemaining)
+                    if (skipped <= 0L) break
+                    skipRemaining -= skipped
+                }
+
+                while (!outputDone) {
+                    if (!inputDone) {
+                        val inIdx = codec.dequeueInputBuffer(10_000L)
+                        if (inIdx >= 0) {
+                            val inBuf = codec.getInputBuffer(inIdx)!!
+                            inBuf.clear()
+                            val toRead = min(readBuf.size, inBuf.capacity())
+                            val read = fis.read(readBuf, 0, toRead)
+                            val ptsUs = (bytesReadTotal / bytesPerFrame) * 1_000_000L / sampleRate
+                            if (read <= 0) {
+                                codec.queueInputBuffer(
+                                    inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                )
+                                inputDone = true
+                            } else {
+                                inBuf.put(readBuf, 0, read)
+                                codec.queueInputBuffer(inIdx, 0, read, ptsUs, 0)
+                                bytesReadTotal += read
+                                val pct = ((bytesReadTotal * 100L) / totalPcmBytes).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(pct)
+                                }
+                            }
+                        }
+                    }
+
+                    val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
+                    when {
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            trackIndex = muxer.addTrack(codec.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                        }
+                        outIdx >= 0 -> {
+                            val outBuf = codec.getOutputBuffer(outIdx)!!
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                bufferInfo.size = 0
+                            }
+                            if (bufferInfo.size > 0 && muxerStarted) {
+                                outBuf.position(bufferInfo.offset)
+                                outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                                muxer.writeSampleData(trackIndex, outBuf, bufferInfo)
+                            }
+                            codec.releaseOutputBuffer(outIdx, false)
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                outputDone = true
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+            if (muxerStarted) {
+                runCatching { muxer.stop() }
+            }
+            runCatching { muxer.release() }
+        }
+    }
+
+    private fun saveToSongFolder(
+        context: Context,
+        source: File,
+        songFolderName: String,
+        fileName: String,
+        mimeType: String
+    ): Uri {
         val relativePath = "${Environment.DIRECTORY_MUSIC}/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/$songFolderName"
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+                put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
                 put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath)
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
