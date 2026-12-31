@@ -115,9 +115,26 @@ fun KaraokeStudioScreen(
     }
 
     /**
-     * RESET TOTAL: Hentikan rekaman (jika aktif), hentikan semua pemutaran,
-     * hapus file rekaman mic lama, dan kembalikan musik ke 00:00 murni tanpa rekaman.
+     * Sinkronisasi tegas untuk Guide Vocal:
+     * Jika <= 0.5% -> benar-benar PAUSE & VOLUME 0f (tidak mungkin bocor halus).
      */
+    fun syncGuideVocalState(posMs: Long = instPlayer.currentPosition.coerceAtLeast(0L)) {
+        val hasVocalTrack = separatedResult?.vocalUri != null
+        val activeGuide = hasVocalTrack && effects.guideVocalVolume > 0.005f
+        if (!activeGuide) {
+            vocalPlayer.volume = 0f
+            if (vocalPlayer.isPlaying) vocalPlayer.pause()
+        } else {
+            vocalPlayer.volume = effects.guideVocalVolume.coerceIn(0f, 1f)
+            if (isPlaying) {
+                if (kotlin.math.abs(vocalPlayer.currentPosition - posMs) > 80L) {
+                    vocalPlayer.seekTo(posMs)
+                }
+                if (!vocalPlayer.isPlaying) vocalPlayer.play()
+            }
+        }
+    }
+
     fun resetAllToStart(showToast: Boolean = true) {
         if (isRecording) {
             micRecorder.stop()
@@ -125,6 +142,7 @@ fun KaraokeStudioScreen(
         }
         instPlayer.pause()
         vocalPlayer.pause()
+        vocalPlayer.volume = 0f
         micPreviewPlayer.pause()
         micPreviewPlayer.clearMediaItems()
         instPlayer.seekTo(0L)
@@ -139,19 +157,16 @@ fun KaraokeStudioScreen(
     }
 
     fun startFreshRecording() {
-        // Selalu bersihkan sesi lama agar mulai sinkron tepat di 00:00
         resetAllToStart(showToast = false)
         if (micRecorder.start(micRawFile, effects)) {
             isRecording = true
             hasRecording = false
             showEffectsSheet = true
             instPlayer.seekTo(0L)
-            if (separatedResult?.vocalUri != null) {
-                vocalPlayer.seekTo(0L)
-                vocalPlayer.play()
-            }
             instPlayer.play()
             isPlaying = true
+            // Guide vocal hanya ikut berputar jika volumenya benar-benar > 0%
+            syncGuideVocalState(0L)
         } else {
             Toast.makeText(context, "Gagal mengaktifkan mikrofon.", Toast.LENGTH_SHORT).show()
         }
@@ -177,13 +192,8 @@ fun KaraokeStudioScreen(
         }
     }
 
-    /**
-     * PLAY / PAUSE khusus TES DENGAR (tidak pernah merekam):
-     * - Jika belum ada rekaman -> putar instrumen saja.
-     * - Jika sudah ada rekaman -> putar instrumen + rekaman mic sinkron.
-     */
     fun togglePreviewPlayPause() {
-        if (isRecording) return // saat merekam, gunakan tombol Stop
+        if (isRecording) return
         if (isPlaying) {
             instPlayer.pause()
             vocalPlayer.pause()
@@ -198,15 +208,12 @@ fun KaraokeStudioScreen(
                 }
                 val targetMic = (pos - effects.micOffsetMs).coerceAtLeast(0L)
                 micPreviewPlayer.seekTo(targetMic)
-                micPreviewPlayer.volume = effects.micVolume.coerceIn(0f, 1f)
+                micPreviewPlayer.volume = effects.totalMicGain().coerceIn(0f, 1f)
                 micPreviewPlayer.play()
-            }
-            if (separatedResult?.vocalUri != null) {
-                vocalPlayer.seekTo(pos)
-                vocalPlayer.play()
             }
             instPlayer.play()
             isPlaying = true
+            syncGuideVocalState(pos)
         }
     }
 
@@ -232,7 +239,6 @@ fun KaraokeStudioScreen(
         }
     }
 
-    // Pemilih file dari File Manager / Sistem Android (SAF)
     val fileManagerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -267,17 +273,15 @@ fun KaraokeStudioScreen(
         }
     }
 
-    // Pantau hasil pemisahan dari Foreground Service
     LaunchedEffect(sepStatus) {
         val current = sepStatus
         if (current is SeparationStatus.Completed && current.songTitle == songTitle) {
             separatedResult = current.result
-            effects = effects.copy(musicVolume = 0.90f, guideVocalVolume = 0.0f)
+            effects = effects.copy(musicVolume = 0.72f, guideVocalVolume = 0.0f)
             KaraokeSeparationService.resetStatus()
         }
     }
 
-    // Cek folder publik & deteksi cerdas apakah file sudah berupa karaoke/instrumental
     LaunchedEffect(sourceUri, songTitle) {
         val target = sourceUri ?: return@LaunchedEffect
         if (songTitle.isBlank()) return@LaunchedEffect
@@ -295,7 +299,6 @@ fun KaraokeStudioScreen(
         isCheckingKaraoke = false
     }
 
-    // Siapkan player ketika instrumen.wav & vokal.wav siap
     LaunchedEffect(separatedResult) {
         val res = separatedResult ?: return@LaunchedEffect
         instPlayer.setMediaItem(MediaItem.fromUri(res.instrumentalUri))
@@ -307,22 +310,22 @@ fun KaraokeStudioScreen(
             vocalPlayer.clearMediaItems()
         }
         instPlayer.volume = effects.musicVolume
-        vocalPlayer.volume = if (res.vocalUri != null) effects.guideVocalVolume else 0f
+        vocalPlayer.volume = 0f
+        vocalPlayer.pause()
     }
 
-    // Terapkan volume, Pitch (Key), dan update DSP real-time ke MicRecorder saat merekam
-    LaunchedEffect(effects) {
+    // Terapkan volume, Pre-Amp, Pitch (Key), Noise Reduction, dan Guide Vocal tegas
+    LaunchedEffect(effects, isPlaying) {
         micRecorder.updateLiveSettings(effects)
         instPlayer.volume = effects.musicVolume
-        vocalPlayer.volume = if (separatedResult?.vocalUri != null) effects.guideVocalVolume else 0f
-        micPreviewPlayer.volume = effects.micVolume.coerceIn(0f, 1f)
+        micPreviewPlayer.volume = effects.totalMicGain().coerceIn(0f, 1f)
         val pitchFactor = 2.0.pow(effects.pitchSemitones / 12.0).toFloat()
         val params = PlaybackParameters(1.0f, pitchFactor)
         instPlayer.playbackParameters = params
         vocalPlayer.playbackParameters = params
+        syncGuideVocalState()
     }
 
-    // Sinkronisasi posisi untuk lirik & progress bar
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             currentPosMs = instPlayer.currentPosition.coerceAtLeast(0L)
@@ -333,6 +336,7 @@ fun KaraokeStudioScreen(
                     stopActiveRecording()
                 } else {
                     micPreviewPlayer.pause()
+                    vocalPlayer.pause()
                 }
             }
             delay(100L)
@@ -392,9 +396,6 @@ fun KaraokeStudioScreen(
         ) {
             val activeSep = separatedResult
             if (activeSep == null) {
-                // =====================================================
-                // FASE 1: PILIH FILE + DETEKSI KARAOKE + PEMISAHAN AI
-                // =====================================================
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -479,7 +480,7 @@ fun KaraokeStudioScreen(
                                             fromCache = true,
                                             detectedAsKaraoke = true
                                         )
-                                        effects = effects.copy(musicVolume = 0.90f, guideVocalVolume = 0f)
+                                        effects = effects.copy(musicVolume = 0.72f, guideVocalVolume = 0f)
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
@@ -634,9 +635,6 @@ fun KaraokeStudioScreen(
                     Spacer(Modifier.height(16.dp))
                 }
             } else {
-                // =====================================================
-                // FASE 2: PANGGUNG KARAOKE + RAK EFEK REAL-TIME
-                // =====================================================
                 val listState = rememberLazyListState()
                 val activeLyricIdx = remember(currentPosMs, lyrics) {
                     lyrics.indexOfLast { it.timeMs <= currentPosMs }.coerceAtLeast(0)
@@ -673,7 +671,6 @@ fun KaraokeStudioScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Area Lirik Besar Sinkron
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -713,12 +710,11 @@ fun KaraokeStudioScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Rak / Etalase Efek Vokal Real-Time (Preset + Custom + Echo/Reverb/Pitch)
                 if (showEffectsSheet || hasRecording || isRecording) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 265.dp)
+                            .heightIn(max = 285.dp)
                             .verticalScroll(rememberScrollState())
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF141923))
@@ -746,7 +742,6 @@ fun KaraokeStudioScreen(
                             }
                         }
 
-                        // Preset Chips (dengan indikator aktif & tombol Custom)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(VocalPreset.entries) { preset ->
                                 val isSelected = activePreset == preset
@@ -773,19 +768,30 @@ fun KaraokeStudioScreen(
                             }
                         }
 
-                        CompactSlider("Nada / Key: ${if (effects.pitchSemitones > 0) "+" else ""}${effects.pitchSemitones}", effects.pitchSemitones.toFloat(), -6f..6f, accentColor) {
-                            effects = effects.copy(pitchSemitones = it.toInt())
+                        CompactSlider("Pre-Amp Boost Mic: +${effects.micPreAmpDb.toInt()} dB", effects.micPreAmpDb, 0f..18f, accentColor) {
+                            effects = effects.copy(micPreAmpDb = it)
                         }
-                        if (activeSep.vocalUri != null) {
-                            CompactSlider("Guide Vocal (Bantu): ${(effects.guideVocalVolume * 100).toInt()}%", effects.guideVocalVolume, 0f..1f, accentColor) {
-                                effects = effects.copy(guideVocalVolume = it)
-                            }
+                        CompactSlider("Volume Mic: ${(effects.micVolume * 100).toInt()}%", effects.micVolume, 0f..3.0f, accentColor) {
+                            effects = effects.copy(micVolume = it)
+                        }
+                        CompactSlider("Peredam Noise: ${(effects.noiseReduction * 100).toInt()}%", effects.noiseReduction, 0f..1f, accentColor) {
+                            effects = effects.copy(noiseReduction = it)
                         }
                         CompactSlider("Volume Musik: ${(effects.musicVolume * 100).toInt()}%", effects.musicVolume, 0f..1f, accentColor) {
                             effects = effects.copy(musicVolume = it)
                         }
-                        CompactSlider("Volume Mic: ${(effects.micVolume * 100).toInt()}%", effects.micVolume, 0f..1.5f, accentColor) {
-                            effects = effects.copy(micVolume = it)
+                        if (activeSep.vocalUri != null) {
+                            CompactSlider(
+                                "Guide Vocal (Bantu): ${if (effects.guideVocalVolume <= 0.005f) "MATI (0%)" else "${(effects.guideVocalVolume * 100).toInt()}%"}",
+                                effects.guideVocalVolume,
+                                0f..1f,
+                                accentColor
+                            ) {
+                                effects = effects.copy(guideVocalVolume = if (it < 0.01f) 0f else it)
+                            }
+                        }
+                        CompactSlider("Nada / Key: ${if (effects.pitchSemitones > 0) "+" else ""}${effects.pitchSemitones}", effects.pitchSemitones.toFloat(), -6f..6f, accentColor) {
+                            effects = effects.copy(pitchSemitones = it.toInt())
                         }
                         CompactSlider("Echo Mix: ${(effects.echoMix * 100).toInt()}%", effects.echoMix, 0f..1f, accentColor) {
                             activePreset = VocalPreset.CUSTOM
@@ -816,7 +822,6 @@ fun KaraokeStudioScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                // Seekbar + Waktu
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -828,7 +833,9 @@ fun KaraokeStudioScreen(
                             if (!isRecording) {
                                 val target = (frac * durationMs).toLong()
                                 instPlayer.seekTo(target)
-                                if (activeSep.vocalUri != null) vocalPlayer.seekTo(target)
+                                if (activeSep.vocalUri != null && effects.guideVocalVolume > 0.005f) {
+                                    vocalPlayer.seekTo(target)
+                                }
                                 if (hasRecording && micPreviewPlayer.mediaItemCount > 0) {
                                     micPreviewPlayer.seekTo((target - effects.micOffsetMs).coerceAtLeast(0L))
                                 }
@@ -841,13 +848,11 @@ fun KaraokeStudioScreen(
                     Text(formatTime(durationMs), color = Color(0xFF94A3B8), fontSize = 11.sp)
                 }
 
-                // 3 Tombol Utama Tegas: RESET | PLAY (Tes Dengar) | MIC (Rekam)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 1. RESET TOTAL (Hapus rekaman & kembali ke 00:00)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
                             onClick = { resetAllToStart(showToast = true) },
@@ -858,7 +863,6 @@ fun KaraokeStudioScreen(
                         Text("Reset", color = Color(0xFF94A3B8), fontSize = 10.sp)
                     }
 
-                    // 2. PLAY / PAUSE (Tes dengar saja, tidak merekam)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
                             enabled = !isRecording,
@@ -882,7 +886,6 @@ fun KaraokeStudioScreen(
                         )
                     }
 
-                    // 3. MIC / STOP (Khusus mulai/hentikan rekaman dari 00:00)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
                             onClick = {
@@ -911,7 +914,6 @@ fun KaraokeStudioScreen(
                     }
                 }
 
-                // Tombol Simpan & Ekspor saat ada rekaman selesai
                 if (hasRecording && !isRecording) {
                     Button(
                         enabled = !isExporting,
@@ -961,7 +963,6 @@ fun KaraokeStudioScreen(
         }
     }
 
-    // Dialog pemilih lagu dari Pustaka Internal (MediaCache)
     if (showInternalPicker) {
         val internalAudioList = remember {
             MediaCache.load(context)?.filter { !it.isVideo }.orEmpty()
