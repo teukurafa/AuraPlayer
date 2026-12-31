@@ -1,7 +1,7 @@
 package com.aura.player
 
 /**
- * Jembatan JNI aman ke mesin low-latency Google Oboe (C++/NDK) Full DSP.
+ * Jembatan JNI aman ke mesin low-latency Google Oboe (C++/NDK) Full DSP + RNNoise.
  * Jika library native gagal dimuat di perangkat tertentu, aplikasi tetap berjalan
  * menggunakan jalur fallback Kotlin (AudioRecord/AudioTrack).
  */
@@ -14,7 +14,7 @@ object OboeBridge {
         false
     }
 
-    fun start(sampleRate: Int = 44100): Boolean {
+    fun start(sampleRate: Int = 48000): Boolean {
         if (!isAvailable) return false
         return runCatching { nativeStart(sampleRate) }.getOrDefault(false)
     }
@@ -31,6 +31,7 @@ object OboeBridge {
 
     fun updateParams(
         gain: Float,
+        noiseReduction: Float,
         eqLowCutHz: Float,
         eqWarmthCutDb: Float,
         eqPresenceDb: Float,
@@ -49,6 +50,7 @@ object OboeBridge {
         runCatching {
             nativeUpdateParams(
                 gain,
+                noiseReduction,
                 eqLowCutHz,
                 eqWarmthCutDb,
                 eqPresenceDb,
@@ -71,6 +73,7 @@ object OboeBridge {
     private external fun nativeGetPeakLevel(): Float
     private external fun nativeUpdateParams(
         gain: Float,
+        noiseReduction: Float,
         eqLowCutHz: Float,
         eqWarmthCutDb: Float,
         eqPresenceDb: Float,
