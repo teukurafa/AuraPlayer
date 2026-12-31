@@ -850,7 +850,7 @@ fun KaraokeStudioScreen(
                             scope.launch {
                                 isExporting = true
                                 exportProgress = 0
-                                val res = KaraokeAudioMixer.mixAndExportWav(
+                                val res = KaraokeAudioMixer.mixAndExport(
                                     context = context,
                                     songFolderName = activeSep.songFolderName,
                                     instUri = activeSep.instrumentalUri,
@@ -883,7 +883,7 @@ fun KaraokeStudioScreen(
                         Icon(Icons.Default.Save, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (isExporting) "Menyimpan... $exportProgress%" else "Simpan & Ekspor Rekaman Baru",
+                            if (isExporting) "Menyimpan... $exportProgress%" else "Simpan (${effects.exportFormat.extension.uppercase()})",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1048,6 +1048,28 @@ fun KaraokeStudioScreen(
                 if (hasRecording) {
                     CompactSlider("Offset Mic (Sinkron): ${effects.micOffsetMs} ms", effects.micOffsetMs.toFloat(), -500f..500f, accentColor) {
                         effects = effects.copy(micOffsetMs = it.toInt())
+                    }
+                }
+
+                RackSectionTitle("Format Ekspor", accentColor)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExportAudioFormat.entries.forEach { fmt ->
+                        val isSelected = effects.exportFormat == fmt
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { effects = effects.copy(exportFormat = fmt) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accentColor.copy(alpha = 0.22f),
+                                selectedLabelColor = accentColor
+                            ),
+                            label = {
+                                Text(
+                                    fmt.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        )
                     }
                 }
             }
