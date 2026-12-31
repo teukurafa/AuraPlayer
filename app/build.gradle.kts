@@ -19,6 +19,19 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {
@@ -57,6 +70,7 @@ android {
     }
     buildFeatures {
         compose = true
+        prefab = true
     }
     packaging {
         resources {
@@ -97,6 +111,9 @@ dependencies {
 
     implementation("com.google.guava:guava:32.1.3-android")
 
-    // Tahap 1: AuraPlayer Karaoke Studio (ONNX Runtime Native Offline)
+    // AuraPlayer Karaoke Studio (ONNX Runtime Native Offline)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.27.0")
+
+    // Tahap 3: Google Oboe (Low-Latency Real-Time Audio C++/NDK)
+    implementation("com.google.oboe:oboe:1.11.2")
 }
