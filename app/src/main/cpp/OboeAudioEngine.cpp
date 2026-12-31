@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <oboe/Oboe.h>
+#include <rnnoise.h>
 #include <android/log.h>
 #include <algorithm>
 #include <atomic>
@@ -17,6 +18,8 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 // Kalibrasi input trim +6 dB (~2.0x) khusus jalur Oboe agar sensitivitas seimbang dengan ekspor
 constexpr float kOboeInputTrim = 2.0f;
+constexpr int kRnnoiseFrameSize = 480;
+constexpr float kRnnoiseScale = 32768.0f;
 
 inline float clampf(float v, float lo, float hi) {
     return std::max(lo, std::min(v, hi));
@@ -26,6 +29,71 @@ inline float softLimit(float x) {
     if (std::fabs(x) <= 0.80f) return x;
     return std::tanh(x * 1.15f) / std::tanh(1.15f);
 }
+
+/**
+ * Pembungkus RNNoise real-time berbasis FIFO ring-buffer 480 sampel.
+ * Memproses frame 480 sampel (10 ms @ 48 kHz) dan menyediakan wet/dry blend halus.
+ */
+class RnnoiseProcessorCpp {
+public:
+    RnnoiseProcessorCpp() = default;
+    ~RnnoiseProcessorCpp() { release(); }
+
+    void prepare() {
+        release();
+        state_ = rnnoise_create(nullptr);
+        inBuf_.assign(kRnnoiseFrameSize, 0.0f);
+        outBuf_.assign(kRnnoiseFrameSize, 0.0f);
+        outReady_.assign(kRnnoiseFrameSize, 0.0f);
+        inCount_ = 0;
+        outPos_ = kRnnoiseFrameSize;
+        hasValidOut_ = false;
+    }
+
+    void release() {
+        if (state_) {
+            rnnoise_destroy(state_);
+            state_ = nullptr;
+        }
+        inCount_ = 0;
+        outPos_ = kRnnoiseFrameSize;
+        hasValidOut_ = false;
+    }
+
+    float processSample(float sample, float amount) {
+        const float mix = clampf(amount, 0.0f, 1.0f);
+        if (!state_ || mix <= 0.01f) {
+            return sample;
+        }
+
+        // RNNoise dilatih pada rentang int16 (±32768.0f)
+        inBuf_[inCount_++] = clampf(sample * kRnnoiseScale, -32768.0f, 32767.0f);
+
+        if (inCount_ >= kRnnoiseFrameSize) {
+            rnnoise_process_frame(state_, outBuf_.data(), inBuf_.data());
+            std::memcpy(outReady_.data(), outBuf_.data(), sizeof(float) * kRnnoiseFrameSize);
+            inCount_ = 0;
+            outPos_ = 0;
+            hasValidOut_ = true;
+        }
+
+        float denoised = sample;
+        if (hasValidOut_ && outPos_ < kRnnoiseFrameSize) {
+            denoised = outReady_[outPos_++] / kRnnoiseScale;
+        }
+
+        return sample * (1.0f - mix) + denoised * mix;
+    }
+
+private:
+    DenoiseState* state_ = nullptr;
+    std::vector<float> inBuf_;
+    std::vector<float> outBuf_;
+    std::vector<float> outReady_;
+    int inCount_ = 0;
+    int outPos_ = kRnnoiseFrameSize;
+    bool hasValidOut_ = false;
+};
 
 class Biquad {
 public:
@@ -107,7 +175,7 @@ private:
 class StudioVocalChainCpp {
 public:
     void prepare(int sampleRate) {
-        sampleRate_ = (sampleRate > 0) ? sampleRate : 44100;
+        sampleRate_ = (sampleRate > 0) ? sampleRate : 48000;
         sibAttack_ = static_cast<float>(std::exp(-1.0 / (sampleRate_ * 0.002)));
         sibRelease_ = static_cast<float>(std::exp(-1.0 / (sampleRate_ * 0.045)));
         compAttack_ = static_cast<float>(std::exp(-1.0 / (sampleRate_ * 0.006)));
@@ -197,7 +265,7 @@ public:
     }
 
 private:
-    int sampleRate_ = 44100;
+    int sampleRate_ = 48000;
     Biquad lowCut_, warmth_, presence_, airShelf_, sibDetector_;
     float lastLowCut_ = -1.0f;
     float lastWarmth_ = 999.0f;
@@ -212,7 +280,7 @@ private:
 class MasterPeakLimiterCpp {
 public:
     void prepare(int sampleRate, float ceiling = 0.96f) {
-        int sr = (sampleRate > 0) ? sampleRate : 44100;
+        int sr = (sampleRate > 0) ? sampleRate : 48000;
         ceiling_ = ceiling;
         attack_ = static_cast<float>(std::exp(-1.0 / (sr * 0.0005)));
         release_ = static_cast<float>(std::exp(-1.0 / (sr * 0.060)));
@@ -241,7 +309,8 @@ class OboeMonitorEngine : public oboe::AudioStreamDataCallback,
 public:
     bool start(int sampleRate) {
         stop();
-        sampleRate_ = (sampleRate > 0) ? sampleRate : 44100;
+        // Prioritaskan 48 kHz (sample rate native RNNoise & hardware Android modern)
+        sampleRate_ = (sampleRate >= 48000) ? sampleRate : 48000;
 
         // 1. Buka output stream low-latency (stereo)
         oboe::AudioStreamBuilder outBuilder;
@@ -274,7 +343,8 @@ public:
             return false;
         }
 
-        // Siapkan DSP Studio (skala otomatis mengikuti activeSr: 44.1 kHz / 48 kHz)
+        // Siapkan RNNoise & DSP Studio
+        rnnoise_.prepare();
         vocalChain_.prepare(activeSr);
         limiter_.prepare(activeSr, 0.96f);
         smoothGain_ = gain_.load();
@@ -309,7 +379,7 @@ public:
         }
 
         running_.store(true);
-        LOGI("Oboe Full DSP aktif: SR=%d, burst=%d, preset=%d",
+        LOGI("Oboe Full DSP + RNNoise aktif: SR=%d, burst=%d, preset=%d",
              activeSr,
              outStream_->getFramesPerBurst(),
              static_cast<int>(inStream_->getInputPreset()));
@@ -329,6 +399,7 @@ public:
             inStream_->close();
             inStream_.reset();
         }
+        rnnoise_.release();
     }
 
     float getPeakLevel() const {
@@ -337,6 +408,7 @@ public:
 
     void updateParams(
         float gain,
+        float noiseReduction,
         float eqLowCutHz,
         float eqWarmthCutDb,
         float eqPresenceDb,
@@ -352,6 +424,7 @@ public:
         bool monitorEnabled
     ) {
         gain_.store(gain);
+        noiseReduction_.store(noiseReduction);
         eqLowCutHz_.store(eqLowCutHz);
         eqWarmthCutDb_.store(eqWarmthCutDb);
         eqPresenceDb_.store(eqPresenceDb);
@@ -387,6 +460,7 @@ public:
         int32_t framesRead = (readRes == oboe::Result::OK) ? readRes.value() : 0;
 
         const float targetGain = gain_.load();
+        const float nrAmount = clampf(noiseReduction_.load(), 0.0f, 1.0f);
         const float lc = eqLowCutHz_.load();
         const float w = eqWarmthCutDb_.load();
         const float p = eqPresenceDb_.load();
@@ -414,11 +488,14 @@ public:
         float blockPeak = 0.0f;
 
         for (int32_t i = 0; i < numFrames; ++i) {
-            // Parameter smoothing agar tidak bunyi klik saat slider gain/pre-amp digeser
             smoothGain_ += (targetGain - smoothGain_) * 0.005f;
 
             float rawSample = (i < framesRead) ? inScratch_[i] : 0.0f;
-            float prepped = rawSample * kOboeInputTrim * smoothGain_;
+
+            // Tahap 0: AI Noise Suppression (RNNoise) sebelum Pre-Amp agar bising tidak ikut diperbesar
+            float cleanSample = rnnoise_.processSample(rawSample, nrAmount);
+
+            float prepped = cleanSample * kOboeInputTrim * smoothGain_;
             float dry = softLimit(vocalChain_.processSample(prepped, comp, deEss));
             blockPeak = std::max(blockPeak, std::fabs(dry));
 
@@ -476,7 +553,6 @@ public:
             out[i * 2 + 1] = vR;
         }
 
-        // Smooth decay peak untuk VU meter yang enak dilihat
         float prevPeak = peakLevel_.load();
         float nextPeak = (blockPeak > prevPeak) ? blockPeak : (prevPeak * 0.85f);
         peakLevel_.store(clampf(nextPeak, 0.0f, 1.0f));
@@ -507,6 +583,7 @@ private:
     std::shared_ptr<oboe::AudioStream> outStream_;
     std::vector<float> inScratch_;
 
+    RnnoiseProcessorCpp rnnoise_;
     StudioVocalChainCpp vocalChain_;
     MasterPeakLimiterCpp limiter_;
 
@@ -521,13 +598,14 @@ private:
     std::vector<float> echoR_;
     int echoLen_ = 0;
     int echoWrite_ = 0;
-    int sampleRate_ = 44100;
+    int sampleRate_ = 48000;
     float smoothGain_ = 1.0f;
 
     std::atomic<bool> running_{false};
     std::atomic<bool> monitorEnabled_{false};
     std::atomic<float> peakLevel_{0.0f};
     std::atomic<float> gain_{1.0f};
+    std::atomic<float> noiseReduction_{0.35f};
     std::atomic<float> eqLowCutHz_{85.0f};
     std::atomic<float> eqWarmthCutDb_{-2.0f};
     std::atomic<float> eqPresenceDb_{2.5f};
@@ -568,6 +646,7 @@ Java_com_aura_player_OboeBridge_nativeUpdateParams(
     JNIEnv* /*env*/,
     jobject /*thiz*/,
     jfloat gain,
+    jfloat noiseReduction,
     jfloat eqLowCutHz,
     jfloat eqWarmthCutDb,
     jfloat eqPresenceDb,
@@ -584,6 +663,7 @@ Java_com_aura_player_OboeBridge_nativeUpdateParams(
 ) {
     gEngine.updateParams(
         gain,
+        noiseReduction,
         eqLowCutHz,
         eqWarmthCutDb,
         eqPresenceDb,
