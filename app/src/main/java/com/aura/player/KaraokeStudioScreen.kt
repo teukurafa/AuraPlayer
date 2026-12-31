@@ -1,8 +1,10 @@
 package com.aura.player
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,9 +50,10 @@ import kotlin.math.pow
 fun KaraokeStudioScreen(
     songTitle: String,
     songArtist: String,
-    sourceUri: Uri,
+    sourceUri: Uri?,
     lyrics: List<KaraokeLyricLine> = emptyList(),
     accentColor: Color = Color(0xFF00E5FF),
+    onSelectNewFile: (title: String, artist: String, uri: Uri) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
     onExportComplete: ((Uri) -> Unit)? = null
 ) {
@@ -63,8 +66,10 @@ fun KaraokeStudioScreen(
     val sepStatus by KaraokeSeparationService.status.collectAsState()
 
     var selectedModelId by remember { mutableStateOf(KaraokeModelCatalog.DEFAULT_MODEL_ID) }
-    var separatedResult by remember {
-        mutableStateOf(separatorEngine.getCachedResult(sourceUri, KaraokeModelCatalog.DEFAULT_MODEL_ID))
+    var separatedResult by remember(sourceUri) {
+        mutableStateOf(
+            sourceUri?.let { separatorEngine.getCachedResult(it, KaraokeModelCatalog.DEFAULT_MODEL_ID) }
+        )
     }
 
     var effects by remember { mutableStateOf(VocalEffectSettings()) }
@@ -76,9 +81,11 @@ fun KaraokeStudioScreen(
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var showEffectsSheet by remember { mutableStateOf(false) }
+    var showInternalPicker by remember { mutableStateOf(false) }
 
     val micRawFile = remember(sourceUri) {
-        File(context.cacheDir, "karaoke_mic_${sourceUri.hashCode()}.wav")
+        val key = sourceUri?.hashCode() ?: 0
+        File(context.cacheDir, "karaoke_mic_${key}.wav")
     }
 
     // Dual ExoPlayer: musik instrumen murni + vokal pemandu (sinkron)
@@ -101,6 +108,50 @@ fun KaraokeStudioScreen(
         }
     }
 
+    // Pemilih file dari File Manager / Sistem Android (SAF)
+    val fileManagerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            var displayName: String? = null
+            runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) displayName = cursor.getString(idx)
+                    }
+                }
+            }
+            val cleanTitle = (displayName ?: uri.lastPathSegment?.substringAfterLast("/") ?: "Lagu Karaoke")
+                .substringBeforeLast(".")
+                .ifBlank { "Lagu Karaoke" }
+
+            if (isRecording) {
+                micRecorder.stop()
+                isRecording = false
+            }
+            instPlayer.pause()
+            vocalPlayer.pause()
+            micPreviewPlayer.pause()
+            isPlaying = false
+            isPostEditMode = false
+            currentPosMs = 0L
+            onSelectNewFile(cleanTitle, "File Manager", uri)
+        }
+    }
+
     // Pantau hasil pemisahan dari Foreground Service
     LaunchedEffect(sepStatus) {
         val current = sepStatus
@@ -110,9 +161,9 @@ fun KaraokeStudioScreen(
         }
     }
 
-    // Cek ulang cache saat user mengganti model AI
+    // Cek ulang cache saat user mengganti model AI atau mengganti file
     LaunchedEffect(selectedModelId, sourceUri) {
-        separatedResult = separatorEngine.getCachedResult(sourceUri, selectedModelId)
+        separatedResult = sourceUri?.let { separatorEngine.getCachedResult(it, selectedModelId) }
     }
 
     // Siapkan player ketika file _inst.wav & _vocal.wav siap
@@ -224,6 +275,7 @@ fun KaraokeStudioScreen(
                         if (isRecording) micRecorder.stop()
                         instPlayer.pause()
                         vocalPlayer.pause()
+                        micPreviewPlayer.pause()
                         onBack()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
@@ -232,7 +284,7 @@ fun KaraokeStudioScreen(
                 title = {
                     Column {
                         Text(
-                            text = songTitle,
+                            text = songTitle.ifBlank { "Pilih Lagu Karaoke" },
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
@@ -240,7 +292,7 @@ fun KaraokeStudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Karaoke Studio • $songArtist",
+                            text = "Karaoke Studio • ${songArtist.ifBlank { "Belum ada lagu dipilih" }}",
                             color = Color(0xFF94A3B8),
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -267,7 +319,7 @@ fun KaraokeStudioScreen(
             val activeSep = separatedResult
             if (activeSep == null) {
                 // =====================================================
-                // FASE 1: PILIH MESIN AI & PROSES PEMISAHAN VOKAL
+                // FASE 1: PILIH FILE + MESIN AI & PROSES PEMISAHAN VOKAL
                 // =====================================================
                 Column(
                     modifier = Modifier
@@ -275,7 +327,81 @@ fun KaraokeStudioScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
+
+                    // Baris Tombol Pemilih File (Pustaka Internal & File Manager)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showInternalPicker = true },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.LibraryMusic,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pustaka", color = Color.White, maxLines = 1)
+                        }
+
+                        Button(
+                            onClick = { fileManagerLauncher.launch(arrayOf("audio/*")) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF1C2331),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(
+                                Icons.Default.FolderOpen,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("File Manager", maxLines = 1)
+                        }
+                    }
+
+                    if (sourceUri == null) {
+                        Surface(
+                            color = Color(0xFF141923),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.AudioFile,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    "Belum ada file audio dipilih",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    "Pilih lagu dari Pustaka internal atau dari File Manager untuk mulai memisahkan vokal.",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
                     Text(
                         "Pilih Mesin Pemisah Vokal AI",
                         color = Color.White,
@@ -310,7 +436,10 @@ fun KaraokeStudioScreen(
                                     colors = RadioButtonDefaults.colors(selectedColor = accentColor)
                                 )
                                 Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Text(spec.displayName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                         Text(
                                             if (isDownloaded) "Siap" else spec.badge,
@@ -359,21 +488,31 @@ fun KaraokeStudioScreen(
                             Text(failed.error, color = Color(0xFFFF5C72), fontSize = 12.sp)
                         }
                         Button(
+                            enabled = sourceUri != null,
                             onClick = {
+                                val target = sourceUri ?: return@Button
                                 KaraokeSeparationService.startSeparation(
                                     context = context,
-                                    sourceUri = sourceUri,
+                                    sourceUri = target,
                                     songTitle = songTitle,
                                     modelId = selectedModelId
                                 )
                             },
                             modifier = Modifier.fillMaxWidth().height(50.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF081018))
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = Color(0xFF081018),
+                                disabledContainerColor = Color(0xFF1C2331),
+                                disabledContentColor = Color(0xFF64748B)
+                            )
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Mulai Pisahkan Vokal", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (sourceUri == null) "Pilih File Audio Dulu" else "Mulai Pisahkan Vokal",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                     Spacer(Modifier.height(16.dp))
@@ -629,6 +768,78 @@ fun KaraokeStudioScreen(
                 }
             }
         }
+    }
+
+    // Dialog pemilih lagu dari Pustaka Internal (MediaCache)
+    if (showInternalPicker) {
+        val internalAudioList = remember {
+            MediaCache.load(context)?.filter { !it.isVideo }.orEmpty()
+        }
+        AlertDialog(
+            onDismissRequest = { showInternalPicker = false },
+            containerColor = Color(0xFF141923),
+            title = {
+                Text("Pilih Lagu dari Pustaka", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                if (internalAudioList.isEmpty()) {
+                    Text(
+                        "Belum ada daftar audio di cache. Gunakan tombol File Manager atau pindai media di halaman Pustaka.",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 13.sp
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(internalAudioList, key = { "${it.id}_${it.uri}" }) { media ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (isRecording) {
+                                            micRecorder.stop()
+                                            isRecording = false
+                                        }
+                                        instPlayer.pause()
+                                        vocalPlayer.pause()
+                                        micPreviewPlayer.pause()
+                                        isPlaying = false
+                                        isPostEditMode = false
+                                        currentPosMs = 0L
+                                        onSelectNewFile(
+                                            media.title,
+                                            media.artist,
+                                            Uri.parse(media.uri)
+                                        )
+                                        showInternalPicker = false
+                                    }
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = media.title,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${media.artist} • ${formatTime(media.durationMs)}",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInternalPicker = false }) {
+                    Text("Tutup", color = accentColor)
+                }
+            }
+        )
     }
 }
 
