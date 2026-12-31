@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -41,13 +42,13 @@ data class VocalEffectSettings(
     val reverbRoomSize: Float = 0.55f, // 0.1f .. 0.95f
     val reverbDamping: Float = 0.35f,  // 0.05f .. 0.9f
     val micOffsetMs: Int = 0,          // -500 .. +500 ms (koreksi delay Bluetooth)
-    val liveMonitorEnabled: Boolean = true // dengar suara mic + efek real-time saat bernyanyi
+    val liveMonitorEnabled: Boolean = false // default OFF agar aman tanpa headset (nyalakan jika pakai headset kabel)
 )
 
 enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> VocalEffectSettings) {
     DRY(
         "Kering / Asli",
-        { it.copy(echoMix = 0f, reverbMix = 0f, reverbRoomSize = 0.2f, reverbDamping = 0.5f) }
+        { it.copy(echoMix = 0f, echoDelayMs = 120f, reverbMix = 0f, reverbRoomSize = 0.2f, reverbDamping = 0.5f) }
     ),
     STUDIO_POP(
         "Studio Pop",
@@ -60,16 +61,21 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
     DANGDUT_ECHO(
         "Dangdut Echo",
         { it.copy(echoMix = 0.48f, echoDelayMs = 260f, reverbMix = 0.36f, reverbRoomSize = 0.60f, reverbDamping = 0.40f) }
+    ),
+    CUSTOM(
+        "Custom",
+        { it }
     )
 }
 
 /**
- * Merekam vokal mentah (dry) ke file WAV sekaligus memutar balik (live monitoring)
- * dengan DSP real-time (Echo, Reverb/Gema, dan Mic Volume) lewat AudioTrack low-latency.
+ * Merekam vokal mentah (dry) ke file WAV dengan NoiseSuppressor, High-Pass Filter, dan Noise Gate
+ * untuk mencegah noise seperti hujan rintik halus.
  */
 class MicRecorder {
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
     private var recordingThread: Thread? = null
 
     @Volatile private var isRecording = false
@@ -78,6 +84,7 @@ class MicRecorder {
     companion object {
         const val SAMPLE_RATE = 44100
         private val tanhNorm = tanh(1.15f)
+        private const val GATE_THRESHOLD = 0.014f // redam hiss/noise ruangan pelan
     }
 
     fun updateLiveSettings(settings: VocalEffectSettings) {
@@ -86,16 +93,16 @@ class MicRecorder {
 
     @SuppressLint("MissingPermission")
     fun start(outputFile: File, initialSettings: VocalEffectSettings = VocalEffectSettings()): Boolean {
-        if (isRecording) return false
+        if (isRecording) stop()
         liveSettings = initialSettings
 
         val inChannelConfig = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minInBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, inChannelConfig, encoding)
-            .coerceAtLeast(2048)
+            .coerceAtLeast(4096)
 
         val recorder = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE,
             inChannelConfig,
             encoding,
@@ -106,9 +113,16 @@ class MicRecorder {
             return false
         }
 
+        // Aktifkan Noise Suppressor bawaan perangkat jika tersedia
+        noiseSuppressor = runCatching {
+            if (NoiseSuppressor.isAvailable()) {
+                NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+            } else null
+        }.getOrNull()
+
         val outChannelConfig = AudioFormat.CHANNEL_OUT_STEREO
         val minOutBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, outChannelConfig, encoding)
-            .coerceAtLeast(4096)
+            .coerceAtLeast(8192)
 
         val track = runCatching {
             val builder = AudioTrack.Builder()
@@ -125,7 +139,7 @@ class MicRecorder {
                         .setChannelMask(outChannelConfig)
                         .build()
                 )
-                .setBufferSizeInBytes(minOutBuf)
+                .setBufferSizeInBytes(minOutBuf * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
@@ -142,12 +156,18 @@ class MicRecorder {
         runCatching { track?.play() }
 
         recordingThread = Thread {
-            val frameSamples = 512
+            val frameSamples = 1024
             val readShorts = ShortArray(frameSamples)
             val dryBytes = ByteArray(frameSamples * 2)
             val wetStereoShorts = ShortArray(frameSamples * 2)
 
-            // State DSP real-time
+            // High-Pass filter ~95 Hz untuk membuang dengung/rumble rendah
+            val hpAlpha = (1.0 / (1.0 + (2.0 * Math.PI * 95.0 / SAMPLE_RATE))).toFloat()
+            var hpPrevIn = 0f
+            var hpPrevOut = 0f
+            var gateEnv = 0f
+
+            // State DSP real-time (Echo & Reverb)
             val combTunings = intArrayOf(1116, 1277, 1422)
             val combL = Array(3) { FloatArray(combTunings[it]) }
             val combR = Array(3) { FloatArray(combTunings[it] + 23) }
@@ -169,34 +189,43 @@ class MicRecorder {
                     val readCount = recorder.read(readShorts, 0, frameSamples)
                     if (readCount <= 0) continue
 
-                    // 1. Simpan suara mentah (dry) untuk mode Post-Edit nanti
-                    var bIdx = 0
-                    for (i in 0 until readCount) {
-                        val s = readShorts[i].toInt()
-                        dryBytes[bIdx++] = (s and 0xFF).toByte()
-                        dryBytes[bIdx++] = ((s shr 8) and 0xFF).toByte()
-                    }
-                    out.write(dryBytes, 0, readCount * 2)
-                    totalAudioBytes += readCount * 2
-
-                    // 2. Live DSP Monitoring (Echo + Reverb + Gain) langsung ke headset
                     val cfg = liveSettings
                     val activeTrack = audioTrack
-                    if (cfg.liveMonitorEnabled && activeTrack != null) {
-                        val feedback = (0.62f + cfg.reverbRoomSize.coerceIn(0.1f, 0.95f) * 0.30f).coerceAtMost(0.93f)
-                        val damp1 = cfg.reverbDamping.coerceIn(0.05f, 0.9f)
-                        val damp2 = 1f - damp1
-                        val delaySamples = ((cfg.echoDelayMs.coerceIn(60f, 450f) / 1000f) * SAMPLE_RATE)
-                            .toInt()
-                            .coerceIn(64, echoLen - 1)
+                    val doMonitor = cfg.liveMonitorEnabled && activeTrack != null
 
-                        for (i in 0 until readCount) {
-                            val dry = (readShorts[i] / 32768f) * cfg.micVolume
+                    val feedback = (0.60f + cfg.reverbRoomSize.coerceIn(0.1f, 0.95f) * 0.28f).coerceAtMost(0.90f)
+                    val damp1 = cfg.reverbDamping.coerceIn(0.05f, 0.9f)
+                    val damp2 = 1f - damp1
+                    val delaySamples = ((cfg.echoDelayMs.coerceIn(60f, 450f) / 1000f) * SAMPLE_RATE)
+                        .toInt()
+                        .coerceIn(64, echoLen - 1)
+
+                    var bIdx = 0
+                    for (i in 0 until readCount) {
+                        val rawSample = readShorts[i] / 32768f
+
+                        // High-pass filter + smooth noise gate agar suara hujan rintik/hiss hilang
+                        hpPrevOut = hpAlpha * (hpPrevOut + rawSample - hpPrevIn)
+                        hpPrevIn = rawSample
+                        val absVal = abs(hpPrevOut)
+                        val targetGate = if (absVal >= GATE_THRESHOLD) 1f else 0f
+                        val coeff = if (targetGate > gateEnv) 0.15f else 0.0025f
+                        gateEnv += (targetGate - gateEnv) * coeff
+                        val cleanDry = hpPrevOut * gateEnv
+
+                        // 1. Simpan suara bersih (dry) untuk preview & Post-Edit
+                        val cleanShort = (cleanDry * 32767f).toInt().coerceIn(-32768, 32767)
+                        dryBytes[bIdx++] = (cleanShort and 0xFF).toByte()
+                        dryBytes[bIdx++] = ((cleanShort shr 8) and 0xFF).toByte()
+
+                        // 2. Live DSP Monitoring (hanya jika Live Monitor dinyalakan)
+                        if (doMonitor) {
+                            val dry = cleanDry * cfg.micVolume
                             var vL = dry
                             var vR = dry
 
                             if (cfg.reverbMix > 0.005f) {
-                                val revIn = dry * 0.25f
+                                val revIn = dry * 0.22f
                                 var accL = 0f
                                 var accR = 0f
                                 for (c in 0 until 3) {
@@ -225,8 +254,8 @@ class MicRecorder {
                                 val rIdxR = (echoWrite - (delaySamples * 3 / 4) + echoLen) % echoLen
                                 val tapL = echoR[rIdxR]
                                 val tapR = echoL[rIdxL]
-                                echoL[echoWrite] = dry * 0.55f + tapL * 0.42f
-                                echoR[echoWrite] = dry * 0.55f + tapR * 0.42f
+                                echoL[echoWrite] = dry * 0.50f + tapL * 0.40f
+                                echoR[echoWrite] = dry * 0.50f + tapR * 0.40f
                                 echoWrite = if (echoWrite + 1 >= echoLen) 0 else echoWrite + 1
 
                                 vL += tapL * cfg.echoMix
@@ -236,6 +265,12 @@ class MicRecorder {
                             wetStereoShorts[i * 2] = (softLimit(vL) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                             wetStereoShorts[i * 2 + 1] = (softLimit(vR) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                         }
+                    }
+
+                    out.write(dryBytes, 0, readCount * 2)
+                    totalAudioBytes += readCount * 2
+
+                    if (doMonitor && activeTrack != null) {
                         runCatching {
                             activeTrack.write(wetStereoShorts, 0, readCount * 2, AudioTrack.WRITE_NON_BLOCKING)
                         }
@@ -258,6 +293,8 @@ class MicRecorder {
             recordingThread?.join(1500L)
         } catch (_: InterruptedException) {}
         recordingThread = null
+        runCatching { noiseSuppressor?.release() }
+        noiseSuppressor = null
         runCatching { audioRecord?.stop() }
         runCatching { audioRecord?.release() }
         audioRecord = null
@@ -311,8 +348,9 @@ object KaraokeAudioMixer {
         try {
             onProgress(5)
             val instData = readWavStereoFloat(context, instUri)
-            val vocalData = if (settings.guideVocalVolume > 0.01f && vocalUri != null) {
-                readWavStereoFloat(context, vocalUri)
+            val includeGuide = settings.guideVocalVolume > 0.01f && vocalUri != null
+            val vocalData = if (includeGuide) {
+                readWavStereoFloat(context, vocalUri!!)
             } else {
                 FloatArray(0) to FloatArray(0)
             }
@@ -337,7 +375,7 @@ object KaraokeAudioMixer {
             val combIdxR = IntArray(3)
             val combStoreL = FloatArray(3)
             val combStoreR = FloatArray(3)
-            val feedback = (0.62f + settings.reverbRoomSize.coerceIn(0.1f, 0.95f) * 0.30f).coerceAtMost(0.93f)
+            val feedback = (0.60f + settings.reverbRoomSize.coerceIn(0.1f, 0.95f) * 0.28f).coerceAtMost(0.90f)
             val damp1 = settings.reverbDamping.coerceIn(0.05f, 0.9f)
             val damp2 = 1f - damp1
 
@@ -374,7 +412,7 @@ object KaraokeAudioMixer {
                     var mixL = instData.first[i] * settings.musicVolume
                     var mixR = instData.second[i] * settings.musicVolume
 
-                    if (i < vocalData.first.size && settings.guideVocalVolume > 0.01f) {
+                    if (includeGuide && i < vocalData.first.size) {
                         mixL += vocalData.first[i] * settings.guideVocalVolume
                         mixR += vocalData.second[i] * settings.guideVocalVolume
                     }
@@ -386,7 +424,7 @@ object KaraokeAudioMixer {
                     var vR = dryMic
 
                     if (settings.reverbMix > 0.005f) {
-                        val revIn = dryMic * 0.25f
+                        val revIn = dryMic * 0.22f
                         var accL = 0f
                         var accR = 0f
                         for (c in 0 until 3) {
@@ -415,8 +453,8 @@ object KaraokeAudioMixer {
                         val rIdxR = (echoWrite - (delaySamples * 3 / 4) + echoLen) % echoLen
                         val tapL = echoR[rIdxR]
                         val tapR = echoL[rIdxL]
-                        echoL[echoWrite] = dryMic * 0.55f + tapL * 0.42f
-                        echoR[echoWrite] = dryMic * 0.55f + tapR * 0.42f
+                        echoL[echoWrite] = dryMic * 0.50f + tapL * 0.40f
+                        echoR[echoWrite] = dryMic * 0.50f + tapR * 0.40f
                         echoWrite = if (echoWrite + 1 >= echoLen) 0 else echoWrite + 1
 
                         vL += tapL * settings.echoMix
