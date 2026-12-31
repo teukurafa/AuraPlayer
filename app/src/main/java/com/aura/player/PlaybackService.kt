@@ -7,7 +7,6 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.LoudnessEnhancer
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -200,7 +199,6 @@ class PlaybackService : MediaSessionService() {
     private var isExternalQueueMode: Boolean = false
 
     private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
 
     private fun getIdlePlayer(): ExoPlayer? {
         return if (activePlayer === playerA) playerB else playerA
@@ -240,13 +238,15 @@ class PlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // Dual Deck setara (tanpa re-seek saat handoff)
+        // Dual Deck setara dengan WAKE_MODE_LOCAL agar CPU tidak tidur saat layar terkunci
         playerA = ExoPlayer.Builder(this, buildDspRenderersFactory(dspA))
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
         playerB = ExoPlayer.Builder(this, buildDspRenderersFactory(dspB))
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(audioAttributes, false)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -388,6 +388,9 @@ class PlaybackService : MediaSessionService() {
                     } else {
                         cancelCrossfade(restoreActiveVolume = true)
                     }
+                }
+                if (deck.isPlaying) {
+                    acquireLocks()
                 }
                 resetPreload()
                 if (!isRestoringState) {
@@ -531,9 +534,10 @@ class PlaybackService : MediaSessionService() {
 
     private fun startCrossfadeMonitor() {
         crossfadeMonitorJob?.cancel()
+        if (!isCrossfadeEnabled()) return
         crossfadeMonitorJob = serviceScope.launch {
             while (isActive) {
-                delay(120L)
+                delay(150L)
                 val active = activePlayer ?: continue
                 if (!active.isPlaying || isCrossfading || isSwappingSession) continue
                 if (sleepAfterCurrentTrack) continue
@@ -847,18 +851,15 @@ class PlaybackService : MediaSessionService() {
                 wakeLock = powerManager.newWakeLock(
                     PowerManager.PARTIAL_WAKE_LOCK,
                     "AuraPlayer::PlaybackWakeLock"
-                ).apply { acquire(10 * 60 * 1000L) }
+                ).apply {
+                    setReferenceCounted(false)
+                }
             }
-            if (wifiLock == null) {
-                val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
-                @Suppress("DEPRECATION")
-                wifiLock = wifiManager.createWifiLock(
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                    "AuraPlayer::PlaybackWifiLock"
-                ).apply { acquire() }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(60 * 60 * 1000L)
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "WakeLock error: ${e.message}")
         }
     }
 
@@ -866,10 +867,8 @@ class PlaybackService : MediaSessionService() {
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
-            wifiLock?.let { if (it.isHeld) it.release() }
-            wifiLock = null
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "ReleaseLock error: ${e.message}")
         }
     }
 
@@ -1007,9 +1006,13 @@ class PlaybackService : MediaSessionService() {
                     fadeOutSeconds = args.getInt("fade_out_seconds", fadeOutSeconds).coerceIn(0, 12)
                     fadeSmoothCurve = args.getBoolean("smooth_curve", fadeSmoothCurve)
                     if (!isCrossfadeEnabled()) {
+                        crossfadeMonitorJob?.cancel()
                         cancelCrossfade(restoreActiveVolume = true)
                     } else {
                         resetPreload()
+                        if (activePlayer?.isPlaying == true) {
+                            startCrossfadeMonitor()
+                        }
                     }
                     serviceScope.launch {
                         auraPrefs.setFadeConfig(fadeInSeconds, fadeOutSeconds, fadeSmoothCurve)
