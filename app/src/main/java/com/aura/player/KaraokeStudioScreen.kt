@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,8 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -42,8 +44,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.log10
 import kotlin.math.max
@@ -206,9 +210,135 @@ fun KaraokeStudioScreen(
     var micPeakLevel by remember { mutableFloatStateOf(0f) }
     var oboeEngineActive by remember { mutableStateOf(false) }
 
-    // Pre-parse lirik khusus Karaoke Studio (tanpa mengubah data lirik milik main player)
-    val parsedLyrics = remember(lyrics) {
-        lyrics.map { parseKaraokeLine(it) }
+    // Auto-loader lirik lokal khusus Karaoke Studio:
+    // Tetap membaca parameter `lyrics` dari main player jika tersedia,
+    // atau otomatis mencari file .lrc / .txt di folder yang sama (Pustaka maupun File Manager).
+    var fallbackLyrics by remember(sourceUri, songTitle, songArtist) {
+        mutableStateOf<List<KaraokeLyricLine>>(emptyList())
+    }
+
+    LaunchedEffect(sourceUri, songTitle, songArtist, lyrics) {
+        if (lyrics.isNotEmpty() || (sourceUri == null && songTitle.isBlank())) {
+            fallbackLyrics = emptyList()
+            return@LaunchedEffect
+        }
+
+        fallbackLyrics = withContext(Dispatchers.IO) {
+            fun resolvePathFromUriOrCache(): String? {
+                val uri = sourceUri
+                if (uri != null) {
+                    if (uri.scheme.equals("file", ignoreCase = true) && !uri.path.isNullOrBlank()) {
+                        return uri.path
+                    }
+                    if (DocumentsContract.isDocumentUri(context, uri)) {
+                        runCatching {
+                            val docId = DocumentsContract.getDocumentId(uri)
+                            if (docId.startsWith("primary:", ignoreCase = true)) {
+                                val rel = docId.substringAfter(":")
+                                val candidate = File(Environment.getExternalStorageDirectory(), rel)
+                                if (candidate.exists()) return candidate.absolutePath
+                            }
+                        }
+                    }
+                }
+
+                val cachedList = runCatching { MediaCache.load(context) }.getOrNull().orEmpty()
+                val uriStr = uri?.toString().orEmpty()
+                val matched = cachedList.firstOrNull {
+                    uriStr.isNotBlank() && (it.uri == uriStr || uriStr.endsWith("/${it.id}"))
+                } ?: cachedList.firstOrNull {
+                    songTitle.isNotBlank() && it.title.equals(songTitle.trim(), ignoreCase = true)
+                }
+                return matched?.path?.takeIf { it.isNotBlank() }
+            }
+
+            fun readSmartText(file: File): String = runCatching {
+                val bytes = file.readBytes()
+                when {
+                    bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                        String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+                    bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                        String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+                    bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                        String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+                    else -> String(bytes, Charsets.UTF_8)
+                }
+            }.getOrDefault("")
+
+            fun sanitize(input: String): String =
+                input.replace(Regex("""[\\/:*?"<>|]"""), " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+
+            val resolvedPath = resolvePathFromUriOrCache()
+            val audioFile = resolvedPath?.let { File(it) }
+
+            val candidateDirs = linkedSetOf<File>()
+            audioFile?.parentFile?.let { parent ->
+                if (parent.exists() && parent.isDirectory) {
+                    candidateDirs.add(parent)
+                    File(parent, "Lyrics").takeIf { it.exists() && it.isDirectory }?.let(candidateDirs::add)
+                }
+            }
+            val externalRoot = Environment.getExternalStorageDirectory()
+            listOf("Music/Lyrics", "Lyrics", "Download", "AuraPlayer/Lyrics").forEach { rel ->
+                File(externalRoot, rel).takeIf { it.exists() && it.isDirectory }?.let(candidateDirs::add)
+            }
+
+            val baseName = audioFile?.nameWithoutExtension?.trim().orEmpty()
+            val cleanTitle = sanitize(songTitle)
+            val cleanArtist = sanitize(songArtist)
+            val exactNames = buildList {
+                if (baseName.isNotBlank()) add(baseName)
+                if (cleanTitle.isNotBlank() && cleanArtist.isNotBlank() &&
+                    !cleanArtist.equals("Unknown Artist", true) &&
+                    !cleanArtist.equals("File Manager", true)
+                ) {
+                    add("$cleanArtist - $cleanTitle")
+                    add("$cleanTitle - $cleanArtist")
+                }
+                if (cleanTitle.isNotBlank()) add(cleanTitle)
+            }.distinct()
+
+            var rawText = ""
+            for (ext in listOf("lrc", "txt")) {
+                if (rawText.isNotBlank()) break
+                for (dir in candidateDirs) {
+                    if (rawText.isNotBlank()) break
+                    val files = dir.listFiles().orEmpty()
+                    val matched = files.firstOrNull { f ->
+                        f.isFile &&
+                            f.length() > 0L &&
+                            f.extension.equals(ext, ignoreCase = true) &&
+                            exactNames.any { name ->
+                                f.nameWithoutExtension.equals(name, ignoreCase = true)
+                            }
+                    } ?: files.firstOrNull { f ->
+                        cleanTitle.length >= 4 &&
+                            f.isFile &&
+                            f.length() > 0L &&
+                            f.extension.equals(ext, ignoreCase = true) &&
+                            f.nameWithoutExtension.contains(cleanTitle, ignoreCase = true)
+                    }
+                    if (matched != null) {
+                        rawText = readSmartText(matched)
+                    }
+                }
+            }
+
+            if (rawText.isBlank()) {
+                emptyList()
+            } else {
+                LocalLyricsAutoLoader.parseAdvancedLrc(rawText).map {
+                    KaraokeLyricLine(timeMs = it.timestampMs, text = it.text)
+                }
+            }
+        }
+    }
+
+    val effectiveLyrics = if (lyrics.isNotEmpty()) lyrics else fallbackLyrics
+    val parsedLyrics = remember(effectiveLyrics) {
+        effectiveLyrics.map { parseKaraokeLine(it) }
     }
 
     val micRawFile = remember(sourceUri, songTitle) {
