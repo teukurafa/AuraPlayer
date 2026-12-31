@@ -845,14 +845,10 @@ fun PlayerScreen(
                                             }
                                         }
 
-                                        AnimatedVisibility(
-                                            visible = hasMedia && !isVideo && currentMediaUri != null && onOpenKaraoke != null,
-                                            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                                            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
-                                        ) {
+                                        // Tombol Karaoke selalu tampil & selalu membuka halaman default Karaoke
+                                        if (onOpenKaraoke != null) {
                                             IconButton(onClick = {
-                                                val mappedLyrics = lyricLines.map { KaraokeLyricLine(it.timestampMs, it.text) }
-                                                onOpenKaraoke?.invoke(mappedLyrics)
+                                                onOpenKaraoke.invoke(emptyList())
                                             }) {
                                                 AuraThemeIcon(
                                                     key = "karaoke",
