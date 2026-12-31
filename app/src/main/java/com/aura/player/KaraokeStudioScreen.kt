@@ -43,6 +43,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.pow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,6 +86,10 @@ fun KaraokeStudioScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var showEffectsSheet by remember { mutableStateOf(false) }
     var showInternalPicker by remember { mutableStateOf(false) }
+
+    // Opsi C: State VU Meter & status mesin audio real-time
+    var micPeakLevel by remember { mutableFloatStateOf(0f) }
+    var oboeEngineActive by remember { mutableStateOf(false) }
 
     val micRawFile = remember(sourceUri, songTitle) {
         val key = "${sourceUri}_${songTitle}".hashCode()
@@ -130,6 +136,8 @@ fun KaraokeStudioScreen(
         if (isRecording) {
             micRecorder.stop()
             isRecording = false
+            oboeEngineActive = false
+            micPeakLevel = 0f
         }
         instPlayer.pause()
         vocalPlayer.pause()
@@ -152,6 +160,7 @@ fun KaraokeStudioScreen(
         if (micRecorder.start(micRawFile, effects)) {
             isRecording = true
             hasRecording = false
+            oboeEngineActive = micRecorder.isOboeActive
             instPlayer.seekTo(0L)
             instPlayer.play()
             isPlaying = true
@@ -168,6 +177,8 @@ fun KaraokeStudioScreen(
         vocalPlayer.pause()
         isPlaying = false
         isRecording = false
+        oboeEngineActive = false
+        micPeakLevel = 0f
         hasRecording = micRawFile.exists() && micRawFile.length() > 44L
         if (hasRecording) {
             micPreviewPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(micRawFile)))
@@ -311,6 +322,7 @@ fun KaraokeStudioScreen(
 
     LaunchedEffect(effects, isPlaying) {
         micRecorder.updateLiveSettings(effects)
+        oboeEngineActive = isRecording && micRecorder.isOboeActive
         instPlayer.volume = effects.musicVolume
         micPreviewPlayer.volume = effects.totalMicGain().coerceIn(0f, 1f)
         val pitchFactor = 2.0.pow(effects.pitchSemitones / 12.0).toFloat()
@@ -334,6 +346,20 @@ fun KaraokeStudioScreen(
                 }
             }
             delay(100L)
+        }
+    }
+
+    // Opsi C: Polling VU Meter & status mesin (~20 fps) hanya saat merekam
+    LaunchedEffect(isRecording) {
+        if (!isRecording) {
+            micPeakLevel = 0f
+            oboeEngineActive = false
+            return@LaunchedEffect
+        }
+        while (isRecording) {
+            micPeakLevel = micRecorder.getLivePeakLevel()
+            oboeEngineActive = micRecorder.isOboeActive
+            delay(50L)
         }
     }
 
@@ -687,27 +713,81 @@ fun KaraokeStudioScreen(
                     }
                 }
 
+                // Opsi C: Status bar + Badge mesin audio (OBOE / FALLBACK / STANDBY)
                 Surface(
                     color = Color(0xFF141923),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        when {
-                            isRecording -> "MEREKAM dari 00:00 • Tekan Stop jika selesai bernyanyi."
-                            hasRecording -> "PREVIEW: Tekan Play untuk dengar hasil, Simpan, atau Reset untuk hapus & ulang."
-                            else -> "SIAP: Play = tes dengar instrumen • Mic = mulai rekam dari 00:00."
-                        },
-                        color = when {
-                            isRecording -> Color(0xFFFF5C72)
-                            hasRecording -> Color(0xFF4ADE80)
-                            else -> Color(0xFF94A3B8)
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = if (isRecording || hasRecording) FontWeight.SemiBold else FontWeight.Normal,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                when {
+                                    isRecording -> "MEREKAM • Tekan Stop jika selesai."
+                                    hasRecording -> "PREVIEW • Play, Simpan, atau Reset."
+                                    else -> "SIAP • Play = tes • Mic = rekam."
+                                },
+                                color = when {
+                                    isRecording -> Color(0xFFFF5C72)
+                                    hasRecording -> Color(0xFF4ADE80)
+                                    else -> Color(0xFF94A3B8)
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = if (isRecording || hasRecording) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            val badgeText: String
+                            val badgeColor: Color
+                            when {
+                                isRecording && oboeEngineActive -> {
+                                    badgeText = "OBOE • LOW LATENCY"
+                                    badgeColor = Color(0xFF22C55E)
+                                }
+                                isRecording && effects.liveMonitorEnabled -> {
+                                    badgeText = "FALLBACK • KOTLIN"
+                                    badgeColor = Color(0xFFFACC15)
+                                }
+                                isRecording -> {
+                                    badgeText = "MIC • DIRECT"
+                                    badgeColor = accentColor
+                                }
+                                OboeBridge.isAvailable -> {
+                                    badgeText = "OBOE READY"
+                                    badgeColor = accentColor.copy(alpha = 0.85f)
+                                }
+                                else -> {
+                                    badgeText = "KOTLIN AUDIO"
+                                    badgeColor = Color(0xFF94A3B8)
+                                }
+                            }
+                            Surface(
+                                color = badgeColor.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    color = badgeColor,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (isRecording) {
+                            MicVuMeterBar(peakLevel = micPeakLevel)
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -1135,6 +1215,58 @@ fun KaraokeStudioScreen(
                     Text("Tutup", color = accentColor)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun MicVuMeterBar(peakLevel: Float) {
+    val safePeak = peakLevel.coerceIn(0f, 1f)
+    val db = if (safePeak > 0.0001f) 20f * log10(max(safePeak, 1e-4f)) else -60f
+    val displayDb = db.coerceIn(-48f, 0f)
+    val segments = 20
+    val activeSegments = ((displayDb + 48f) / 48f * segments).toInt().coerceIn(0, segments)
+    val isClipping = displayDb >= -1.0f
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "MIC",
+            color = Color(0xFF94A3B8),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(
+            modifier = Modifier.weight(1f).height(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (i in 0 until segments) {
+                val active = i < activeSegments
+                val segColor = when {
+                    i >= 18 -> Color(0xFFFF5C72) // Merah: -1 s.d. 0 dB (Clip)
+                    i >= 14 -> Color(0xFFFACC15) // Kuning: -6 s.d. -1 dB (Kuat)
+                    else -> Color(0xFF22C55E)    // Hijau: aman & ideal
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (active) segColor else Color(0xFF1E293B))
+                )
+            }
+        }
+        Text(
+            text = if (isClipping) "CLIP!" else "${displayDb.toInt()} dB",
+            color = if (isClipping) Color(0xFFFF5C72) else Color(0xFFCBD5E1),
+            fontSize = 9.sp,
+            fontWeight = if (isClipping) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.width(42.dp),
+            textAlign = TextAlign.End
         )
     }
 }
