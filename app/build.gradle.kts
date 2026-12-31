@@ -15,6 +15,10 @@ android {
         targetSdk = 36
         versionCode = 10
         versionName = "1.0.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -92,4 +96,7 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:2.0.0")
 
     implementation("com.google.guava:guava:32.1.3-android")
+
+    // Tahap 1: AuraPlayer Karaoke Studio (ONNX Runtime Native Offline)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.27.0")
 }
