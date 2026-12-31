@@ -23,6 +23,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.tanh
 
 data class KaraokeLyricLine(
@@ -32,17 +33,24 @@ data class KaraokeLyricLine(
 
 data class VocalEffectSettings(
     val pitchSemitones: Int = 0,       // -6 .. +6
-    val musicVolume: Float = 0.85f,    // 0f .. 1f
-    val guideVocalVolume: Float = 0.0f,// 0f .. 1f
-    val micVolume: Float = 1.0f,       // 0f .. 1.5f
-    val echoMix: Float = 0.25f,        // 0f .. 1f
-    val echoDelayMs: Float = 180f,     // 60f .. 450f
-    val reverbMix: Float = 0.30f,      // 0f .. 1f
-    val reverbRoomSize: Float = 0.55f, // 0.1f .. 0.95f
-    val reverbDamping: Float = 0.35f,  // 0.05f .. 0.9f
+    val musicVolume: Float = 0.72f,    // 0f .. 1f (patokan emas ~72%)
+    val guideVocalVolume: Float = 0.0f,// 0f .. 1f (0f = mati total)
+    val micVolume: Float = 1.35f,      // 0f .. 3.0f (0% .. 300%)
+    val micPreAmpDb: Float = 6.0f,     // 0f .. 18f dB penguat sensitivitas mic
+    val noiseReduction: Float = 0.35f, // 0f .. 1f peredam hiss/noise halus (soft expander)
+    val echoMix: Float = 0.20f,        // 0f .. 1f
+    val echoDelayMs: Float = 165f,     // 60f .. 450f
+    val reverbMix: Float = 0.28f,      // 0f .. 1f
+    val reverbRoomSize: Float = 0.50f, // 0.1f .. 0.95f
+    val reverbDamping: Float = 0.38f,  // 0.05f .. 0.9f
     val micOffsetMs: Int = 0,          // -500 .. +500 ms (koreksi delay Bluetooth)
-    val liveMonitorEnabled: Boolean = false // default OFF agar aman tanpa headset (nyalakan jika pakai headset kabel)
-)
+    val liveMonitorEnabled: Boolean = false
+) {
+    fun totalMicGain(): Float {
+        val preAmp = 10.0.pow(micPreAmpDb.coerceIn(0f, 18f) / 20.0).toFloat()
+        return preAmp * micVolume.coerceIn(0f, 3.0f)
+    }
+}
 
 enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> VocalEffectSettings) {
     DRY(
@@ -59,7 +67,7 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
     ),
     DANGDUT_ECHO(
         "Dangdut Echo",
-        { it.copy(echoMix = 0.48f, echoDelayMs = 260f, reverbMix = 0.36f, reverbRoomSize = 0.60f, reverbDamping = 0.40f) }
+        { it.copy(echoMix = 0.45f, echoDelayMs = 250f, reverbMix = 0.34f, reverbRoomSize = 0.60f, reverbDamping = 0.40f) }
     ),
     CUSTOM(
         "Custom",
@@ -68,9 +76,10 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
 }
 
 /**
- * Merekam vokal mentah (dry) ke file WAV tanpa pemotongan Noise Gate / NoiseSuppressor
- * agar suara dari headset kabel maupun mic HP tetap utuh, dengan High-Pass Filter ringan
- * khusus pada jalur Live Monitoring.
+ * Merekam vokal bersih (1x gain) ke file WAV dengan High-Pass Filter ringan (~85 Hz)
+ * dan Soft Expander halus (bukan hard gate) sehingga suara pelan tetap sensitif namun
+ * noise/desis saat jeda ikut diredam. Pre-Amp Boost & Volume Mic diterapkan pada
+ * jalur Live Monitor maupun ekspor WAV agar bebas distorsi dan bisa diatur ulang.
  */
 class MicRecorder {
     private var audioRecord: AudioRecord? = null
@@ -99,7 +108,6 @@ class MicRecorder {
         val minInBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, inChannelConfig, encoding)
             .coerceAtLeast(4096)
 
-        // Prioritaskan MIC biasa agar paling kompatibel dengan headset kabel
         val sourcesToTry = intArrayOf(
             MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.DEFAULT
@@ -169,10 +177,11 @@ class MicRecorder {
             val dryBytes = ByteArray(frameSamples * 2)
             val wetStereoShorts = ShortArray(frameSamples * 2)
 
-            // High-Pass filter ringan (~80 Hz) khusus jalur Live Monitor
-            val hpAlpha = (1.0 / (1.0 + (2.0 * Math.PI * 80.0 / SAMPLE_RATE))).toFloat()
+            // High-Pass filter ringan (~85 Hz) untuk membuang dengung/rumble rendah
+            val hpAlpha = (1.0 / (1.0 + (2.0 * Math.PI * 85.0 / SAMPLE_RATE))).toFloat()
             var hpPrevIn = 0f
             var hpPrevOut = 0f
+            var expanderEnv = 1f
 
             // State DSP real-time (Echo & Reverb)
             val combTunings = intArrayOf(1116, 1277, 1422)
@@ -198,6 +207,12 @@ class MicRecorder {
                     val cfg = liveSettings
                     val activeTrack = audioTrack
                     val doMonitor = cfg.liveMonitorEnabled && activeTrack != null
+                    val totalGain = cfg.totalMicGain()
+
+                    // Parameter soft expander (hanya menurunkan noise lantai, tidak memutus suara)
+                    val nr = cfg.noiseReduction.coerceIn(0f, 1f)
+                    val nrThreshold = 0.0015f + nr * 0.0055f // maks 0.007f (sangat aman untuk suara pelan)
+                    val nrFloor = 1f - (nr * 0.82f)          // saat hening, noise turun hingga -15 dB
 
                     val feedback = (0.60f + cfg.reverbRoomSize.coerceIn(0.1f, 0.95f) * 0.28f).coerceAtMost(0.90f)
                     val damp1 = cfg.reverbDamping.coerceIn(0.05f, 0.9f)
@@ -208,18 +223,31 @@ class MicRecorder {
 
                     var bIdx = 0
                     for (i in 0 until readCount) {
-                        val rawShort = readShorts[i]
-                        // 1. Simpan sinyal PCM asli dari mic tanpa dipotong Noise Gate
-                        val s = rawShort.toInt()
-                        dryBytes[bIdx++] = (s and 0xFF).toByte()
-                        dryBytes[bIdx++] = ((s shr 8) and 0xFF).toByte()
+                        val rawFloat = readShorts[i] / 32768f
+
+                        // High-Pass Filter ringan (~85 Hz)
+                        hpPrevOut = hpAlpha * (hpPrevOut + rawFloat - hpPrevIn)
+                        hpPrevIn = rawFloat
+
+                        // Soft Expander halus untuk mengurangi desis/noise tanpa memotong suara
+                        val cleanDry = if (nr > 0.01f) {
+                            val absVal = abs(hpPrevOut)
+                            val targetGain = if (absVal >= nrThreshold) 1f else nrFloor
+                            val coeff = if (targetGain > expanderEnv) 0.18f else 0.0020f
+                            expanderEnv += (targetGain - expanderEnv) * coeff
+                            hpPrevOut * expanderEnv
+                        } else {
+                            hpPrevOut
+                        }
+
+                        // 1. Simpan suara bersih (1x gain) agar Pre-Amp bisa diatur ulang di Post-Edit
+                        val cleanShort = (cleanDry * 32767f).toInt().coerceIn(-32768, 32767)
+                        dryBytes[bIdx++] = (cleanShort and 0xFF).toByte()
+                        dryBytes[bIdx++] = ((cleanShort shr 8) and 0xFF).toByte()
 
                         // 2. Live DSP Monitoring (hanya jika Live ON)
                         if (doMonitor) {
-                            val rawFloat = rawShort / 32768f
-                            hpPrevOut = hpAlpha * (hpPrevOut + rawFloat - hpPrevIn)
-                            hpPrevIn = rawFloat
-                            val dry = hpPrevOut * cfg.micVolume
+                            val dry = softLimit(cleanDry * totalGain)
                             var vL = dry
                             var vR = dry
 
@@ -301,7 +329,7 @@ class MicRecorder {
     }
 
     private fun softLimit(x: Float): Float {
-        if (abs(x) <= 0.82f) return x
+        if (abs(x) <= 0.80f) return x
         return tanh(x * 1.15f) / tanhNorm
     }
 
@@ -345,7 +373,8 @@ object KaraokeAudioMixer {
         try {
             onProgress(5)
             val instData = readWavStereoFloat(context, instUri)
-            val includeGuide = settings.guideVocalVolume > 0.01f && vocalUri != null
+            // Guide Vocal benar-benar tidak dibaca/dicampur jika <= 0.5%
+            val includeGuide = settings.guideVocalVolume > 0.005f && vocalUri != null
             val vocalData = if (includeGuide) {
                 readWavStereoFloat(context, vocalUri!!)
             } else {
@@ -364,6 +393,7 @@ object KaraokeAudioMixer {
 
             val sampleRate = VocalSeparatorEngine.SAMPLE_RATE
             val offsetSamples = ((settings.micOffsetMs / 1000f) * sampleRate).toInt()
+            val totalMicGain = settings.totalMicGain()
 
             val combTunings = intArrayOf(1116, 1277, 1422)
             val combL = Array(3) { FloatArray(combTunings[it]) }
@@ -415,7 +445,9 @@ object KaraokeAudioMixer {
                     }
 
                     val micIdx = i - offsetSamples
-                    val dryMic = if (micIdx in micMono.indices) micMono[micIdx] * settings.micVolume else 0f
+                    val dryMic = if (micIdx in micMono.indices) {
+                        softLimit(micMono[micIdx] * totalMicGain)
+                    } else 0f
 
                     var vL = dryMic
                     var vR = dryMic
@@ -546,7 +578,7 @@ object KaraokeAudioMixer {
     }
 
     private fun softLimit(x: Float): Float {
-        if (abs(x) <= 0.82f) return x
+        if (abs(x) <= 0.80f) return x
         return tanh(x * 1.15f) / tanhNorm
     }
 }
