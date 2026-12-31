@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,8 +26,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +48,118 @@ import java.io.File
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
+
+/**
+ * Palet warna sapuan lirik khusus Papan Karaoke Studio (terisolasi dari main player).
+ * Semua warna dipilih agar kontras tinggi di atas latar gelap #111620.
+ */
+enum class KaraokeSweepTheme(val label: String, val sweepColor: Color) {
+    GOLD("Kuning Emas", Color(0xFFFFD600)),
+    CYAN("Biru Cyan", Color(0xFF00E5FF)),
+    GREEN("Hijau Neon", Color(0xFF4ADE80)),
+    RED("Merah Coral", Color(0xFFFF5C72))
+}
+
+private data class KaraokeWordStamp(
+    val timeMs: Long,
+    val text: String,
+    val startCharIndex: Int,
+    val endCharIndex: Int
+)
+
+private data class ParsedKaraokeLine(
+    val timeMs: Long,
+    val cleanText: String,
+    val words: List<KaraokeWordStamp>
+)
+
+private val wordTagRegex = Regex("""<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>""")
+
+/**
+ * Parser lokal di dalam Karaoke Studio:
+ * - Jika baris mengandung tag Enhanced LRC (<mm:ss.xx>), ekstrak timestamp per kata.
+ * - Jika LRC biasa, biarkan words kosong sehingga otomatis memakai Smooth Line Wipe.
+ */
+private fun parseKaraokeLine(line: KaraokeLyricLine): ParsedKaraokeLine {
+    val raw = line.text
+    val matches = wordTagRegex.findAll(raw).toList()
+    if (matches.isEmpty()) {
+        return ParsedKaraokeLine(
+            timeMs = line.timeMs,
+            cleanText = raw.trim(),
+            words = emptyList()
+        )
+    }
+
+    val cleanBuilder = StringBuilder()
+    val wordList = mutableListOf<KaraokeWordStamp>()
+    for (i in matches.indices) {
+        val m = matches[i]
+        val min = m.groupValues[1].toLongOrNull() ?: 0L
+        val sec = m.groupValues[2].toLongOrNull() ?: 0L
+        val fracStr = m.groupValues[3]
+        val ms = when (fracStr.length) {
+            0 -> 0L
+            1 -> fracStr.toLong() * 100L
+            2 -> fracStr.toLong() * 10L
+            else -> fracStr.take(3).toLong()
+        }
+        val stampMs = (min * 60_000L) + (sec * 1_000L) + ms
+
+        val segStart = m.range.last + 1
+        val segEnd = if (i + 1 < matches.size) matches[i + 1].range.first else raw.length
+        val chunk = raw.substring(segStart, segEnd)
+        if (chunk.isNotEmpty()) {
+            val startChar = cleanBuilder.length
+            cleanBuilder.append(chunk)
+            val endChar = cleanBuilder.length
+            wordList.add(KaraokeWordStamp(stampMs, chunk, startChar, endChar))
+        }
+    }
+
+    val cleaned = cleanBuilder.toString().trim()
+    return ParsedKaraokeLine(
+        timeMs = if (wordList.isNotEmpty()) minOf(line.timeMs, wordList.first().timeMs) else line.timeMs,
+        cleanText = cleaned.ifEmpty { raw.replace(wordTagRegex, "").trim() },
+        words = wordList
+    )
+}
+
+/**
+ * Menghitung progres sapuan warna horizontal (0f..1f) untuk satu baris lirik.
+ * Otomatis memakai timestamp per-kata jika tersedia, atau interpolasi halus per-baris.
+ */
+private fun computeLineSweepProgress(
+    line: ParsedKaraokeLine,
+    nextLineTimeMs: Long,
+    currentPosMs: Long
+): Float {
+    val lineLen = line.cleanText.length.coerceAtLeast(1)
+    if (currentPosMs <= line.timeMs) return 0f
+
+    val lineEndMs = if (nextLineTimeMs > line.timeMs) nextLineTimeMs else (line.timeMs + 4500L)
+    if (currentPosMs >= lineEndMs) return 1f
+
+    if (line.words.isNotEmpty()) {
+        for (i in line.words.indices) {
+            val w = line.words[i]
+            val wEnd = if (i + 1 < line.words.size) line.words[i + 1].timeMs else lineEndMs
+            if (currentPosMs < w.timeMs) {
+                return (w.startCharIndex.toFloat() / lineLen).coerceIn(0f, 1f)
+            }
+            if (currentPosMs <= wEnd) {
+                val dur = (wEnd - w.timeMs).coerceAtLeast(1L)
+                val localFrac = ((currentPosMs - w.timeMs).toFloat() / dur).coerceIn(0f, 1f)
+                val charPos = w.startCharIndex + (w.endCharIndex - w.startCharIndex) * localFrac
+                return (charPos / lineLen).coerceIn(0f, 1f)
+            }
+        }
+        return 1f
+    }
+
+    val dur = (lineEndMs - line.timeMs).coerceAtLeast(1L)
+    return ((currentPosMs - line.timeMs).toFloat() / dur).coerceIn(0f, 1f)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +190,7 @@ fun KaraokeStudioScreen(
 
     var effects by remember { mutableStateOf(VocalEffectSettings()) }
     var activePreset by remember { mutableStateOf(VocalPreset.STUDIO_POP) }
+    var sweepTheme by remember { mutableStateOf(KaraokeSweepTheme.GOLD) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var isRecording by remember { mutableStateOf(false) }
@@ -87,9 +202,14 @@ fun KaraokeStudioScreen(
     var showEffectsSheet by remember { mutableStateOf(false) }
     var showInternalPicker by remember { mutableStateOf(false) }
 
-    // Opsi C: State VU Meter & status mesin audio real-time
+    // State VU Meter & status mesin audio real-time
     var micPeakLevel by remember { mutableFloatStateOf(0f) }
     var oboeEngineActive by remember { mutableStateOf(false) }
+
+    // Pre-parse lirik khusus Karaoke Studio (tanpa mengubah data lirik milik main player)
+    val parsedLyrics = remember(lyrics) {
+        lyrics.map { parseKaraokeLine(it) }
+    }
 
     val micRawFile = remember(sourceUri, songTitle) {
         val key = "${sourceUri}_${songTitle}".hashCode()
@@ -332,6 +452,7 @@ fun KaraokeStudioScreen(
         syncGuideVocalState()
     }
 
+    // Update posisi waktu setiap ~45 ms agar sapuan lirik VCD/DVD bergerak mulus
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             currentPosMs = instPlayer.currentPosition.coerceAtLeast(0L)
@@ -345,11 +466,11 @@ fun KaraokeStudioScreen(
                     vocalPlayer.pause()
                 }
             }
-            delay(100L)
+            delay(45L)
         }
     }
 
-    // Opsi C: Polling VU Meter & status mesin (~20 fps) hanya saat merekam
+    // Polling VU Meter & status mesin (~20 fps) hanya saat merekam
     LaunchedEffect(isRecording) {
         if (!isRecording) {
             micPeakLevel = 0f
@@ -702,18 +823,7 @@ fun KaraokeStudioScreen(
                     Spacer(Modifier.height(16.dp))
                 }
             } else {
-                val listState = rememberLazyListState()
-                val activeLyricIdx = remember(currentPosMs, lyrics) {
-                    lyrics.indexOfLast { it.timeMs <= currentPosMs }.coerceAtLeast(0)
-                }
-
-                LaunchedEffect(activeLyricIdx) {
-                    if (lyrics.isNotEmpty()) {
-                        listState.animateScrollToItem((activeLyricIdx - 1).coerceAtLeast(0))
-                    }
-                }
-
-                // Opsi C: Status bar + Badge mesin audio (OBOE / FALLBACK / STANDBY)
+                // Status bar + Badge mesin audio (OBOE / FALLBACK / STANDBY)
                 Surface(
                     color = Color(0xFF141923),
                     shape = RoundedCornerShape(10.dp),
@@ -792,16 +902,17 @@ fun KaraokeStudioScreen(
 
                 Spacer(Modifier.height(8.dp))
 
+                // Papan Lirik Gaya VCD/DVD (2 baris + sapuan warna kiri ke kanan + titik countdown)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF111620))
-                        .padding(14.dp),
+                        .padding(horizontal = 18.dp, vertical = 20.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (lyrics.isEmpty()) {
+                    if (parsedLyrics.isEmpty()) {
                         Text(
                             "Lirik sinkron belum tersedia untuk lagu ini.\nMusik minus-one siap dinyanyikan!",
                             color = Color(0xFF94A3B8),
@@ -809,20 +920,78 @@ fun KaraokeStudioScreen(
                             fontSize = 14.sp
                         )
                     } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        val activeIdx = parsedLyrics.indexOfLast { it.timeMs <= currentPosMs }
+                        val firstUpcomingIdx = if (activeIdx < 0) 0 else activeIdx
+                        val currentLine = parsedLyrics[firstUpcomingIdx]
+                        val nextLine = parsedLyrics.getOrNull(firstUpcomingIdx + 1)
+
+                        val isBeforeFirstLine = activeIdx < 0
+                        val nextLineTimeMs = nextLine?.timeMs ?: (currentLine.timeMs + 4500L)
+                        val sweepProgress = if (isBeforeFirstLine) {
+                            0f
+                        } else {
+                            computeLineSweepProgress(currentLine, nextLineTimeMs, currentPosMs)
+                        }
+
+                        // Countdown 4 titik saat intro sebelum baris pertama (> 3.5 detik)
+                        val timeUntilFirst = currentLine.timeMs - currentPosMs
+                        val showCountdown = isBeforeFirstLine && timeUntilFirst in 1L..4000L
+                        val litDots = if (showCountdown) {
+                            ((4000L - timeUntilFirst) / 1000L).toInt().coerceIn(1, 4)
+                        } else {
+                            0
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
-                            itemsIndexed(lyrics) { idx, line ->
-                                val isCurrent = idx == activeLyricIdx
+                            if (showCountdown) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    for (d in 1..4) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (d <= litDots) sweepTheme.sweepColor
+                                                    else Color.White.copy(alpha = 0.22f)
+                                                )
+                                        )
+                                    }
+                                }
+                            } else if (currentLine.words.isNotEmpty()) {
+                                Surface(
+                                    color = sweepTheme.sweepColor.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "PER-KATA AKTIF",
+                                        color = sweepTheme.sweepColor.copy(alpha = 0.85f),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
+                            KaraokeSweepText(
+                                text = currentLine.cleanText,
+                                progress = sweepProgress,
+                                baseColor = Color.White.copy(alpha = 0.90f),
+                                sweepColor = sweepTheme.sweepColor,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (nextLine != null) {
                                 Text(
-                                    text = line.text,
-                                    color = if (isCurrent) accentColor else Color(0xFF94A3B8).copy(alpha = 0.6f),
-                                    fontSize = if (isCurrent) 20.sp else 15.sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                    textAlign = TextAlign.Center
+                                    text = nextLine.cleanText,
+                                    color = Color(0xFF94A3B8).copy(alpha = 0.72f),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                                 )
                             }
                         }
@@ -972,7 +1141,7 @@ fun KaraokeStudioScreen(
         }
     }
 
-    // Bottom Sheet Rak Efek Vokal — hanya muncul saat klik ikon garis tiga di pojok kanan atas
+    // Bottom Sheet Rak Efek Vokal — hanya muncul saat klik ikon pengaturan di pojok kanan atas
     if (showEffectsSheet && separatedResult != null) {
         ModalBottomSheet(
             onDismissRequest = { showEffectsSheet = false },
@@ -1131,6 +1300,39 @@ fun KaraokeStudioScreen(
                     }
                 }
 
+                RackSectionTitle("Warna Teks Lirik Berjalan (Khusus Karaoke)", accentColor)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(KaraokeSweepTheme.entries) { theme ->
+                        val isSelected = sweepTheme == theme
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { sweepTheme = theme },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = theme.sweepColor.copy(alpha = 0.20f),
+                                selectedLabelColor = theme.sweepColor
+                            ),
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(theme.sweepColor)
+                                    )
+                                    Text(
+                                        theme.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+
                 RackSectionTitle("Format Ekspor", accentColor)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ExportAudioFormat.entries.forEach { fmt ->
@@ -1215,6 +1417,49 @@ fun KaraokeStudioScreen(
                     Text("Tutup", color = accentColor)
                 }
             }
+        )
+    }
+}
+
+/**
+ * Teks lirik karaoke bergaya VCD/DVD: 2 lapis teks identik,
+ * lapisan atas disapu dari kiri ke kanan memakai clipRect sesuai progres (0f..1f).
+ */
+@Composable
+private fun KaraokeSweepText(
+    text: String,
+    progress: Float,
+    baseColor: Color,
+    sweepColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val safeProgress = progress.coerceIn(0f, 1f)
+    val style = TextStyle(
+        fontSize = 23.sp,
+        lineHeight = 31.sp,
+        fontWeight = FontWeight.ExtraBold,
+        textAlign = TextAlign.Center,
+        shadow = Shadow(color = Color.Black.copy(alpha = 0.85f), blurRadius = 6f)
+    )
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = style,
+            color = baseColor,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            text = text,
+            style = style,
+            color = sweepColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    clipRect(right = size.width * safeProgress) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
         )
     }
 }
