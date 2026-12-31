@@ -59,31 +59,37 @@ private class AuraStudioJsBridge(private val context: Context) {
         return runCatching {
             val safeName = fileName.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "auraplayer_lyrics.lrc" }
             val safeMime = mimeType.ifBlank { "text/plain" }
+            val lyricFolder = "Aura_Liryc"
+            val relativeDir = "${Environment.DIRECTORY_MUSIC}/$lyricFolder"
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                    put(MediaStore.Downloads.MIME_TYPE, safeMime)
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
                 val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: error("Gagal membuat file di Downloads.")
+                val collection = MediaStore.Files.getContentUri("external")
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, safeMime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(collection, values)
+                    ?: error("Gagal membuat file di $relativeDir.")
                 resolver.openOutputStream(uri)?.use { out ->
                     out.write(content.toByteArray(Charsets.UTF_8))
                     out.flush()
                 }
                 values.clear()
-                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
             } else {
-                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                    lyricFolder
+                )
                 if (!dir.exists()) dir.mkdirs()
                 File(dir, safeName).writeText(content, Charsets.UTF_8)
             }
 
-            Toast.makeText(context, "Tersimpan di Downloads: $safeName", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Tersimpan di Music/$lyricFolder/$safeName", Toast.LENGTH_LONG).show()
             true
         }.getOrElse { err ->
             Toast.makeText(context, "Gagal menyimpan file: ${err.message}", Toast.LENGTH_LONG).show()
