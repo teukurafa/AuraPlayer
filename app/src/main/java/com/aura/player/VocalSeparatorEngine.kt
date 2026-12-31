@@ -185,13 +185,15 @@ class VocalSeparatorEngine(private val context: Context) {
                 pos += step
             }
 
-            onProgress(92, "Menyimpan file musik & vokal pemandu...")
-            // Vokal pemandu = audio asli dikurangi instrumen
-            val outVocalL = FloatArray(totalSamples) { i -> (left[i] - outInstL[i]).coerceIn(-1f, 1f) }
-            val outVocalR = FloatArray(totalSamples) { i -> (right[i] - outInstR[i]).coerceIn(-1f, 1f) }
+            // Tutup sesi ONNX lebih awal agar memori langsung lega
+            runCatching { ortSession?.close() }
+            ortSession = null
 
+            onProgress(92, "Menyimpan file musik minus-one...")
             writeWav16BitStereo(instTmp, outInstL, outInstR, SAMPLE_RATE)
-            writeWav16BitStereo(vocalTmp, outVocalL, outVocalR, SAMPLE_RATE)
+
+            onProgress(96, "Menyimpan file vokal pemandu...")
+            writeWav16BitStereoDiff(vocalTmp, left, right, outInstL, outInstR, SAMPLE_RATE)
 
             if (instFile.exists()) instFile.delete()
             if (vocalFile.exists()) vocalFile.delete()
@@ -473,6 +475,52 @@ class VocalSeparatorEngine(private val context: Context) {
             }
         }
         // Pastikan ukuran header rapi
+        RandomAccessFile(file, "rw").use { it.length() }
+    }
+
+    private fun writeWav16BitStereoDiff(
+        file: File,
+        origL: FloatArray,
+        origR: FloatArray,
+        instL: FloatArray,
+        instR: FloatArray,
+        sampleRate: Int
+    ) {
+        val numSamples = min(min(origL.size, origR.size), min(instL.size, instR.size))
+        val dataSize = numSamples * CHANNELS * 2
+        val buffer = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+
+        buffer.put("RIFF".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(36 + dataSize)
+        buffer.put("WAVE".toByteArray(Charsets.US_ASCII))
+        buffer.put("fmt ".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(16)
+        buffer.putShort(1) // PCM
+        buffer.putShort(CHANNELS.toShort())
+        buffer.putInt(sampleRate)
+        buffer.putInt(sampleRate * CHANNELS * 2)
+        buffer.putShort((CHANNELS * 2).toShort())
+        buffer.putShort(16)
+        buffer.put("data".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(dataSize)
+
+        FileOutputStream(file).use { out ->
+            out.write(buffer.array())
+            val chunk = ByteBuffer.allocate(16 * 1024).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until numSamples) {
+                val vL = (origL[i] - instL[i]).coerceIn(-1f, 1f)
+                val vR = (origR[i] - instR[i]).coerceIn(-1f, 1f)
+                chunk.putShort((vL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                chunk.putShort((vR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                if (chunk.remaining() < 4) {
+                    out.write(chunk.array(), 0, chunk.position())
+                    chunk.clear()
+                }
+            }
+            if (chunk.position() > 0) {
+                out.write(chunk.array(), 0, chunk.position())
+            }
+        }
         RandomAccessFile(file, "rw").use { it.length() }
     }
 
