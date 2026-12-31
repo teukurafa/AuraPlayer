@@ -15,6 +15,8 @@
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+// Kalibrasi input trim +6 dB (~2.0x) khusus jalur Oboe agar sensitivitas seimbang dengan ekspor
+constexpr float kOboeInputTrim = 2.0f;
 
 inline float clampf(float v, float lo, float hi) {
     return std::max(lo, std::min(v, hi));
@@ -260,17 +262,12 @@ public:
 
         const int activeSr = outStream_->getSampleRate();
 
-        // 2. Buka input stream low-latency (mono)
-        oboe::AudioStreamBuilder inBuilder;
-        inBuilder.setDirection(oboe::Direction::Input)
-                 ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-                 ->setSharingMode(oboe::SharingMode::Exclusive)
-                 ->setInputPreset(oboe::InputPreset::VoicePerformance)
-                 ->setFormat(oboe::AudioFormat::Float)
-                 ->setChannelCount(oboe::ChannelCount::Mono)
-                 ->setSampleRate(activeSr);
-
-        oboe::Result inRes = inBuilder.openStream(inStream_);
+        // 2. Buka input stream low-latency (mono): coba Unprocessed dulu, fallback ke Generic
+        oboe::Result inRes = openInputWithPreset(activeSr, oboe::InputPreset::Unprocessed);
+        if (inRes != oboe::Result::OK || !inStream_) {
+            LOGI("Unprocessed tidak tersedia (%s), fallback ke Generic.", oboe::convertToText(inRes));
+            inRes = openInputWithPreset(activeSr, oboe::InputPreset::Generic);
+        }
         if (inRes != oboe::Result::OK || !inStream_) {
             LOGE("Gagal membuka Oboe input stream: %s", oboe::convertToText(inRes));
             stop();
@@ -281,6 +278,7 @@ public:
         vocalChain_.prepare(activeSr);
         limiter_.prepare(activeSr, 0.96f);
         smoothGain_ = gain_.load();
+        peakLevel_.store(0.0f);
 
         const float srScale = static_cast<float>(activeSr) / 44100.0f;
         const int baseCombTunings[3] = {1116, 1277, 1422};
@@ -311,12 +309,16 @@ public:
         }
 
         running_.store(true);
-        LOGI("Oboe Full DSP aktif: SR=%d, burst=%d", activeSr, outStream_->getFramesPerBurst());
+        LOGI("Oboe Full DSP aktif: SR=%d, burst=%d, preset=%d",
+             activeSr,
+             outStream_->getFramesPerBurst(),
+             static_cast<int>(inStream_->getInputPreset()));
         return true;
     }
 
     void stop() {
         running_.store(false);
+        peakLevel_.store(0.0f);
         if (outStream_) {
             outStream_->stop();
             outStream_->close();
@@ -327,6 +329,10 @@ public:
             inStream_->close();
             inStream_.reset();
         }
+    }
+
+    float getPeakLevel() const {
+        return peakLevel_.load();
     }
 
     void updateParams(
@@ -369,6 +375,7 @@ public:
         auto* out = static_cast<float*>(audioData);
         if (!running_.load() || !inStream_ || !monitorEnabled_.load()) {
             std::memset(out, 0, sizeof(float) * numFrames * 2);
+            peakLevel_.store(0.0f);
             return oboe::DataCallbackResult::Continue;
         }
 
@@ -404,12 +411,17 @@ public:
         if (delaySamples < 64) delaySamples = 64;
         if (delaySamples >= echoLen_) delaySamples = echoLen_ - 1;
 
+        float blockPeak = 0.0f;
+
         for (int32_t i = 0; i < numFrames; ++i) {
             // Parameter smoothing agar tidak bunyi klik saat slider gain/pre-amp digeser
             smoothGain_ += (targetGain - smoothGain_) * 0.005f;
 
-            float raw = (i < framesRead) ? (inScratch_[i] * smoothGain_) : 0.0f;
-            float dry = softLimit(vocalChain_.processSample(raw, comp, deEss));
+            float rawSample = (i < framesRead) ? inScratch_[i] : 0.0f;
+            float prepped = rawSample * kOboeInputTrim * smoothGain_;
+            float dry = softLimit(vocalChain_.processSample(prepped, comp, deEss));
+            blockPeak = std::max(blockPeak, std::fabs(dry));
+
             float vL = dry;
             float vR = dry;
 
@@ -464,15 +476,33 @@ public:
             out[i * 2 + 1] = vR;
         }
 
+        // Smooth decay peak untuk VU meter yang enak dilihat
+        float prevPeak = peakLevel_.load();
+        float nextPeak = (blockPeak > prevPeak) ? blockPeak : (prevPeak * 0.85f);
+        peakLevel_.store(clampf(nextPeak, 0.0f, 1.0f));
+
         return oboe::DataCallbackResult::Continue;
     }
 
     void onErrorAfterClose(oboe::AudioStream* /*stream*/, oboe::Result error) override {
         LOGE("Oboe stream error: %s", oboe::convertToText(error));
         running_.store(false);
+        peakLevel_.store(0.0f);
     }
 
 private:
+    oboe::Result openInputWithPreset(int sampleRate, oboe::InputPreset preset) {
+        oboe::AudioStreamBuilder inBuilder;
+        inBuilder.setDirection(oboe::Direction::Input)
+                 ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+                 ->setSharingMode(oboe::SharingMode::Exclusive)
+                 ->setInputPreset(preset)
+                 ->setFormat(oboe::AudioFormat::Float)
+                 ->setChannelCount(oboe::ChannelCount::Mono)
+                 ->setSampleRate(sampleRate);
+        return inBuilder.openStream(inStream_);
+    }
+
     std::shared_ptr<oboe::AudioStream> inStream_;
     std::shared_ptr<oboe::AudioStream> outStream_;
     std::vector<float> inScratch_;
@@ -496,6 +526,7 @@ private:
 
     std::atomic<bool> running_{false};
     std::atomic<bool> monitorEnabled_{false};
+    std::atomic<float> peakLevel_{0.0f};
     std::atomic<float> gain_{1.0f};
     std::atomic<float> eqLowCutHz_{85.0f};
     std::atomic<float> eqWarmthCutDb_{-2.0f};
@@ -525,6 +556,11 @@ Java_com_aura_player_OboeBridge_nativeStart(JNIEnv* /*env*/, jobject /*thiz*/, j
 JNIEXPORT void JNICALL
 Java_com_aura_player_OboeBridge_nativeStop(JNIEnv* /*env*/, jobject /*thiz*/) {
     gEngine.stop();
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_aura_player_OboeBridge_nativeGetPeakLevel(JNIEnv* /*env*/, jobject /*thiz*/) {
+    return gEngine.getPeakLevel();
 }
 
 JNIEXPORT void JNICALL
