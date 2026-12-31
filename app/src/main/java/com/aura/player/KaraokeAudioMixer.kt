@@ -425,7 +425,20 @@ class MicRecorder {
 
     @Volatile private var isRecording = false
     @Volatile private var useOboeMonitor = false
+    @Volatile private var recordPeakLevel = 0f
     @Volatile private var liveSettings: VocalEffectSettings = VocalEffectSettings()
+
+    val isOboeActive: Boolean
+        get() = useOboeMonitor
+
+    fun getLivePeakLevel(): Float {
+        if (!isRecording) return 0f
+        return if (useOboeMonitor && liveSettings.liveMonitorEnabled) {
+            max(OboeBridge.getPeakLevel(), recordPeakLevel * 0.6f).coerceIn(0f, 1f)
+        } else {
+            recordPeakLevel.coerceIn(0f, 1f)
+        }
+    }
 
     companion object {
         const val SAMPLE_RATE = 44100
@@ -478,6 +491,7 @@ class MicRecorder {
     fun start(outputFile: File, initialSettings: VocalEffectSettings = VocalEffectSettings()): Boolean {
         if (isRecording) stop()
         liveSettings = initialSettings
+        recordPeakLevel = 0f
 
         val inChannelConfig = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -607,6 +621,7 @@ class MicRecorder {
                         .toInt()
                         .coerceIn(64, echoLen - 1)
 
+                    var blockPeak = 0f
                     var bIdx = 0
                     for (i in 0 until readCount) {
                         val rawFloat = readShorts[i] / 32768f
@@ -624,6 +639,9 @@ class MicRecorder {
                             hpPrevOut
                         }
 
+                        val dryAmp = abs(cleanDry)
+                        if (dryAmp > blockPeak) blockPeak = dryAmp
+
                         val cleanShort = (cleanDry * 32767f).toInt().coerceIn(-32768, 32767)
                         dryBytes[bIdx++] = (cleanShort and 0xFF).toByte()
                         dryBytes[bIdx++] = ((cleanShort shr 8) and 0xFF).toByte()
@@ -632,6 +650,9 @@ class MicRecorder {
                         if (doFallbackMonitor) {
                             val prepped = vocalChain.processSample(cleanDry * totalGain, cfg)
                             val dry = softLimit(prepped)
+                            val wetAmp = abs(dry)
+                            if (wetAmp > blockPeak) blockPeak = wetAmp
+
                             var vL = dry
                             var vR = dry
 
@@ -684,6 +705,12 @@ class MicRecorder {
                         }
                     }
 
+                    recordPeakLevel = if (blockPeak > recordPeakLevel) {
+                        blockPeak
+                    } else {
+                        recordPeakLevel * 0.85f
+                    }.coerceIn(0f, 1f)
+
                     out.write(dryBytes, 0, readCount * 2)
                     totalAudioBytes += readCount * 2
 
@@ -706,6 +733,7 @@ class MicRecorder {
 
     fun stop() {
         isRecording = false
+        recordPeakLevel = 0f
         if (useOboeMonitor) {
             OboeBridge.stop()
             useOboeMonitor = false
