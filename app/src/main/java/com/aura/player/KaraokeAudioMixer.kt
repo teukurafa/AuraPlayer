@@ -168,7 +168,7 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
  */
 class StereoPitchShifter(sampleRate: Int, semitones: Int) {
     private val pitchFactor = 2.0.pow(semitones / 12.0).toFloat()
-    private val windowSize = max(512, (sampleRate * 0.048f).toInt()) // ~48 ms
+    private val windowSize = max(512, (sampleRate * 0.048f).toInt())
     private val bufSize = windowSize * 2
     private val bufL = FloatArray(bufSize)
     private val bufR = FloatArray(bufSize)
@@ -182,8 +182,7 @@ class StereoPitchShifter(sampleRate: Int, semitones: Int) {
         bufL[writeIdx] = inL
         bufR[writeIdx] = inR
 
-        // Dua read-head berjarak setengah window untuk crossfade mulus
-        var p1 = phase
+        val p1 = phase
         var p2 = phase + 0.5f
         if (p2 >= 1.0f) p2 -= 1.0f
 
@@ -416,6 +415,8 @@ class MasterPeakLimiter(sampleRate: Int, private val ceiling: Float = 0.96f) {
 /**
  * Merekam vokal bersih (1x gain) ke file WAV dengan High-Pass Filter ringan (~85 Hz)
  * dan Soft Expander halus.
+ * Untuk Live Monitor ON, mencoba Google Oboe (C++/NDK low-latency) terlebih dahulu,
+ * dan otomatis fallback ke AudioTrack + StudioVocalChain Kotlin jika Oboe ditolak perangkat.
  */
 class MicRecorder {
     private var audioRecord: AudioRecord? = null
@@ -423,6 +424,7 @@ class MicRecorder {
     private var recordingThread: Thread? = null
 
     @Volatile private var isRecording = false
+    @Volatile private var useOboeMonitor = false
     @Volatile private var liveSettings: VocalEffectSettings = VocalEffectSettings()
 
     companion object {
@@ -432,6 +434,35 @@ class MicRecorder {
 
     fun updateLiveSettings(settings: VocalEffectSettings) {
         liveSettings = settings
+        if (isRecording) {
+            syncOboeState(settings)
+        }
+    }
+
+    private fun syncOboeState(cfg: VocalEffectSettings) {
+        if (!OboeBridge.isAvailable) return
+        if (cfg.liveMonitorEnabled) {
+            if (!useOboeMonitor) {
+                useOboeMonitor = OboeBridge.start(SAMPLE_RATE)
+            }
+            if (useOboeMonitor) {
+                OboeBridge.updateParams(
+                    gain = cfg.totalMicGain(),
+                    echoMix = cfg.echoMix,
+                    echoDelayMs = cfg.echoDelayMs,
+                    monitorEnabled = true
+                )
+            }
+        } else if (useOboeMonitor) {
+            OboeBridge.updateParams(
+                gain = cfg.totalMicGain(),
+                echoMix = cfg.echoMix,
+                echoDelayMs = cfg.echoDelayMs,
+                monitorEnabled = false
+            )
+            OboeBridge.stop()
+            useOboeMonitor = false
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -507,6 +538,12 @@ class MicRecorder {
         }
         runCatching { track?.play() }
 
+        // Aktifkan Oboe Live Monitor jika Live ON sejak awal perekaman
+        useOboeMonitor = false
+        if (initialSettings.liveMonitorEnabled) {
+            syncOboeState(initialSettings)
+        }
+
         recordingThread = Thread {
             val frameSamples = 1024
             val readShorts = ShortArray(frameSamples)
@@ -543,10 +580,12 @@ class MicRecorder {
 
                     val cfg = liveSettings
                     val activeTrack = audioTrack
-                    val doMonitor = cfg.liveMonitorEnabled && activeTrack != null
+                    val doFallbackMonitor = cfg.liveMonitorEnabled && !useOboeMonitor && activeTrack != null
                     val totalGain = cfg.totalMicGain()
 
-                    vocalChain.updateParams(cfg)
+                    if (doFallbackMonitor) {
+                        vocalChain.updateParams(cfg)
+                    }
 
                     val nr = cfg.noiseReduction.coerceIn(0f, 1f)
                     val nrThreshold = 0.0015f + nr * 0.0055f
@@ -580,7 +619,8 @@ class MicRecorder {
                         dryBytes[bIdx++] = (cleanShort and 0xFF).toByte()
                         dryBytes[bIdx++] = ((cleanShort shr 8) and 0xFF).toByte()
 
-                        if (doMonitor) {
+                        // Jalur Fallback Kotlin (aktif hanya jika Oboe tidak dipakai)
+                        if (doFallbackMonitor) {
                             val prepped = vocalChain.processSample(cleanDry * totalGain, cfg)
                             val dry = softLimit(prepped)
                             var vL = dry
@@ -638,7 +678,7 @@ class MicRecorder {
                     out.write(dryBytes, 0, readCount * 2)
                     totalAudioBytes += readCount * 2
 
-                    if (doMonitor && activeTrack != null) {
+                    if (doFallbackMonitor && activeTrack != null) {
                         runCatching {
                             activeTrack.write(wetStereoShorts, 0, readCount * 2, AudioTrack.WRITE_NON_BLOCKING)
                         }
@@ -657,6 +697,10 @@ class MicRecorder {
 
     fun stop() {
         isRecording = false
+        if (useOboeMonitor) {
+            OboeBridge.stop()
+            useOboeMonitor = false
+        }
         try {
             recordingThread?.join(1500L)
         } catch (_: InterruptedException) {}
@@ -798,7 +842,6 @@ object KaraokeAudioMixer {
                         bgR += vocalData.second[i] * settings.guideVocalVolume
                     }
 
-                    // Terapkan Pitch Shift pada musik + guide vocal jika Nada/Key diubah
                     val (mixL, mixR) = if (pitchShifter != null) {
                         pitchShifter.processStereo(bgL, bgR)
                     } else {
@@ -909,9 +952,6 @@ object KaraokeAudioMixer {
         }
     }
 
-    /**
-     * Alias kompatibilitas bila dipanggil dari kode lama.
-     */
     suspend fun mixAndExportWav(
         context: Context,
         songFolderName: String,
