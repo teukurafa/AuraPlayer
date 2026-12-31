@@ -21,9 +21,16 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 data class KaraokeLyricLine(
@@ -32,18 +39,27 @@ data class KaraokeLyricLine(
 )
 
 data class VocalEffectSettings(
-    val pitchSemitones: Int = 0,       // -6 .. +6
-    val musicVolume: Float = 0.72f,    // 0f .. 1f (patokan emas ~72%)
-    val guideVocalVolume: Float = 0.0f,// 0f .. 1f (0f = mati total)
-    val micVolume: Float = 1.35f,      // 0f .. 3.0f (0% .. 300%)
-    val micPreAmpDb: Float = 6.0f,     // 0f .. 18f dB penguat sensitivitas mic
-    val noiseReduction: Float = 0.35f, // 0f .. 1f peredam hiss/noise halus (soft expander)
-    val echoMix: Float = 0.20f,        // 0f .. 1f
-    val echoDelayMs: Float = 165f,     // 60f .. 450f
-    val reverbMix: Float = 0.28f,      // 0f .. 1f
-    val reverbRoomSize: Float = 0.50f, // 0.1f .. 0.95f
-    val reverbDamping: Float = 0.38f,  // 0.05f .. 0.9f
-    val micOffsetMs: Int = 0,          // -500 .. +500 ms (koreksi delay Bluetooth)
+    val pitchSemitones: Int = 0,         // -6 .. +6
+    val musicVolume: Float = 0.72f,      // 0f .. 1f (patokan emas ~72%)
+    val guideVocalVolume: Float = 0.0f,  // 0f .. 1f (0f = mati total)
+    val micVolume: Float = 1.35f,        // 0f .. 3.0f (0% .. 300%)
+    val micPreAmpDb: Float = 6.0f,       // 0f .. 18f dB penguat sensitivitas mic
+    val noiseReduction: Float = 0.35f,   // 0f .. 1f peredam hiss/noise halus (soft expander)
+    // --- Tahap 1: Rantai DSP Vokal Studio (Vocal Chain) ---
+    val eqLowCutHz: Float = 85f,         // 60f .. 180f Hz (buang dengung/rumble napas)
+    val eqWarmthCutDb: Float = -2.0f,    // -6f .. +6f dB @ 300 Hz (buang kesan mendem/kardus)
+    val eqPresenceDb: Float = 2.5f,      // -6f .. +6f dB @ 3.8 kHz (kejelasan artikulasi)
+    val eqAirDb: Float = 2.0f,           // -6f .. +6f dB @ 10 kHz (kesan jernih mic kondensor)
+    val compressorAmount: Float = 0.45f, // 0f .. 1f (kompresi dinamika vokal + auto makeup)
+    val deEsserAmount: Float = 0.35f,    // 0f .. 1f (peredam desis "S/C/T")
+    val masterLimiterEnabled: Boolean = true,
+    // --- Ruang & Gema ---
+    val echoMix: Float = 0.20f,          // 0f .. 1f
+    val echoDelayMs: Float = 165f,       // 60f .. 450f
+    val reverbMix: Float = 0.28f,        // 0f .. 1f
+    val reverbRoomSize: Float = 0.50f,   // 0.1f .. 0.95f
+    val reverbDamping: Float = 0.38f,    // 0.05f .. 0.9f
+    val micOffsetMs: Int = 0,            // -500 .. +500 ms (koreksi delay Bluetooth)
     val liveMonitorEnabled: Boolean = false
 ) {
     fun totalMicGain(): Float {
@@ -55,19 +71,75 @@ data class VocalEffectSettings(
 enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> VocalEffectSettings) {
     DRY(
         "Kering / Asli",
-        { it.copy(echoMix = 0f, echoDelayMs = 120f, reverbMix = 0f, reverbRoomSize = 0.2f, reverbDamping = 0.5f) }
+        {
+            it.copy(
+                eqLowCutHz = 80f,
+                eqWarmthCutDb = 0f,
+                eqPresenceDb = 0f,
+                eqAirDb = 0f,
+                compressorAmount = 0f,
+                deEsserAmount = 0f,
+                echoMix = 0f,
+                echoDelayMs = 120f,
+                reverbMix = 0f,
+                reverbRoomSize = 0.2f,
+                reverbDamping = 0.5f
+            )
+        }
     ),
     STUDIO_POP(
         "Studio Pop",
-        { it.copy(echoMix = 0.18f, echoDelayMs = 135f, reverbMix = 0.28f, reverbRoomSize = 0.45f, reverbDamping = 0.35f) }
+        {
+            it.copy(
+                eqLowCutHz = 85f,
+                eqWarmthCutDb = -2.0f,
+                eqPresenceDb = 2.5f,
+                eqAirDb = 2.0f,
+                compressorAmount = 0.45f,
+                deEsserAmount = 0.35f,
+                echoMix = 0.18f,
+                echoDelayMs = 135f,
+                reverbMix = 0.28f,
+                reverbRoomSize = 0.45f,
+                reverbDamping = 0.35f
+            )
+        }
     ),
     HALL(
         "Karaoke Hall",
-        { it.copy(echoMix = 0.28f, echoDelayMs = 210f, reverbMix = 0.52f, reverbRoomSize = 0.78f, reverbDamping = 0.28f) }
+        {
+            it.copy(
+                eqLowCutHz = 90f,
+                eqWarmthCutDb = -2.5f,
+                eqPresenceDb = 2.0f,
+                eqAirDb = 2.5f,
+                compressorAmount = 0.55f,
+                deEsserAmount = 0.40f,
+                echoMix = 0.28f,
+                echoDelayMs = 210f,
+                reverbMix = 0.52f,
+                reverbRoomSize = 0.78f,
+                reverbDamping = 0.28f
+            )
+        }
     ),
     DANGDUT_ECHO(
         "Dangdut Echo",
-        { it.copy(echoMix = 0.45f, echoDelayMs = 250f, reverbMix = 0.34f, reverbRoomSize = 0.60f, reverbDamping = 0.40f) }
+        {
+            it.copy(
+                eqLowCutHz = 85f,
+                eqWarmthCutDb = -1.5f,
+                eqPresenceDb = 3.5f,
+                eqAirDb = 1.5f,
+                compressorAmount = 0.60f,
+                deEsserAmount = 0.45f,
+                echoMix = 0.45f,
+                echoDelayMs = 250f,
+                reverbMix = 0.34f,
+                reverbRoomSize = 0.60f,
+                reverbDamping = 0.40f
+            )
+        }
     ),
     CUSTOM(
         "Custom",
@@ -76,10 +148,207 @@ enum class VocalPreset(val label: String, val applyTo: (VocalEffectSettings) -> 
 }
 
 /**
+ * Rantai DSP Vokal Studio (dipakai bersama oleh MicRecorder Live ON & KaraokeAudioMixer Ekspor):
+ * Low-Cut Biquad -> Warmth Cut (300 Hz) -> Presence (3.8 kHz) -> Air Shelf (10 kHz)
+ * -> Dynamic De-Esser (6.5 kHz) -> Soft-Knee Vocal Compressor (auto makeup gain).
+ */
+class StudioVocalChain(private val sampleRate: Int) {
+
+    private class Biquad {
+        var b0 = 1f; var b1 = 0f; var b2 = 0f
+        var a1 = 0f; var a2 = 0f
+        private var z1 = 0f
+        private var z2 = 0f
+
+        fun process(x: Float): Float {
+            val y = b0 * x + z1
+            z1 = b1 * x - a1 * y + z2
+            z2 = b2 * x - a2 * y
+            return y
+        }
+
+        fun setHighPass(sr: Int, freqHz: Float, q: Float = 0.707f) {
+            val f = freqHz.coerceIn(20f, sr * 0.45f)
+            val w0 = 2.0 * PI * f / sr
+            val cosW = cos(w0)
+            val alpha = sin(w0) / (2.0 * q)
+            val a0 = 1.0 + alpha
+            b0 = (((1.0 + cosW) * 0.5) / a0).toFloat()
+            b1 = (-(1.0 + cosW) / a0).toFloat()
+            b2 = (((1.0 + cosW) * 0.5) / a0).toFloat()
+            a1 = ((-2.0 * cosW) / a0).toFloat()
+            a2 = ((1.0 - alpha) / a0).toFloat()
+        }
+
+        fun setPeaking(sr: Int, freqHz: Float, q: Float, gainDb: Float) {
+            val f = freqHz.coerceIn(20f, sr * 0.45f)
+            val a = 10.0.pow(gainDb.toDouble() / 40.0)
+            val w0 = 2.0 * PI * f / sr
+            val cosW = cos(w0)
+            val alpha = sin(w0) / (2.0 * q)
+            val a0 = 1.0 + alpha / a
+            b0 = ((1.0 + alpha * a) / a0).toFloat()
+            b1 = ((-2.0 * cosW) / a0).toFloat()
+            b2 = ((1.0 - alpha * a) / a0).toFloat()
+            a1 = ((-2.0 * cosW) / a0).toFloat()
+            a2 = ((1.0 - alpha / a) / a0).toFloat()
+        }
+
+        fun setHighShelf(sr: Int, freqHz: Float, gainDb: Float, slope: Float = 0.707f) {
+            val f = freqHz.coerceIn(20f, sr * 0.45f)
+            val a = 10.0.pow(gainDb.toDouble() / 40.0)
+            val w0 = 2.0 * PI * f / sr
+            val cosW = cos(w0)
+            val sinW = sin(w0)
+            val sqrtA = sqrt(a)
+            val alpha = sinW * 0.5 * sqrt((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0)
+            val twoSqrtAAlpha = 2.0 * sqrtA * alpha
+            val a0 = (a + 1.0) - (a - 1.0) * cosW + twoSqrtAAlpha
+            b0 = ((a * ((a + 1.0) + (a - 1.0) * cosW + twoSqrtAAlpha)) / a0).toFloat()
+            b1 = ((-2.0 * a * ((a - 1.0) + (a + 1.0) * cosW)) / a0).toFloat()
+            b2 = ((a * ((a + 1.0) + (a - 1.0) * cosW - twoSqrtAAlpha)) / a0).toFloat()
+            a1 = ((2.0 * ((a - 1.0) - (a + 1.0) * cosW)) / a0).toFloat()
+            a2 = (((a + 1.0) - (a - 1.0) * cosW - twoSqrtAAlpha) / a0).toFloat()
+        }
+
+        fun setBandPass(sr: Int, freqHz: Float, q: Float) {
+            val f = freqHz.coerceIn(20f, sr * 0.45f)
+            val w0 = 2.0 * PI * f / sr
+            val cosW = cos(w0)
+            val alpha = sin(w0) / (2.0 * q)
+            val a0 = 1.0 + alpha
+            b0 = (alpha / a0).toFloat()
+            b1 = 0f
+            b2 = (-alpha / a0).toFloat()
+            a1 = ((-2.0 * cosW) / a0).toFloat()
+            a2 = ((1.0 - alpha) / a0).toFloat()
+        }
+    }
+
+    private val lowCut = Biquad()
+    private val warmth = Biquad()
+    private val presence = Biquad()
+    private val airShelf = Biquad()
+    private val sibDetector = Biquad()
+
+    private var lastLowCut = Float.NaN
+    private var lastWarmth = Float.NaN
+    private var lastPresence = Float.NaN
+    private var lastAir = Float.NaN
+
+    // Envelope follower untuk De-Esser & Compressor
+    private var sibEnv = 0f
+    private var compEnv = 0f
+    private val sibAttack = exp(-1.0 / (sampleRate * 0.002)).toFloat()
+    private val sibRelease = exp(-1.0 / (sampleRate * 0.045)).toFloat()
+    private val compAttack = exp(-1.0 / (sampleRate * 0.006)).toFloat()
+    private val compRelease = exp(-1.0 / (sampleRate * 0.095)).toFloat()
+
+    init {
+        sibDetector.setBandPass(sampleRate, 6500f, 2.2f)
+    }
+
+    fun updateParams(settings: VocalEffectSettings) {
+        val lc = settings.eqLowCutHz.coerceIn(60f, 180f)
+        val w = settings.eqWarmthCutDb.coerceIn(-6f, 6f)
+        val p = settings.eqPresenceDb.coerceIn(-6f, 6f)
+        val a = settings.eqAirDb.coerceIn(-6f, 6f)
+
+        if (lc != lastLowCut) {
+            lowCut.setHighPass(sampleRate, lc)
+            lastLowCut = lc
+        }
+        if (w != lastWarmth) {
+            warmth.setPeaking(sampleRate, 300f, 1.2f, w)
+            lastWarmth = w
+        }
+        if (p != lastPresence) {
+            presence.setPeaking(sampleRate, 3800f, 1.1f, p)
+            lastPresence = p
+        }
+        if (a != lastAir) {
+            airShelf.setHighShelf(sampleRate, 10000f, a, 0.707f)
+            lastAir = a
+        }
+    }
+
+    fun processSample(input: Float, settings: VocalEffectSettings): Float {
+        var x = lowCut.process(input)
+        x = warmth.process(x)
+        x = presence.process(x)
+        x = airShelf.process(x)
+
+        // 1. Dynamic De-Esser (meredam desis tajam di sekitar 6.5 kHz)
+        val deEss = settings.deEsserAmount.coerceIn(0f, 1f)
+        if (deEss > 0.01f) {
+            val sib = sibDetector.process(x)
+            val sibAbs = abs(sib)
+            sibEnv = if (sibAbs > sibEnv) {
+                sibAttack * sibEnv + (1f - sibAttack) * sibAbs
+            } else {
+                sibRelease * sibEnv + (1f - sibRelease) * sibAbs
+            }
+            val sibThreshold = 0.09f - deEss * 0.055f // 0.09 -> 0.035
+            if (sibEnv > sibThreshold) {
+                val excess = (sibEnv - sibThreshold) / (sibEnv + 1e-6f)
+                val reduction = (excess * deEss * 0.90f).coerceIn(0f, 0.72f)
+                x -= sib * reduction
+            }
+        }
+
+        // 2. Soft-Knee Vocal Compressor + Auto Makeup Gain
+        val comp = settings.compressorAmount.coerceIn(0f, 1f)
+        if (comp > 0.01f) {
+            val absX = abs(x)
+            compEnv = if (absX > compEnv) {
+                compAttack * compEnv + (1f - compAttack) * absX
+            } else {
+                compRelease * compEnv + (1f - compRelease) * absX
+            }
+
+            val envDb = 20f * log10(max(compEnv, 1e-5f))
+            val thresholdDb = -10f - comp * 14f   // -10 dB s.d. -24 dB
+            val ratio = 1f + comp * 3.5f          // 1:1 s.d. 4.5:1
+            val overDb = envDb - thresholdDb
+            val gainReductionDb = if (overDb > 0f) {
+                -overDb * (1f - 1f / ratio)
+            } else {
+                0f
+            }
+            val makeupDb = comp * 4.5f
+            val totalGain = 10.0.pow((gainReductionDb + makeupDb) / 20.0).toFloat()
+            x *= totalGain
+        }
+
+        return x
+    }
+}
+
+/**
+ * Stereo Master Limiter cepat untuk mencegah clipping/pecah saat musik + vokal + gema digabung.
+ */
+class MasterPeakLimiter(sampleRate: Int, private val ceiling: Float = 0.96f) {
+    private var env = 0f
+    private val attack = exp(-1.0 / (sampleRate * 0.0005)).toFloat()
+    private val release = exp(-1.0 / (sampleRate * 0.060)).toFloat()
+
+    fun processStereo(left: Float, right: Float): Pair<Float, Float> {
+        val peak = max(abs(left), abs(right))
+        env = if (peak > env) {
+            attack * env + (1f - attack) * peak
+        } else {
+            release * env + (1f - release) * peak
+        }
+        val gain = if (env > ceiling) ceiling / (env + 1e-6f) else 1f
+        return (left * gain).coerceIn(-1f, 1f) to (right * gain).coerceIn(-1f, 1f)
+    }
+}
+
+/**
  * Merekam vokal bersih (1x gain) ke file WAV dengan High-Pass Filter ringan (~85 Hz)
- * dan Soft Expander halus (bukan hard gate) sehingga suara pelan tetap sensitif namun
- * noise/desis saat jeda ikut diredam. Pre-Amp Boost & Volume Mic diterapkan pada
- * jalur Live Monitor maupun ekspor WAV agar bebas distorsi dan bisa diatur ulang.
+ * dan Soft Expander halus sehingga suara pelan tetap sensitif namun noise/desis saat jeda diredam.
+ * Rantai DSP Studio (Vocal EQ, De-Esser, Compressor, Echo, Reverb, Master Limiter) diterapkan
+ * pada jalur Live Monitor maupun ekspor WAV agar bebas distorsi dan bisa diatur ulang kapan saja.
  */
 class MicRecorder {
     private var audioRecord: AudioRecord? = null
@@ -177,13 +446,17 @@ class MicRecorder {
             val dryBytes = ByteArray(frameSamples * 2)
             val wetStereoShorts = ShortArray(frameSamples * 2)
 
-            // High-Pass filter ringan (~85 Hz) untuk membuang dengung/rumble rendah
+            // High-Pass filter ringan (~85 Hz) untuk file rekaman mentah
             val hpAlpha = (1.0 / (1.0 + (2.0 * Math.PI * 85.0 / SAMPLE_RATE))).toFloat()
             var hpPrevIn = 0f
             var hpPrevOut = 0f
             var expanderEnv = 1f
 
-            // State DSP real-time (Echo & Reverb)
+            // State DSP Studio Real-Time
+            val vocalChain = StudioVocalChain(SAMPLE_RATE)
+            val limiter = MasterPeakLimiter(SAMPLE_RATE)
+
+            // State Echo & Reverb
             val combTunings = intArrayOf(1116, 1277, 1422)
             val combL = Array(3) { FloatArray(combTunings[it]) }
             val combR = Array(3) { FloatArray(combTunings[it] + 23) }
@@ -209,10 +482,11 @@ class MicRecorder {
                     val doMonitor = cfg.liveMonitorEnabled && activeTrack != null
                     val totalGain = cfg.totalMicGain()
 
-                    // Parameter soft expander (hanya menurunkan noise lantai, tidak memutus suara)
+                    vocalChain.updateParams(cfg)
+
                     val nr = cfg.noiseReduction.coerceIn(0f, 1f)
-                    val nrThreshold = 0.0015f + nr * 0.0055f // maks 0.007f (sangat aman untuk suara pelan)
-                    val nrFloor = 1f - (nr * 0.82f)          // saat hening, noise turun hingga -15 dB
+                    val nrThreshold = 0.0015f + nr * 0.0055f
+                    val nrFloor = 1f - (nr * 0.82f)
 
                     val feedback = (0.60f + cfg.reverbRoomSize.coerceIn(0.1f, 0.95f) * 0.28f).coerceAtMost(0.90f)
                     val damp1 = cfg.reverbDamping.coerceIn(0.05f, 0.9f)
@@ -225,11 +499,9 @@ class MicRecorder {
                     for (i in 0 until readCount) {
                         val rawFloat = readShorts[i] / 32768f
 
-                        // High-Pass Filter ringan (~85 Hz)
                         hpPrevOut = hpAlpha * (hpPrevOut + rawFloat - hpPrevIn)
                         hpPrevIn = rawFloat
 
-                        // Soft Expander halus untuk mengurangi desis/noise tanpa memotong suara
                         val cleanDry = if (nr > 0.01f) {
                             val absVal = abs(hpPrevOut)
                             val targetGain = if (absVal >= nrThreshold) 1f else nrFloor
@@ -240,14 +512,15 @@ class MicRecorder {
                             hpPrevOut
                         }
 
-                        // 1. Simpan suara bersih (1x gain) agar Pre-Amp bisa diatur ulang di Post-Edit
+                        // 1. Simpan vokal bersih (1x gain) agar semua efek & Pre-Amp bebas diatur ulang di Post-Edit
                         val cleanShort = (cleanDry * 32767f).toInt().coerceIn(-32768, 32767)
                         dryBytes[bIdx++] = (cleanShort and 0xFF).toByte()
                         dryBytes[bIdx++] = ((cleanShort shr 8) and 0xFF).toByte()
 
                         // 2. Live DSP Monitoring (hanya jika Live ON)
                         if (doMonitor) {
-                            val dry = softLimit(cleanDry * totalGain)
+                            val prepped = vocalChain.processSample(cleanDry * totalGain, cfg)
+                            val dry = softLimit(prepped)
                             var vL = dry
                             var vR = dry
 
@@ -289,8 +562,14 @@ class MicRecorder {
                                 vR += tapR * cfg.echoMix
                             }
 
-                            wetStereoShorts[i * 2] = (softLimit(vL) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                            wetStereoShorts[i * 2 + 1] = (softLimit(vR) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            val (outL, outR) = if (cfg.masterLimiterEnabled) {
+                                limiter.processStereo(vL, vR)
+                            } else {
+                                softLimit(vL) to softLimit(vR)
+                            }
+
+                            wetStereoShorts[i * 2] = (outL * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            wetStereoShorts[i * 2 + 1] = (outR * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                         }
                     }
 
@@ -373,7 +652,6 @@ object KaraokeAudioMixer {
         try {
             onProgress(5)
             val instData = readWavStereoFloat(context, instUri)
-            // Guide Vocal benar-benar tidak dibaca/dicampur jika <= 0.5%
             val includeGuide = settings.guideVocalVolume > 0.005f && vocalUri != null
             val vocalData = if (includeGuide) {
                 readWavStereoFloat(context, vocalUri!!)
@@ -394,6 +672,9 @@ object KaraokeAudioMixer {
             val sampleRate = VocalSeparatorEngine.SAMPLE_RATE
             val offsetSamples = ((settings.micOffsetMs / 1000f) * sampleRate).toInt()
             val totalMicGain = settings.totalMicGain()
+
+            val vocalChain = StudioVocalChain(sampleRate).apply { updateParams(settings) }
+            val limiter = MasterPeakLimiter(sampleRate)
 
             val combTunings = intArrayOf(1116, 1277, 1422)
             val combL = Array(3) { FloatArray(combTunings[it]) }
@@ -445,8 +726,9 @@ object KaraokeAudioMixer {
                     }
 
                     val micIdx = i - offsetSamples
+                    val rawMic = if (micIdx in micMono.indices) micMono[micIdx] * totalMicGain else 0f
                     val dryMic = if (micIdx in micMono.indices) {
-                        softLimit(micMono[micIdx] * totalMicGain)
+                        softLimit(vocalChain.processSample(rawMic, settings))
                     } else 0f
 
                     var vL = dryMic
@@ -490,11 +772,14 @@ object KaraokeAudioMixer {
                         vR += tapR * settings.echoMix
                     }
 
-                    mixL = softLimit(mixL + vL)
-                    mixR = softLimit(mixR + vR)
+                    val (finalL, finalR) = if (settings.masterLimiterEnabled) {
+                        limiter.processStereo(mixL + vL, mixR + vR)
+                    } else {
+                        softLimit(mixL + vL) to softLimit(mixR + vR)
+                    }
 
-                    chunk.putShort((mixL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-                    chunk.putShort((mixR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                    chunk.putShort((finalL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                    chunk.putShort((finalR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
 
                     if (chunk.remaining() < 4) {
                         out.write(chunk.array(), 0, chunk.position())
