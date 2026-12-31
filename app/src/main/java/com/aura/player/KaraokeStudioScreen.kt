@@ -66,11 +66,16 @@ fun KaraokeStudioScreen(
     val sepStatus by KaraokeSeparationService.status.collectAsState()
 
     var selectedModelId by remember { mutableStateOf(KaraokeModelCatalog.DEFAULT_MODEL_ID) }
-    var separatedResult by remember(sourceUri) {
+    var separatedResult by remember(sourceUri, songTitle) {
         mutableStateOf(
-            sourceUri?.let { separatorEngine.getCachedResult(it, KaraokeModelCatalog.DEFAULT_MODEL_ID) }
+            if (sourceUri != null && songTitle.isNotBlank()) {
+                separatorEngine.findExistingSeparatedTrack(songTitle)
+            } else null
         )
     }
+
+    var isCheckingKaraoke by remember { mutableStateOf(false) }
+    var isDetectedKaraoke by remember(sourceUri, songTitle) { mutableStateOf(false) }
 
     var effects by remember { mutableStateOf(VocalEffectSettings()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -80,15 +85,14 @@ fun KaraokeStudioScreen(
     var exportProgress by remember { mutableIntStateOf(0) }
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
-    var showEffectsSheet by remember { mutableStateOf(false) }
+    var showEffectsSheet by remember { mutableStateOf(true) }
     var showInternalPicker by remember { mutableStateOf(false) }
 
-    val micRawFile = remember(sourceUri) {
-        val key = sourceUri?.hashCode() ?: 0
+    val micRawFile = remember(sourceUri, songTitle) {
+        val key = "${sourceUri}_${songTitle}".hashCode()
         File(context.cacheDir, "karaoke_mic_${key}.wav")
     }
 
-    // Dual ExoPlayer: musik instrumen murni + vokal pemandu (sinkron)
     val instPlayer = remember {
         ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_OFF }
     }
@@ -157,30 +161,50 @@ fun KaraokeStudioScreen(
         val current = sepStatus
         if (current is SeparationStatus.Completed && current.songTitle == songTitle) {
             separatedResult = current.result
+            // Pastikan saat selesai, yang terdengar hanya instrumen (vokal pemandu 0%)
+            effects = effects.copy(musicVolume = 0.90f, guideVocalVolume = 0.0f)
             KaraokeSeparationService.resetStatus()
         }
     }
 
-    // Cek ulang cache saat user mengganti model AI atau mengganti file
-    LaunchedEffect(selectedModelId, sourceUri) {
-        separatedResult = sourceUri?.let { separatorEngine.getCachedResult(it, selectedModelId) }
+    // Cek folder publik & deteksi cerdas apakah file sudah berupa karaoke/instrumental
+    LaunchedEffect(sourceUri, songTitle) {
+        val target = sourceUri ?: return@LaunchedEffect
+        if (songTitle.isBlank()) return@LaunchedEffect
+
+        val existing = separatorEngine.findExistingSeparatedTrack(songTitle)
+        if (existing != null) {
+            separatedResult = existing
+            isDetectedKaraoke = false
+            return@LaunchedEffect
+        }
+
+        separatedResult = null
+        isCheckingKaraoke = true
+        isDetectedKaraoke = separatorEngine.detectIfAlreadyKaraoke(target, songTitle)
+        isCheckingKaraoke = false
     }
 
-    // Siapkan player ketika file _inst.wav & _vocal.wav siap
+    // Siapkan player ketika instrumen.wav & vokal.wav siap
     LaunchedEffect(separatedResult) {
         val res = separatedResult ?: return@LaunchedEffect
-        instPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(res.instrumentalFile)))
+        instPlayer.setMediaItem(MediaItem.fromUri(res.instrumentalUri))
         instPlayer.prepare()
-        vocalPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(res.vocalFile)))
-        vocalPlayer.prepare()
+        if (res.vocalUri != null) {
+            vocalPlayer.setMediaItem(MediaItem.fromUri(res.vocalUri))
+            vocalPlayer.prepare()
+        } else {
+            vocalPlayer.clearMediaItems()
+        }
         instPlayer.volume = effects.musicVolume
-        vocalPlayer.volume = effects.guideVocalVolume
+        vocalPlayer.volume = if (res.vocalUri != null) effects.guideVocalVolume else 0f
     }
 
-    // Terapkan volume & Pitch (Key) secara real-time
-    LaunchedEffect(effects.musicVolume, effects.guideVocalVolume, effects.micVolume, effects.pitchSemitones) {
+    // Terapkan volume, Pitch (Key), dan update DSP real-time ke MicRecorder saat sedang merekam
+    LaunchedEffect(effects) {
+        micRecorder.updateLiveSettings(effects)
         instPlayer.volume = effects.musicVolume
-        vocalPlayer.volume = effects.guideVocalVolume
+        vocalPlayer.volume = if (separatedResult?.vocalUri != null) effects.guideVocalVolume else 0f
         micPreviewPlayer.volume = effects.micVolume.coerceIn(0f, 1f)
         val pitchFactor = 2.0.pow(effects.pitchSemitones / 12.0).toFloat()
         val params = PlaybackParameters(1.0f, pitchFactor)
@@ -209,13 +233,14 @@ fun KaraokeStudioScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            if (micRecorder.start(micRawFile)) {
+            if (micRecorder.start(micRawFile, effects)) {
                 isRecording = true
                 isPostEditMode = false
+                showEffectsSheet = true
                 instPlayer.seekTo(0L)
                 vocalPlayer.seekTo(0L)
                 instPlayer.play()
-                vocalPlayer.play()
+                if (separatedResult?.vocalUri != null) vocalPlayer.play()
                 isPlaying = true
             } else {
                 Toast.makeText(context, "Gagal mengaktifkan mikrofon.", Toast.LENGTH_SHORT).show()
@@ -231,13 +256,14 @@ fun KaraokeStudioScreen(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            if (micRecorder.start(micRawFile)) {
+            if (micRecorder.start(micRawFile, effects)) {
                 isRecording = true
                 isPostEditMode = false
+                showEffectsSheet = true
                 instPlayer.seekTo(0L)
                 vocalPlayer.seekTo(0L)
                 instPlayer.play()
-                vocalPlayer.play()
+                if (separatedResult?.vocalUri != null) vocalPlayer.play()
                 isPlaying = true
             }
         } else {
@@ -253,7 +279,7 @@ fun KaraokeStudioScreen(
             isPlaying = false
         } else {
             instPlayer.play()
-            vocalPlayer.play()
+            if (separatedResult?.vocalUri != null) vocalPlayer.play()
             if (isPostEditMode && micRawFile.exists()) {
                 val targetMic = (instPlayer.currentPosition - effects.micOffsetMs).coerceAtLeast(0L)
                 micPreviewPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(micRawFile)))
@@ -303,7 +329,7 @@ fun KaraokeStudioScreen(
                 actions = {
                     if (separatedResult != null) {
                         IconButton(onClick = { showEffectsSheet = !showEffectsSheet }) {
-                            Icon(Icons.Default.Tune, contentDescription = "Efek Vokal", tint = accentColor)
+                            Icon(Icons.Default.Tune, contentDescription = "Rak Efek Vokal", tint = accentColor)
                         }
                     }
                 }
@@ -319,7 +345,7 @@ fun KaraokeStudioScreen(
             val activeSep = separatedResult
             if (activeSep == null) {
                 // =====================================================
-                // FASE 1: PILIH FILE + MESIN AI & PROSES PEMISAHAN VOKAL
+                // FASE 1: PILIH FILE + DETEKSI KARAOKE + PEMISAHAN AI
                 // =====================================================
                 Column(
                     modifier = Modifier
@@ -329,7 +355,6 @@ fun KaraokeStudioScreen(
                 ) {
                     Spacer(Modifier.height(4.dp))
 
-                    // Baris Tombol Pemilih File (Pustaka Internal & File Manager)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -339,12 +364,7 @@ fun KaraokeStudioScreen(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(
-                                Icons.Default.LibraryMusic,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Pustaka", color = Color.White, maxLines = 1)
                         }
@@ -358,14 +378,73 @@ fun KaraokeStudioScreen(
                                 contentColor = Color.White
                             )
                         ) {
-                            Icon(
-                                Icons.Default.FolderOpen,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("File Manager", maxLines = 1)
+                        }
+                    }
+
+                    if (isCheckingKaraoke) {
+                        Surface(
+                            color = Color(0xFF141923),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = accentColor, strokeWidth = 2.dp)
+                                Text("Memeriksa apakah file sudah karaoke / minus-one...", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    if (isDetectedKaraoke && sourceUri != null) {
+                        Surface(
+                            color = Color(0xFF0E2A22),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "File terdeteksi sudah Karaoke / Instrumental!",
+                                    color = Color(0xFF4ADE80),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    "Anda tidak perlu menunggu pemisahan vokal AI. Langsung masuk ke Panggung Karaoke sekarang (atau tetap jalankan AI jika lagu ini masih ada vokal).",
+                                    color = Color(0xFFCBD5E1),
+                                    fontSize = 12.sp
+                                )
+                                Button(
+                                    onClick = {
+                                        separatedResult = SeparatedTrackResult(
+                                            songFolderName = VocalSeparatorEngine.sanitizeFolderName(songTitle),
+                                            instrumentalUri = sourceUri,
+                                            vocalUri = null,
+                                            fromCache = true,
+                                            detectedAsKaraoke = true
+                                        )
+                                        effects = effects.copy(musicVolume = 0.90f, guideVocalVolume = 0f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF22C55E),
+                                        contentColor = Color(0xFF081018)
+                                    )
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Langsung Karaoke (Tanpa AI)", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
 
@@ -380,20 +459,10 @@ fun KaraokeStudioScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    Icons.Default.AudioFile,
-                                    contentDescription = null,
-                                    tint = accentColor,
-                                    modifier = Modifier.size(36.dp)
-                                )
+                                Icon(Icons.Default.AudioFile, contentDescription = null, tint = accentColor, modifier = Modifier.size(36.dp))
+                                Text("Belum ada file audio dipilih", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 Text(
-                                    "Belum ada file audio dipilih",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
-                                )
-                                Text(
-                                    "Pilih lagu dari Pustaka internal atau dari File Manager untuk mulai memisahkan vokal.",
+                                    "Hasil pemisahan akan disimpan rapi di:\nMusic/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/<Judul Lagu>/\n(instrumen.wav & vokal.wav)",
                                     color = Color(0xFF94A3B8),
                                     fontSize = 12.sp,
                                     textAlign = TextAlign.Center
@@ -402,14 +471,9 @@ fun KaraokeStudioScreen(
                         }
                     }
 
+                    Text("Pilih Mesin Pemisah Vokal AI", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "Pilih Mesin Pemisah Vokal AI",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Vokal dipisahkan 100% offline di HP Anda. Sekali selesai, file minus-one tersimpan permanen untuk putar ulang instan.",
+                        "Setiap lagu disimpan di folder sendiri (instrumen.wav & vokal.wav) agar bisa dipakai ulang tanpa menunggu AI lagi.",
                         color = Color(0xFF94A3B8),
                         fontSize = 12.sp
                     )
@@ -510,7 +574,11 @@ fun KaraokeStudioScreen(
                             Icon(Icons.Default.AutoAwesome, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (sourceUri == null) "Pilih File Audio Dulu" else "Mulai Pisahkan Vokal",
+                                when {
+                                    sourceUri == null -> "Pilih File Audio Dulu"
+                                    isDetectedKaraoke -> "Tetap Pisahkan dengan AI"
+                                    else -> "Mulai Pisahkan Vokal"
+                                },
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -519,7 +587,7 @@ fun KaraokeStudioScreen(
                 }
             } else {
                 // =====================================================
-                // FASE 2: PANGGUNG KARAOKE & POST-EDIT
+                // FASE 2: PANGGUNG KARAOKE + RAK EFEK REAL-TIME
                 // =====================================================
                 val listState = rememberLazyListState()
                 val activeLyricIdx = remember(currentPosMs, lyrics) {
@@ -532,19 +600,19 @@ fun KaraokeStudioScreen(
                     }
                 }
 
-                // Tips headset kabel
                 Surface(
                     color = Color(0xFF141923),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (isPostEditMode) {
-                            "Mode Post-Edit aktif: atur gema, echo, atau geser offset lalu Simpan."
-                        } else {
-                            "Tips: gunakan headset kabel untuk suara mic tanpa jeda."
+                        when {
+                            isPostEditMode -> "Mode Post-Edit: atur ulang efek atau offset lalu Simpan (instrumen asli tetap utuh)."
+                            isRecording -> "LIVE: Geser Echo/Reverb/Mic di bawah untuk langsung mendengar perubahan."
+                            activeSep.detectedAsKaraoke -> "Memutar file karaoke asli tanpa proses AI."
+                            else -> "Folder: Music/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/${activeSep.songFolderName}"
                         },
-                        color = Color(0xFF94A3B8),
+                        color = if (isRecording) accentColor else Color(0xFF94A3B8),
                         fontSize = 11.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -560,7 +628,7 @@ fun KaraokeStudioScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF111620))
-                        .padding(16.dp),
+                        .padding(14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (lyrics.isEmpty()) {
@@ -591,21 +659,41 @@ fun KaraokeStudioScreen(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
-                // Panel Efek Vokal (Echo, Reverb, Pitch, Offset)
-                if (showEffectsSheet || isPostEditMode) {
+                // Rak / Etalase Efek Vokal Real-Time (Echo, Reverb, Pitch, Live Monitor, Offset)
+                if (showEffectsSheet || isPostEditMode || isRecording) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 250.dp)
+                            .heightIn(max = 265.dp)
                             .verticalScroll(rememberScrollState())
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF141923))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Preset Efek Vokal", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Rak Efek Vokal", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Live Monitor",
+                                    color = if (effects.liveMonitorEnabled) accentColor else Color(0xFF94A3B8),
+                                    fontSize = 11.sp
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Switch(
+                                    checked = effects.liveMonitorEnabled,
+                                    onCheckedChange = { effects = effects.copy(liveMonitorEnabled = it) },
+                                    modifier = Modifier.height(24.dp)
+                                )
+                            }
+                        }
+
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(VocalPreset.entries) { preset ->
                                 FilterChip(
@@ -619,8 +707,10 @@ fun KaraokeStudioScreen(
                         CompactSlider("Nada / Key: ${if (effects.pitchSemitones > 0) "+" else ""}${effects.pitchSemitones}", effects.pitchSemitones.toFloat(), -6f..6f, accentColor) {
                             effects = effects.copy(pitchSemitones = it.toInt())
                         }
-                        CompactSlider("Guide Vocal: ${(effects.guideVocalVolume * 100).toInt()}%", effects.guideVocalVolume, 0f..1f, accentColor) {
-                            effects = effects.copy(guideVocalVolume = it)
+                        if (activeSep.vocalUri != null) {
+                            CompactSlider("Guide Vocal: ${(effects.guideVocalVolume * 100).toInt()}%", effects.guideVocalVolume, 0f..1f, accentColor) {
+                                effects = effects.copy(guideVocalVolume = it)
+                            }
                         }
                         CompactSlider("Volume Musik: ${(effects.musicVolume * 100).toInt()}%", effects.musicVolume, 0f..1f, accentColor) {
                             effects = effects.copy(musicVolume = it)
@@ -649,7 +739,7 @@ fun KaraokeStudioScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
 
                 // Seekbar Musik
@@ -658,7 +748,7 @@ fun KaraokeStudioScreen(
                     onValueChange = { frac ->
                         val target = (frac * durationMs).toLong()
                         instPlayer.seekTo(target)
-                        vocalPlayer.seekTo(target)
+                        if (activeSep.vocalUri != null) vocalPlayer.seekTo(target)
                         currentPosMs = target
                     },
                     colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
@@ -666,20 +756,19 @@ fun KaraokeStudioScreen(
 
                 // Baris Kontrol Utama
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = {
                         instPlayer.seekTo(0L)
-                        vocalPlayer.seekTo(0L)
+                        if (activeSep.vocalUri != null) vocalPlayer.seekTo(0L)
                         micPreviewPlayer.seekTo(0L)
                         currentPosMs = 0L
                     }) {
                         Icon(Icons.Default.Replay, contentDescription = "Ulang", tint = Color.White)
                     }
 
-                    // Tombol Play / Pause
                     IconButton(
                         onClick = { togglePlayPause() },
                         modifier = Modifier.size(56.dp).clip(CircleShape).background(accentColor)
@@ -692,7 +781,6 @@ fun KaraokeStudioScreen(
                         )
                     }
 
-                    // Tombol Rekam Mic / Stop
                     IconButton(
                         onClick = {
                             if (isRecording) {
@@ -720,7 +808,7 @@ fun KaraokeStudioScreen(
                     }
                 }
 
-                // Tombol Ekspor saat sudah selesai merekam
+                // Tombol Ekspor Duplikat Baru saat selesai merekam
                 if (isPostEditMode && !isRecording) {
                     Button(
                         enabled = !isExporting,
@@ -730,9 +818,9 @@ fun KaraokeStudioScreen(
                                 exportProgress = 0
                                 val res = KaraokeAudioMixer.mixAndExportWav(
                                     context = context,
-                                    outputBaseName = songTitle,
-                                    instFile = activeSep.instrumentalFile,
-                                    vocalFile = activeSep.vocalFile,
+                                    songFolderName = activeSep.songFolderName,
+                                    instUri = activeSep.instrumentalUri,
+                                    vocalUri = activeSep.vocalUri,
                                     micRawFile = micRawFile,
                                     settings = effects,
                                     onProgress = { exportProgress = it }
@@ -741,7 +829,7 @@ fun KaraokeStudioScreen(
                                 res.onSuccess { uri ->
                                     Toast.makeText(
                                         context,
-                                        "Rekaman tersimpan di Music/AuraPlayer_Karaoke!",
+                                        "Rekaman tersimpan di Music/${VocalSeparatorEngine.ROOT_KARAOKE_FOLDER}/${activeSep.songFolderName}!",
                                         Toast.LENGTH_LONG
                                     ).show()
                                     onExportComplete?.invoke(uri)
@@ -754,14 +842,14 @@ fun KaraokeStudioScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).height(48.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).height(48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E), contentColor = Color(0xFF081018))
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (isExporting) "Menyimpan... $exportProgress%" else "Simpan & Ekspor Hasil Karaoke",
+                            if (isExporting) "Menyimpan... $exportProgress%" else "Simpan & Ekspor Rekaman Baru",
                             fontWeight = FontWeight.Bold
                         )
                     }
