@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -15,21 +16,32 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -40,19 +52,49 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
 const val AURA_THEME_FOLDER = "Aura Thema"
+
+private data class ThemePreviewState(
+    val urls: List<String>,
+    val captions: List<String>,
+    val initialIndex: Int
+)
+
+private class AuraThemeJsBridge(
+    private val onOpenPreview: (urls: List<String>, captions: List<String>, index: Int) -> Unit
+) {
+    @JavascriptInterface
+    fun openPreview(urlsJson: String, captionsJson: String, index: Int) {
+        runCatching {
+            val urlsArr = JSONArray(urlsJson)
+            val capsArr = JSONArray(captionsJson)
+            val urls = List(urlsArr.length()) { urlsArr.optString(it) }.filter { it.isNotBlank() }
+            val captions = List(urls.size) { capsArr.optString(it) }
+            if (urls.isNotEmpty()) {
+                val safeIdx = index.coerceIn(0, urls.lastIndex)
+                onOpenPreview(urls, captions, safeIdx)
+            }
+        }
+    }
+}
 
 private suspend fun downloadAuraThemeToMusicFolder(
     context: Context,
@@ -144,8 +186,10 @@ fun ThemeCatalogWebViewScreen(
     val scope = rememberCoroutineScope()
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var isDownloading by remember { mutableStateOf(false) }
     var showGuideDialog by remember { mutableStateOf(false) }
+    var previewState by remember { mutableStateOf<ThemePreviewState?>(null) }
 
     val hexAccent = remember(accentColor) {
         String.format("%06X", (accentColor.value.toLong() ushr 32) and 0xFFFFFFL)
@@ -180,17 +224,17 @@ fun ThemeCatalogWebViewScreen(
     }
 
     BackHandler {
-        val wv = webViewRef
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
-        } else {
-            onBack()
+        when {
+            previewState != null -> previewState = null
+            webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+            else -> onBack()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
             webViewRef?.apply {
+                removeJavascriptInterface("AuraThemeBridge")
                 stopLoading()
                 destroy()
             }
@@ -232,21 +276,17 @@ fun ThemeCatalogWebViewScreen(
                         onClick = { showGuideDialog = true },
                         tint = accentColor
                     )
-                    IconButton(onClick = {
-                        webViewRef?.clearCache(true)
-                        webViewRef?.reload()
-                    }) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = "Muat Ulang",
-                            tint = accentColor
-                        )
-                    }
                 }
             )
         }
     ) { padding ->
-        Box(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                isRefreshing = true
+                webViewRef?.clearCache(true)
+                webViewRef?.reload()
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -275,13 +315,21 @@ fun ThemeCatalogWebViewScreen(
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
+                        addJavascriptInterface(
+                            AuraThemeJsBridge { urls, captions, idx ->
+                                post {
+                                    previewState = ThemePreviewState(urls, captions, idx)
+                                }
+                            },
+                            "AuraThemeBridge"
+                        )
+
                         setDownloadListener { dlUrl, _, _, _, _ ->
                             if (!dlUrl.isNullOrBlank()) {
                                 triggerDownload(dlUrl)
                             }
                         }
 
-                        // Semua preview & navigasi tetap di dalam aplikasi (tidak lempar ke Chrome)
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
@@ -294,11 +342,18 @@ fun ThemeCatalogWebViewScreen(
                                 }
                                 return false
                             }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                isRefreshing = false
+                            }
                         }
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loadProgress = newProgress
+                                if (newProgress >= 100) {
+                                    isRefreshing = false
+                                }
                             }
                         }
 
@@ -326,11 +381,191 @@ fun ThemeCatalogWebViewScreen(
         }
     }
 
+    // Dialog Preview Layar Penuh Asli (Bebas Bug Viewport WebView)
+    previewState?.let { state ->
+        ThemeFullScreenPreviewDialog(
+            state = state,
+            accentColor = accentColor,
+            onDismiss = { previewState = null }
+        )
+    }
+
     if (showGuideDialog) {
         AuraFeatureGuideDialog(
             topic = AuraGuideTopic.THEME_CATALOG,
             accentColor = accentColor,
             onDismiss = { showGuideDialog = false }
         )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ThemeFullScreenPreviewDialog(
+    state: ThemePreviewState,
+    accentColor: Color,
+    onDismiss: () -> Unit
+) {
+    var currentIndex by remember(state) { mutableIntStateOf(state.initialIndex) }
+    val currentUrl = state.urls.getOrNull(currentIndex).orEmpty()
+    val currentCaption = state.captions.getOrNull(currentIndex).orEmpty()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xF505070B))
+        ) {
+            // Gambar Layar Penuh
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 72.dp),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        settings.apply {
+                            javaScriptEnabled = false
+                            loadsImagesAutomatically = true
+                            blockNetworkImage = false
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                        }
+                    }
+                },
+                update = { view ->
+                    val html = """
+                        <!DOCTYPE html>
+                        <html>
+                        <head>
+                          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=4.0, user-scalable=yes" />
+                          <style>
+                            * { margin: 0; padding: 0; box-sizing: border-box; }
+                            html, body {
+                              width: 100%;
+                              height: 100%;
+                              background: transparent;
+                              display: flex;
+                              align-items: center;
+                              justify-content: center;
+                            }
+                            img {
+                              max-width: 100%;
+                              max-height: 100%;
+                              width: auto;
+                              height: auto;
+                              object-fit: contain;
+                              border-radius: 12px;
+                              display: block;
+                            }
+                          </style>
+                        </head>
+                        <body>
+                          <img src="$currentUrl" alt="$currentCaption" />
+                        </body>
+                        </html>
+                    """.trimIndent()
+                    view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                }
+            )
+
+            // Header: Indikator 1 / 3 & Tombol Tutup
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = Color(0xFF1F2430),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = "${currentIndex + 1} / ${state.urls.size}",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1F2430))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Tutup Preview",
+                        tint = Color.White
+                    )
+                }
+            }
+
+            // Footer: Tombol Kiri / Kanan & Caption
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state.urls.size > 1) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                currentIndex = (currentIndex - 1 + state.urls.size) % state.urls.size
+                            },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1F2430))
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Sebelumnya",
+                                tint = accentColor
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                currentIndex = (currentIndex + 1) % state.urls.size
+                            },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1F2430))
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Berikutnya",
+                                tint = accentColor
+                            )
+                        }
+                    }
+                }
+                if (currentCaption.isNotBlank()) {
+                    Text(
+                        text = currentCaption,
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
     }
 }
