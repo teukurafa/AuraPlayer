@@ -118,6 +118,7 @@ fun LyricMakerWebViewScreen(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var filePathCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var showGuideDialog by remember { mutableStateOf(false) }
 
     val fileChooserLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -178,6 +179,10 @@ fun LyricMakerWebViewScreen(
                     )
                 },
                 actions = {
+                    AuraInfoButton(
+                        onClick = { showGuideDialog = true },
+                        tint = accentColor
+                    )
                     IconButton(onClick = { webViewRef?.reload() }) {
                         Icon(
                             Icons.Default.Refresh,
@@ -278,5 +283,13 @@ fun LyricMakerWebViewScreen(
                 )
             }
         }
+    }
+
+    if (showGuideDialog) {
+        AuraFeatureGuideDialog(
+            topic = AuraGuideTopic.LYRIC_MAKER,
+            accentColor = accentColor,
+            onDismiss = { showGuideDialog = false }
+        )
     }
 }
