@@ -145,6 +145,7 @@ fun ThemeCatalogWebViewScreen(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var isDownloading by remember { mutableStateOf(false) }
+    var showGuideDialog by remember { mutableStateOf(false) }
 
     val hexAccent = remember(accentColor) {
         String.format("%06X", (accentColor.value.toLong() ushr 32) and 0xFFFFFFL)
@@ -227,6 +228,10 @@ fun ThemeCatalogWebViewScreen(
                     )
                 },
                 actions = {
+                    AuraInfoButton(
+                        onClick = { showGuideDialog = true },
+                        tint = accentColor
+                    )
                     IconButton(onClick = { webViewRef?.reload() }) {
                         Icon(
                             Icons.Default.Refresh,
@@ -314,5 +319,13 @@ fun ThemeCatalogWebViewScreen(
                 )
             }
         }
+    }
+
+    if (showGuideDialog) {
+        AuraFeatureGuideDialog(
+            topic = AuraGuideTopic.THEME_CATALOG,
+            accentColor = accentColor,
+            onDismiss = { showGuideDialog = false }
+        )
     }
 }
