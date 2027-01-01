@@ -1,8 +1,10 @@
 package com.aura.player
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -17,6 +19,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -75,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,7 +134,7 @@ private suspend fun loadPreviewBitmap(imageUrl: String): Result<ImageBitmap> = w
     }
 }
 
-private suspend fun downloadAuraThemeToMusicFolder(
+private suspend fun downloadAuraThemeToDownloadsFolder(
     context: Context,
     fileUrl: String,
     suggestedName: String? = null
@@ -156,10 +161,10 @@ private suspend fun downloadAuraThemeToMusicFolder(
         conn.disconnect()
         if (bytes.isEmpty()) error("File tema kosong.")
 
-        val relativeDir = "${Environment.DIRECTORY_MUSIC}/$AURA_THEME_FOLDER"
+        val relativeDir = "${Environment.DIRECTORY_DOWNLOADS}/$AURA_THEME_FOLDER"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
-            val collection = MediaStore.Files.getContentUri("external")
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
 
             // Hapus duplikat dengan nama sama agar tidak menumpuk (1), (2), dst.
             val existingCursor = resolver.query(
@@ -181,7 +186,7 @@ private suspend fun downloadAuraThemeToMusicFolder(
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
                 put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$relativeDir/")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(collection, values)
@@ -195,7 +200,7 @@ private suspend fun downloadAuraThemeToMusicFolder(
             resolver.update(uri, values, null, null)
         } else {
             val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 AURA_THEME_FOLDER
             )
             if (!dir.exists()) dir.mkdirs()
@@ -223,6 +228,7 @@ fun ThemeCatalogWebViewScreen(
     var isDownloading by remember { mutableStateOf(false) }
     var showGuideDialog by remember { mutableStateOf(false) }
     var previewState by remember { mutableStateOf<ThemePreviewState?>(null) }
+    var pendingDownload by remember { mutableStateOf<Pair<String, String?>?>(null) }
 
     val hexAccent = remember(accentColor) {
         String.format("%06X", (accentColor.value.toLong() ushr 32) and 0xFFFFFFL)
@@ -233,17 +239,17 @@ fun ThemeCatalogWebViewScreen(
         else "$url?accent=$hexAccent"
     }
 
-    fun triggerDownload(targetUrl: String, suggestedName: String? = null) {
+    fun executeDownload(targetUrl: String, suggestedName: String? = null) {
         if (isDownloading) return
         isDownloading = true
         Toast.makeText(context, "Mengunduh tema...", Toast.LENGTH_SHORT).show()
         scope.launch {
-            val res = downloadAuraThemeToMusicFolder(context, targetUrl, suggestedName)
+            val res = downloadAuraThemeToDownloadsFolder(context, targetUrl, suggestedName)
             isDownloading = false
             res.onSuccess { savedName ->
                 Toast.makeText(
                     context,
-                    "Tersimpan di Music/$AURA_THEME_FOLDER/$savedName",
+                    "Tersimpan di Download/$AURA_THEME_FOLDER/$savedName",
                     Toast.LENGTH_LONG
                 ).show()
             }.onFailure { err ->
@@ -254,6 +260,38 @@ fun ThemeCatalogWebViewScreen(
                 ).show()
             }
         }
+    }
+
+    // Minta izin penyimpanan otomatis khusus Android 9 ke bawah
+    val legacyPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingDownload
+        pendingDownload = null
+        if (granted && pending != null) {
+            executeDownload(pending.first, pending.second)
+        } else if (!granted) {
+            Toast.makeText(
+                context,
+                "Izin penyimpanan diperlukan untuk mengunduh tema.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun triggerDownload(targetUrl: String, suggestedName: String? = null) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                pendingDownload = targetUrl to suggestedName
+                legacyPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                return
+            }
+        }
+        executeDownload(targetUrl, suggestedName)
     }
 
     BackHandler {
@@ -414,7 +452,6 @@ fun ThemeCatalogWebViewScreen(
         }
     }
 
-    // Dialog Preview Layar Penuh Native (Compose Image — Tanpa WebView Kedua)
     previewState?.let { state ->
         ThemeFullScreenPreviewDialog(
             state = state,
@@ -544,6 +581,46 @@ private fun ThemeFullScreenPreviewDialog(
                 }
             }
 
+            // Tombol Panah Kiri (Tengah Samping Kiri)
+            if (state.urls.size > 1) {
+                IconButton(
+                    onClick = {
+                        currentIndex = (currentIndex - 1 + state.urls.size) % state.urls.size
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 10.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xB31F2430))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Sebelumnya",
+                        tint = accentColor
+                    )
+                }
+
+                // Tombol Panah Kanan (Tengah Samping Kanan)
+                IconButton(
+                    onClick = {
+                        currentIndex = (currentIndex + 1) % state.urls.size
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 10.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xB31F2430))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Berikutnya",
+                        tint = accentColor
+                    )
+                }
+            }
+
             // Header: Indikator 1 / 3 & Tombol Tutup
             Row(
                 modifier = Modifier
@@ -581,53 +658,15 @@ private fun ThemeFullScreenPreviewDialog(
                 }
             }
 
-            // Footer: Tombol Kiri / Kanan & Caption
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (state.urls.size > 1) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                currentIndex = (currentIndex - 1 + state.urls.size) % state.urls.size
-                            },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1F2430))
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Sebelumnya",
-                                tint = accentColor
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                currentIndex = (currentIndex + 1) % state.urls.size
-                            },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1F2430))
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Berikutnya",
-                                tint = accentColor
-                            )
-                        }
-                    }
-                }
-                if (currentCaption.isNotBlank()) {
+            // Footer: Caption saja
+            if (currentCaption.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
                         text = currentCaption,
                         color = Color(0xFFCBD5E1),
