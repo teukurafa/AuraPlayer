@@ -205,6 +205,7 @@ fun KaraokeStudioScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var showEffectsSheet by remember { mutableStateOf(false) }
     var showInternalPicker by remember { mutableStateOf(false) }
+    var showGuideDialog by remember { mutableStateOf(false) }
 
     // State VU Meter & status mesin audio real-time
     var micPeakLevel by remember { mutableFloatStateOf(0f) }
@@ -656,6 +657,10 @@ fun KaraokeStudioScreen(
                     }
                 },
                 actions = {
+                    AuraInfoButton(
+                        onClick = { showGuideDialog = true },
+                        tint = accentColor
+                    )
                     if (separatedResult != null) {
                         IconButton(onClick = { showEffectsSheet = true }) {
                             Icon(Icons.Default.Tune, contentDescription = "Rak Efek Vokal", tint = accentColor)
@@ -1547,6 +1552,14 @@ fun KaraokeStudioScreen(
                     Text("Tutup", color = accentColor)
                 }
             }
+        )
+    }
+
+    if (showGuideDialog) {
+        AuraFeatureGuideDialog(
+            topic = AuraGuideTopic.KARAOKE,
+            accentColor = accentColor,
+            onDismiss = { showGuideDialog = false }
         )
     }
 }
