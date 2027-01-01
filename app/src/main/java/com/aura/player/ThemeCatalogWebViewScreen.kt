@@ -232,7 +232,10 @@ fun ThemeCatalogWebViewScreen(
                         onClick = { showGuideDialog = true },
                         tint = accentColor
                     )
-                    IconButton(onClick = { webViewRef?.reload() }) {
+                    IconButton(onClick = {
+                        webViewRef?.clearCache(true)
+                        webViewRef?.reload()
+                    }) {
                         Icon(
                             Icons.Default.Refresh,
                             contentDescription = "Muat Ulang",
