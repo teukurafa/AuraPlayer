@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -259,10 +260,12 @@ fun ThemeCatalogWebViewScreen(
                             databaseEnabled = true
                             allowFileAccess = true
                             allowContentAccess = true
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                            cacheMode = WebSettings.LOAD_DEFAULT
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            loadsImagesAutomatically = true
+                            blockNetworkImage = false
+                            useWideViewPort = false
+                            loadWithOverviewMode = false
+                            cacheMode = WebSettings.LOAD_NO_CACHE
+                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                             setSupportMultipleWindows(false)
                             javaScriptCanOpenWindowsAutomatically = false
                         }
@@ -294,6 +297,17 @@ fun ThemeCatalogWebViewScreen(
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loadProgress = newProgress
+                            }
+
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                    Toast.makeText(
+                                        ctx,
+                                        "JS Error: ${consoleMessage.message()}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                return super.onConsoleMessage(consoleMessage)
                             }
                         }
 
