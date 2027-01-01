@@ -3,6 +3,7 @@ package com.aura.player
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -16,15 +17,19 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,7 +50,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +62,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,6 +106,26 @@ private class AuraThemeJsBridge(
                 onOpenPreview(urls, captions, safeIdx)
             }
         }
+    }
+}
+
+private suspend fun loadPreviewBitmap(imageUrl: String): Result<ImageBitmap> = withContext(Dispatchers.IO) {
+    runCatching {
+        val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "AuraPlayer/1.0")
+            connect()
+        }
+        if (conn.responseCode !in 200..299) {
+            error("HTTP ${conn.responseCode}")
+        }
+        val bytes = conn.inputStream.use { it.readBytes() }
+        conn.disconnect()
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: error("Format gambar tidak terbaca")
+        bmp.asImageBitmap()
     }
 }
 
@@ -381,7 +414,7 @@ fun ThemeCatalogWebViewScreen(
         }
     }
 
-    // Dialog Preview Layar Penuh Asli (Bebas Bug Viewport WebView)
+    // Dialog Preview Layar Penuh Native (Compose Image — Tanpa WebView Kedua)
     previewState?.let { state ->
         ThemeFullScreenPreviewDialog(
             state = state,
@@ -399,7 +432,6 @@ fun ThemeCatalogWebViewScreen(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ThemeFullScreenPreviewDialog(
     state: ThemePreviewState,
@@ -410,69 +442,107 @@ private fun ThemeFullScreenPreviewDialog(
     val currentUrl = state.urls.getOrNull(currentIndex).orEmpty()
     val currentCaption = state.captions.getOrNull(currentIndex).orEmpty()
 
+    val bitmapCache = remember(state) { mutableMapOf<String, ImageBitmap>() }
+    var currentBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    var scale by remember(currentIndex) { mutableFloatStateOf(1f) }
+    var offsetX by remember(currentIndex) { mutableFloatStateOf(0f) }
+    var offsetY by remember(currentIndex) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(currentUrl) {
+        if (currentUrl.isBlank()) {
+            currentBitmap = null
+            isLoading = false
+            errorMsg = "URL gambar kosong."
+            return@LaunchedEffect
+        }
+        val cached = bitmapCache[currentUrl]
+        if (cached != null) {
+            currentBitmap = cached
+            isLoading = false
+            errorMsg = null
+            return@LaunchedEffect
+        }
+        isLoading = true
+        errorMsg = null
+        currentBitmap = null
+        val res = loadPreviewBitmap(currentUrl)
+        isLoading = false
+        res.onSuccess { bmp ->
+            bitmapCache[currentUrl] = bmp
+            currentBitmap = bmp
+        }.onFailure { err ->
+            errorMsg = "Gagal memuat gambar (${err.message})"
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xF505070B))
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            // Gambar Layar Penuh
-            AndroidView(
+            // Area Gambar Layar Penuh + Pinch-to-Zoom
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 72.dp),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        settings.apply {
-                            javaScriptEnabled = false
-                            loadsImagesAutomatically = true
-                            blockNetworkImage = false
-                            builtInZoomControls = true
-                            displayZoomControls = false
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
+                    .padding(horizontal = 12.dp, vertical = 72.dp)
+                    .pointerInput(currentIndex) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 4f)
+                            scale = newScale
+                            if (newScale > 1f) {
+                                offsetX += pan.x
+                                offsetY += pan.y
+                            } else {
+                                offsetX = 0f
+                                offsetY = 0f
+                            }
                         }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    isLoading -> {
+                        CircularProgressIndicator(color = accentColor)
                     }
-                },
-                update = { view ->
-                    val html = """
-                        <!DOCTYPE html>
-                        <html>
-                        <head>
-                          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=4.0, user-scalable=yes" />
-                          <style>
-                            * { margin: 0; padding: 0; box-sizing: border-box; }
-                            html, body {
-                              width: 100%;
-                              height: 100%;
-                              background: transparent;
-                              display: flex;
-                              align-items: center;
-                              justify-content: center;
-                            }
-                            img {
-                              max-width: 100%;
-                              max-height: 100%;
-                              width: auto;
-                              height: auto;
-                              object-fit: contain;
-                              border-radius: 12px;
-                              display: block;
-                            }
-                          </style>
-                        </head>
-                        <body>
-                          <img src="$currentUrl" alt="$currentCaption" />
-                        </body>
-                        </html>
-                    """.trimIndent()
-                    view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                    errorMsg != null -> {
+                        Text(
+                            text = errorMsg.orEmpty(),
+                            color = Color(0xFFF87171),
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+                    }
+                    currentBitmap != null -> {
+                        Image(
+                            bitmap = currentBitmap!!,
+                            contentDescription = currentCaption,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offsetX,
+                                    translationY = offsetY
+                                )
+                        )
+                    }
                 }
-            )
+            }
 
             // Header: Indikator 1 / 3 & Tombol Tutup
             Row(
@@ -516,7 +586,7 @@ private fun ThemeFullScreenPreviewDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
